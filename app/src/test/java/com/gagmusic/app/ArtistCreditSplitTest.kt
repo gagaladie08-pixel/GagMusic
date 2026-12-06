@@ -75,7 +75,7 @@ class ArtistCreditSplitTest {
         assertEquals(listOf(ArtistCredit("Rihanna", "abc-123")), single)
         // A single id cannot describe two people: the split drops it instead of duplicating it.
         val pair = ArtistCredits.forTrack(track("2", "A, B", listOf(ArtistCredit("A, B", "abc-123"))))
-        assertEquals(listOf("A", "B"), pair.map { it.name })
+        assertEquals(listOf("A", "B"), pair.map { it.name }.toList())
         assertTrue(pair.all { it.mbid.isBlank() })
     }
 
