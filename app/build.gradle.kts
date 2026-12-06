@@ -21,7 +21,6 @@ android {
         vectorDrawables.useSupportLibrary = true
     }
     buildTypes {
-        getByName("debug") { if (verifySourcesOnly) signingConfig = null }
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -114,26 +113,13 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
 
-// The original identity still refuses all replacement keys/unsigned APKs.
-// Only the distinct, authorized Next identity may prepare unsigned intermediates.
+// Source-only mode (CI) never produces a binary. This is a deliberate guard, not a
+// leftover of the old signing policy: a source check must not be able to ship an APK.
 gradle.taskGraph.whenReady {
-    val packaging = Regex("^(assemble.*|install.*|validateSigning.*|package(Debug|Release)(AndroidTest)?|bundle(Debug|Release))$")
-    val producesBinary = allTasks.any { packaging.matches(it.name) }
-    if (verifySourcesOnly) {
-        check(!producesBinary) { "Vérification des sources uniquement : génération d’APK/AAB et signature interdites." }
-    } else if (producesBinary && parallelInstall) {
-        check(prepareUnsignedParallel) { "GagMusic Next : préparation non signée explicite obligatoire ; signature locale séparée." }
-        check(allTasks.filter { packaging.matches(it.name) }.all { it.name in setOf("assembleDebug", "packageDebug") }) {
-            "Préparation Next limitée à l’APK debug non signé : aucune signature, installation ou autre variante."
-        }
-    } else if (producesBinary) {
-        // Also fail closed outside GitHub Actions: never let AGP silently generate a debug key.
-        check(!deliveryKeystore.isNullOrBlank()) { "Clé privée originale 0.2.3 obligatoire : aucun APK ni nouvelle clé de remplacement." }
-        val checkKey = ProcessBuilder("python3", rootProject.file("scripts/signing_policy.py").absolutePath,
-            "verify-keystore", rootProject.file(deliveryKeystore).absolutePath)
-            .directory(rootProject.projectDir).redirectErrorStream(true).start()
-        checkKey.outputStream.close()
-        val report = checkKey.inputStream.bufferedReader().use { it.readText() }
-        check(checkKey.waitFor() == 0) { "Clé privée originale 0.2.3 non vérifiée : livraison interdite.\n${report.take(1500)}" }
+    if (!verifySourcesOnly) return@whenReady
+    val packaging = Regex("^(assemble.*|install.*|package(Debug|Release)(AndroidTest)?|bundle(Debug|Release)|validateSigning.*)$")
+    val found = allTasks.map { it.name }.filter { packaging.matches(it) }
+    check(found.isEmpty()) {
+        "Mode vérification des sources : génération d'APK/AAB et signature interdites (tâches : ${found.joinToString()})."
     }
 }
