@@ -3,6 +3,7 @@
 package com.gagmusic.app.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.mutableFloatStateOf
@@ -144,7 +145,6 @@ private fun QueueRow(
         }
         Row(
             Modifier.fillMaxWidth().graphicsLayer { translationX = drag }
-        Modifier.fillMaxWidth()
             // Already-played rows are dimmed, the current row is highlighted: that is the
             // visual cue that made the old plain ListItem feel lifeless.
             .alpha(if (played) .45f else 1f)

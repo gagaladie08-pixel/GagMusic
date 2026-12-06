@@ -265,7 +265,7 @@ internal fun RepeatTimesDialog(current: Int, onDismiss: () -> Unit, onChoose: (I
                     singleLine = true,
                     isError = !valid,
                     label = { Text("Nombre de lectures") },
-                    suffix = { Text(if (value <= 1) "fois" else "fois") },
+                    suffix = { Text("fois") },
                     modifier = Modifier.fillMaxWidth().testTag("repeat_times_input"),
                 )
                 Spacer(Modifier.height(12.dp))
