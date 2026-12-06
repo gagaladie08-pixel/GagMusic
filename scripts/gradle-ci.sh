@@ -3,8 +3,21 @@
 # This is useful even when the runner log storage is unavailable to the client.
 set -uo pipefail
 mkdir -p artifacts/diagnostics
-./gradlew --no-daemon --console=plain "$@" 2>&1 | tee artifacts/diagnostics/gradle.log
-result=${PIPESTATUS[0]}
+run_gradle() {
+  ./gradlew --no-daemon --console=plain "$@" 2>&1 | tee artifacts/diagnostics/gradle.log
+  echo "${PIPESTATUS[0]}"
+}
+result="$(run_gradle "$@")"
+
+# Robolectric downloads its Android framework jar from Maven Central on first use.
+# That download intermittently fails on a fresh runner ("Failed to fetch maven
+# artifact org.robolectric:android-all-instrumented:..."), which is a network
+# problem, not a test result — retrying the same command is the honest response.
+# Any other failure is reported immediately, unchanged.
+if [ "$result" -ne 0 ] && grep -q 'Failed to fetch maven artifact' artifacts/diagnostics/gradle.log; then
+  echo "::warning title=Reprise Robolectric::Téléchargement de l'artefact Android de Robolectric échoué ; nouvelle tentative."
+  result="$(run_gradle "$@")"
+fi
 if [ "$result" -ne 0 ]; then
   python3 - <<'PY'
 from pathlib import Path
