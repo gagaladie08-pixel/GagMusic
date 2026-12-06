@@ -1,6 +1,7 @@
 package com.gagmusic.app
 
 import com.gagmusic.app.data.TextEncoding
+import java.nio.charset.Charset
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -31,7 +32,7 @@ class TextEncodingTest {
 
     @Test fun repairsTheWindows1252InterpretationToo() {
         // Same bytes decoded as CP1252 instead of Latin-1, which is what many taggers produce.
-        val cp1252 = Charsets.forName("windows-1252")
+        val cp1252: Charset = java.nio.charset.Charset.forName("windows-1252")
         val broken = String(bytesOf("J’ai vu"), cp1252)
         assertEquals("J’ai vu", TextEncoding.repair(broken))
     }
