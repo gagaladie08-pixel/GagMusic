@@ -13,13 +13,17 @@ result="$(run_gradle "$@")"
 
 # Robolectric downloads its Android framework jar from Maven Central on first use.
 # That download intermittently fails on a fresh runner ("Failed to fetch maven
-# artifact org.robolectric:android-all-instrumented:..."), which is a network
-# problem, not a test result — retrying the same command is the honest response.
-# Any other failure is reported immediately, unchanged.
-if [ "$result" -ne 0 ] && grep -q 'Failed to fetch maven artifact' artifacts/diagnostics/gradle.log; then
-  echo "::warning title=Reprise Robolectric::Téléchargement de l'artefact Android de Robolectric échoué ; nouvelle tentative."
+# artifact org.robolectric:android-all-instrumented:..." with an IOException under
+# it), which is a network problem, not a test result — retrying the same command is
+# the honest response. A compile error or a red test never matches this pattern and
+# is reported immediately, unchanged.
+attempt=1
+while [ "$result" -ne 0 ] && [ "$attempt" -lt 3 ] && grep -q 'Failed to fetch maven artifact' artifacts/diagnostics/gradle.log; do
+  attempt=$((attempt + 1))
+  echo "::warning title=Reprise Robolectric::Téléchargement de l'artefact Android de Robolectric échoué ; tentative $attempt/3."
+  sleep $((attempt * 15))
   result="$(run_gradle "$@")"
-fi
+done
 if [ "$result" -ne 0 ]; then
   python3 - <<'PY'
 from pathlib import Path
