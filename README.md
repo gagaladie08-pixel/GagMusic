@@ -27,21 +27,21 @@ nouvelle identité repart proprement (voir [skill 08](./skills/08-build-signing-
 
 ## Télécharger l'APK de test
 
-**[GagMusic 0.4.0 — APK debug (89,8 Mo)](https://github.com/gagaladie08-pixel/GagMusic/releases/tag/GagMusic-v0.4.0)**
+**[GagMusic 0.5.0 — APK debug (89,8 Mo)](https://github.com/gagaladie08-pixel/GagMusic/actions/runs/47694538537)**
 
-Compilé et vérifié par [l'exécution 47691920461](https://github.com/gagaladie08-pixel/GagMusic/actions/runs/47691920461) :
+Compilé et vérifié par [l'exécution 47694538537](https://github.com/gagaladie08-pixel/GagMusic/actions/runs/47694538537) :
 build, lint, **288 tests JVM** et APK de test tous verts.
 
 | | |
 |---|---|
-| Fichier | `GagMusic-0.4.0-debug.apk` |
+| Fichier | `GagMusic-0.5.0-debug.apk` |
 | Taille | 89 821 392 octets |
-| SHA-256 | `27eb5c22365c8cc29b5228d123a64f8de6b9a103b24364441ebdf3b0a7370cf9` |
+| SHA-256 | `2a865647e8cac364aaa326cccf77ea0ac787dfd55f88820e339965eeae3a76ae` |
 | Package | `com.gagmusic.app` (vérifié dans le manifeste compilé) |
 | Signature | clé **debug éphémère** — APK de test, pas une release de production |
 
-**Où le prendre :** onglet **Actions** → [exécution 47691920461](https://github.com/gagaladie08-pixel/GagMusic/actions/runs/47691920461)
-→ section **Artifacts** → `GagMusic-0.4.0-debug`. Le zip contient l'APK et `SHA256SUMS.txt` ; vérifier avec
+**Où le prendre :** onglet **Actions** → [exécution 47694538537](https://github.com/gagaladie08-pixel/GagMusic/actions/runs/47694538537)
+→ section **Artifacts** → `GagMusic-0.5.0-debug`. Le zip contient l'APK et `SHA256SUMS.txt` ; vérifier avec
 `sha256sum -c SHA256SUMS.txt`.
 
 ⚠️ **Signature de test.** L'APK est signé avec une clé debug **éphémère** générée par le runner : elle change
