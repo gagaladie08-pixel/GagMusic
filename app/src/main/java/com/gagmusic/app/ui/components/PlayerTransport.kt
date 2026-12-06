@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package com.gagmusic.app.ui.components
 
 import androidx.compose.foundation.layout.*
