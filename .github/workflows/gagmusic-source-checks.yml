@@ -1,0 +1,53 @@
+name: GagMusic — Vérification des sources sans APK
+
+on:
+  push:
+    branches: [main, 'arena/**']
+    paths: ['app/**', 'scripts/**', '*.kts', 'gradle/**', 'skills/**', '.github/workflows/gagmusic-source-checks.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+concurrency:
+  group: GagMusic-sources-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sources:
+    name: Kotlin, tests unitaires et lint — aucune signature ni APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      GAGMUSIC_VERIFY_SOURCES: 'true'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools platforms;android-35 build-tools;35.0.0
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: wrapper
+          cache-read-only: false
+      - name: Intégrité du projet
+        run: python3 scripts/verify-project.py
+      - name: Compiler les sources et les tests Android, tester le domaine, analyser lint
+        run: scripts/gradle-ci.sh testDebugUnitTest compileDebugAndroidTestKotlin lintDebug
+      - name: Rapports de vérification
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: GagMusic-source-verifications
+          path: |
+            artifacts/diagnostics/
+            app/build/reports/
+            app/build/test-results/
+          retention-days: 14
+      - name: Pont limité aux journaux et rapports
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/github-transfer.py

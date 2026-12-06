@@ -1,0 +1,21 @@
+.gradle/
+.cache/
+.kotlin/
+**/build/
+local.properties
+.idea/
+*.iml
+*.apk
+*.aab
+*.jks
+*.keystore
+*.p12
+*.pfx
+captures/
+artifacts/
+# Private signing keys, passwords and owner-only recovery bundles — NEVER publish.
+private-signing/
+.DS_Store
+
+__pycache__/
+*.py[cod]
