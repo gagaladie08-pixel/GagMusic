@@ -3,8 +3,10 @@
 # This is useful even when the runner log storage is unavailable to the client.
 set -uo pipefail
 mkdir -p artifacts/diagnostics
+# The Gradle log goes to stderr so that only the exit status ends up in the
+# command substitution below; capturing the log itself would compare text to 0.
 run_gradle() {
-  ./gradlew --no-daemon --console=plain "$@" 2>&1 | tee artifacts/diagnostics/gradle.log
+  ./gradlew --no-daemon --console=plain "$@" 2>&1 | tee artifacts/diagnostics/gradle.log >&2
   echo "${PIPESTATUS[0]}"
 }
 result="$(run_gradle "$@")"
