@@ -6,8 +6,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.filled.Favorite
@@ -29,6 +27,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -81,6 +80,8 @@ fun FullPlayer(track: Track, playback: PlaybackUi, data: LocalData, tracks: List
     var touched by remember { mutableStateOf(false) }
     var queue by remember { mutableStateOf(false) }
     var french by rememberSaveable { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     Box(Modifier.fillMaxSize()) {
         val view = LocalView.current
         val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -130,6 +131,7 @@ fun FullPlayer(track: Track, playback: PlaybackUi, data: LocalData, tracks: List
                 }
             }) {
             UniverseBackdrop()
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 96.dp))
             if (!lyricsPage) {
                 AsyncImage(track.artwork, null, Modifier.fillMaxSize().alpha(.55f), contentScale = ContentScale.Crop)
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(t.background.copy(alpha = .5f), Color.Transparent, t.background.copy(alpha = .92f)))))
@@ -168,13 +170,33 @@ fun FullPlayer(track: Track, playback: PlaybackUi, data: LocalData, tracks: List
         if (repeatTimes) RepeatTimesDialog(playback.repeatTimes, onDismiss = { repeatTimes = false }) { times ->
             vm.setRepeatTimes(times); repeatTimes = false
         }
-        if (queue) ModalBottomSheet(onDismissRequest = { queue = false }) {
-            Text("File d’attente · ${playback.queue.size}", Modifier.padding(20.dp), style = MaterialTheme.typography.titleLarge)
-            LazyColumn(Modifier.fillMaxHeight(.7f)) {
-                itemsIndexed(playback.queue) { index, id ->
-                    tracks.find { it.id == id }?.let { song -> ListItem(headlineContent = { Text(song.title, maxLines = 1) }, supportingContent = { Text(song.artist) }, leadingContent = { Text(if (index == playback.index) "▶" else "${index + 1}") }, modifier = Modifier.clickable { vm.jumpTo(index); queue = false }) }
-                }
-            }
+        if (queue) ModalBottomSheet(onDismissRequest = { queue = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+            val byId = remember(tracks) { tracks.associateBy { it.id } }
+            QueueSheet(
+                queue = playback.queue,
+                currentIndex = playback.index,
+                byId = byId,
+                onJump = { vm.jumpTo(it) },
+                onMove = { from, to -> vm.moveInQueue(from, to) },
+                onRemove = { index ->
+                    // Undo keeps the row exactly where it was; the message says so instead
+                    // of silently dropping the track from the queue.
+                    val removed = vm.removeFromQueue(index)
+                    if (removed != null) {
+                        scope.launch {
+                            val (item, at) = removed
+                            val name = byId[item.mediaId]?.title
+                            val result = snackbar.showSnackbar(
+                                message = if (name != null) "« $name » retiré de la file" else "Titre retiré de la file",
+                                actionLabel = "Annuler",
+                                duration = SnackbarDuration.Long,
+                            )
+                            if (result == SnackbarResult.ActionPerformed) vm.restoreToQueue(item, at)
+                        }
+                    }
+                },
+                onDismiss = { queue = false },
+            )
         }
     }
 }

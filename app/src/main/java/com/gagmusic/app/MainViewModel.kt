@@ -133,6 +133,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun forward() { controller?.let { if (it.hasNextMediaItem()) it.seekToNextMediaItem() }; updatePlayer() }
     fun seek(ms: Long) { controller?.seekTo(ms.coerceAtLeast(0)); updatePlayer() }
     fun jumpTo(index: Int) { controller?.let { if (index in 0 until it.mediaItemCount) { it.seekTo(index, 0); it.play() } }; updatePlayer() }
+
+    /** Reorders one row of the queue; Media3 refuses out-of-range moves, we guard anyway. */
+    fun moveInQueue(from: Int, to: Int) {
+        val c = controller ?: return
+        if (from !in 0 until c.mediaItemCount || to !in 0 until c.mediaItemCount || from == to) return
+        c.moveMediaItem(from, to)
+        updatePlayer()
+    }
+
+    /** Removes a row and returns what is needed to put it back (undo). */
+    fun removeFromQueue(index: Int): Pair<MediaItem, Int>? {
+        val c = controller ?: return null
+        if (index !in 0 until c.mediaItemCount) return null
+        val removed = c.getMediaItemAt(index)
+        c.removeMediaItem(index)
+        updatePlayer()
+        return removed to index
+    }
+
+    /** Puts a previously removed row back where it was. */
+    fun restoreToQueue(item: MediaItem, index: Int) {
+        val c = controller ?: return
+        c.addMediaItem(index.coerceIn(0, c.mediaItemCount), item)
+        updatePlayer()
+    }
     private val repeatPreferences get() = getApplication<Application>().getSharedPreferences("gagmusic_playback", 0)
     /** Read from preferences every time: the service may have changed it meanwhile. */
     private fun storedRepeat(): RepeatMode =
