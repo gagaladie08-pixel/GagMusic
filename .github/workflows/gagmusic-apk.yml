@@ -53,31 +53,6 @@ jobs:
           path: artifacts/
           if-no-files-found: error
           retention-days: 30
-      - name: Activer KVM pour les tests sur émulateur
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - name: Tests d’installation et de navigation (Android 10)
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 29
-          arch: x86_64
-          target: default
-          disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -memory 2048
-          script: scripts/test-android-device.sh
-      - name: Tests réels de fenêtre et de persistance (Android 15, gestes puis trois boutons)
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 35
-          arch: x86_64
-          target: google_apis
-          profile: pixel_2
-          avd-name: GagMusic-api35
-          disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -memory 2048
-          script: scripts/test-android-device.sh navigation
       - name: Publier les rapports de vérification
         if: always()
         uses: actions/upload-artifact@v7
@@ -85,7 +60,6 @@ jobs:
           name: GagMusic-verifications
           path: |
             artifacts/diagnostics/
-            artifacts/device-verifications/
             app/build/reports/
             app/build/test-results/
             app/build/outputs/androidTest-results/

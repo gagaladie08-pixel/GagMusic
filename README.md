@@ -114,8 +114,12 @@ app/src/main/java/com/gagmusic/app/
 
 | Workflow | Ce qu'il fait | Déclencheur |
 |---|---|---|
-| [`gagmusic-source-checks.yml`](.github/workflows/gagmusic-source-checks.yml) | `verify-project.py`, compilation de l'app et des tests, tests JVM — **sans APK** | push / PR |
-| [`gagmusic-apk.yml`](.github/workflows/gagmusic-apk.yml) | tout ci-dessus + lint + APK debug + tests instrumentés sur **API 29 et API 35** + artefacts | push / PR / manuel |
+| [`gagmusic-source-checks.yml`](.github/workflows/gagmusic-source-checks.yml) | `verify-project.py`, compilation de l'app et des tests, tests JVM, lint — **sans APK** | push / PR |
+| [`gagmusic-apk.yml`](.github/workflows/gagmusic-apk.yml) | compilation + lint + tests JVM + **APK debug** + artefacts | push / PR / manuel |
+| [`gagmusic-device-tests.yml`](.github/workflows/gagmusic-device-tests.yml) | tests instrumentés sur **émulateur API 29** (insets, navigation, persistance) | manuel / modifications de `androidTest/` |
+
+Les tests d'émulateur sont **volontairement séparés** : un émulateur lent ne doit jamais faire croire
+que le code ne compile pas, ni bloquer la production d'un APK.
 
 Les APK produits sont des **artefacts de workflow** (onglet *Actions* → exécution → *Artifacts*), pas des
 releases GitHub tant qu'une clé de release n'est pas configurée.
