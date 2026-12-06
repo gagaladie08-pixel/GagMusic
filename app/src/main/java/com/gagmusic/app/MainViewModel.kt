@@ -179,7 +179,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Sets how many plays [RepeatMode.TIMES] allows, then selects that mode. */
     fun setRepeatTimes(times: Int) {
-        storeTimes(times)
+        // Any count is allowed now that the dialog is a free field; the bounds are only a
+        // safety net, because 0 or 1 would make RepeatMode.TIMES meaningless.
+        storeTimes(times.coerceIn(2, 99))
         setRepeat(RepeatMode.TIMES)
     }
     fun stop() { controller?.let { it.stop(); it.clearMediaItems() }; _playerOpenRequests.value = PlayerOpenRequest(); updatePlayer() }

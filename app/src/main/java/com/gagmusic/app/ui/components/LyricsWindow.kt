@@ -62,26 +62,26 @@ fun LyricsWindowView(window: LyricWindow, loading: Boolean, modifier: Modifier =
         window.isEmpty -> "Touchez pour ouvrir les paroles"
         else -> null
     }
-    Column(modifier.height(112.dp).testTag("lyrics_window"), horizontalAlignment = Alignment.CenterHorizontally,
+    Column(modifier.height(132.dp).testTag("lyrics_window"), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center) {
         if (emptyLabel != null) {
             Text(emptyLabel, style = MaterialTheme.typography.bodyMedium, color = dim, textAlign = TextAlign.Center)
             return@Column
         }
         Text(window.previous.orEmpty(), Modifier.fillMaxWidth().padding(horizontal = 12.dp).testTag("lyrics_previous"),
-            style = MaterialTheme.typography.bodyMedium, color = dim, textAlign = TextAlign.Center,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+            style = MaterialTheme.typography.bodyLarge, color = dim, textAlign = TextAlign.Center,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
         AnimatedContent(
             targetState = window.current.orEmpty(),
             transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
             label = "lyric_line",
         ) { line ->
-            Text(line, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).testTag("lyrics_current"),
-                style = MaterialTheme.typography.titleMedium, color = t.text, textAlign = TextAlign.Center,
+            Text(line, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).testTag("lyrics_current"),
+                style = MaterialTheme.typography.titleLarge, color = t.text, textAlign = TextAlign.Center,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Text(window.next.orEmpty(), Modifier.fillMaxWidth().padding(horizontal = 12.dp).testTag("lyrics_next"),
-            style = MaterialTheme.typography.bodyMedium, color = dim, textAlign = TextAlign.Center,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+            style = MaterialTheme.typography.bodyLarge, color = dim, textAlign = TextAlign.Center,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }

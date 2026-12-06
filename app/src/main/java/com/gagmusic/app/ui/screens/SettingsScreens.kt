@@ -12,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.gagmusic.app.ui.rememberKeptListState
 import com.gagmusic.app.BuildConfig
 import com.gagmusic.app.MainViewModel
 import com.gagmusic.app.data.*
@@ -19,14 +20,17 @@ import com.gagmusic.app.ui.components.*
 import com.gagmusic.app.ui.theme.LocalUniverse
 
 @Composable
-fun SettingsScreen(data: LocalData, vm: MainViewModel, onBack: () -> Unit, onAppearance: () -> Unit, onHidden: () -> Unit, onHistory: () -> Unit, onSystem: () -> Unit, onNotifications: () -> Unit, onApi: () -> Unit) {
+fun SettingsScreen(data: LocalData, vm: MainViewModel, onBack: () -> Unit, onAppearance: () -> Unit, onHidden: () -> Unit, onHistory: () -> Unit, onSystem: () -> Unit, onNotifications: () -> Unit, onApi: () -> Unit,
+                   artistSplit: ArtistSplit = ArtistSplit.SMART, onArtistSplit: (ArtistSplit) -> Unit = {}) {
     val context = LocalContext.current
     var licenceDirectory by remember { mutableStateOf<String?>(null) }
+    var artistSplitOpen by remember { mutableStateOf(false) }
     var licenceText by remember { mutableStateOf<String?>(null) }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), state = rememberKeptListState("settings"), contentPadding = PaddingValues(bottom = 24.dp)) {
         item { PageTitle("Réglages", "GagMusic ${BuildConfig.VERSION_NAME} · version de test") { IconButton(onBack) { Icon(Icons.Outlined.ArrowBack, "Retour") } } }
         item { SettingRow("API et clés", "Paroles automatiques · autres recherches sur demande · clés chiffrées", Icons.Outlined.Key, onApi) }
         item { SettingRow("Votre univers", LocalUniverse.current.name, Icons.Outlined.Palette, onAppearance) }
+        item { SettingRow("Crédits d’artistes", artistSplit.label, Icons.Outlined.PeopleOutline) { artistSplitOpen = true } }
         item { SettingRow("Morceaux masqués", "${data.hidden.size} référence(s) · fichiers conservés", Icons.Outlined.VisibilityOff, onHidden) }
         item { SettingRow("Historique local", "Une minute réellement jouée par écoute", Icons.Outlined.History, onHistory) }
         item { SettingRow("Relire la bibliothèque", "Réindexer l’affichage, sans toucher aux fichiers", Icons.Outlined.Refresh) { vm.repository.refresh(); vm.message("Actualisation de la bibliothèque demandée") } }
@@ -40,6 +44,33 @@ fun SettingsScreen(data: LocalData, vm: MainViewModel, onBack: () -> Unit, onApp
         item { SettingRow("Licences des bibliothèques principales", "AndroidX, Media3, Kotlin, Coil et Guava", Icons.Outlined.Description) { licenceDirectory = "third-party" } }
         item { Notice("APK de test signé automatiquement, pas une version de production. Les signatures des compilations peuvent différer ; conservez vos données avant toute désinstallation. Les réglages et enrichissements sont stockés seulement dans GagMusic.") }
     }
+    if (artistSplitOpen) AlertDialog(
+        onDismissRequest = { artistSplitOpen = false },
+        title = { Text("Crédits d’artistes") },
+        text = {
+            Column {
+                Text("Comment la bibliothèque sépare les interprètes d’un même titre.", style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(12.dp))
+                ArtistSplit.entries.forEach { option ->
+                    Row(Modifier.fillMaxWidth().clickable { onArtistSplit(option); artistSplitOpen = false }
+                        .padding(vertical = 10.dp).testTag("artist_split_${option.name}"), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = artistSplit == option, onClick = { onArtistSplit(option); artistSplitOpen = false })
+                        Column(Modifier.padding(start = 8.dp)) {
+                            Text(option.label, style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                when (option) {
+                                    ArtistSplit.SMART -> "« Rihanna, Drake » devient deux fiches. Virgules, &, ;, // et feat. sont coupés."
+                                    ArtistSplit.TAG -> "Chaque morceau garde exactement le texte de son tag, même s’il cite deux personnes."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton({ artistSplitOpen = false }) { Text("Fermer") } },
+    )
     licenceDirectory?.let { directory -> AlertDialog(onDismissRequest = { licenceDirectory = null }, title = { Text(if (directory == "font-licenses") "Polices libres" else "Bibliothèques principales") }, text = {
         LazyColumn { items(context.assets.list(directory)?.filter { it.endsWith(".txt") }?.toList().orEmpty()) { name -> TextButton({ licenceText = context.assets.open("$directory/$name").bufferedReader().use { it.readText() } }) { Text(name.removeSuffix(".txt")) } } }
     }, confirmButton = { TextButton({ licenceDirectory = null }) { Text("Fermer") } }) }

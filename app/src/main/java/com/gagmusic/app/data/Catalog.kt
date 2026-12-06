@@ -69,8 +69,24 @@ object ArtistCredits {
     fun mayBeMultiple(raw: String): Boolean = raw.artistNameKey() !in protected &&
         (featuring.containsMatchIn(raw) || raw.any { it == ';' || it == '\u0000' || it == '/' || it == ',' } ||
             andSeparator.containsMatchIn(raw))
-    fun forTrack(track: Track, choices: CatalogChoices = CatalogChoices(), knownNames: Set<String> = emptySet()): List<ArtistCredit> =
-        choices.artists[track.id] ?: track.credits.takeIf { it.isNotEmpty() } ?: parse(track.artist, knownNames)
+    /**
+     * Credits of one track, whether they come from the file tags or from its single artist
+     * string.
+     *
+     * A tag usually stores every participant in **one** `ARTISTS`/`ARTIST` value
+     * ("Rihanna, Drake"), and using that value verbatim was exactly why duplicate cards
+     * such as "Rihanna, Drake" appeared while a hand-written "Beyoncé, J Balvin" was
+     * split. Both paths now go through [parse]; the MusicBrainz id is only kept when the
+     * entry was not split, because a single id cannot describe two people.
+     */
+    fun forTrack(track: Track, choices: CatalogChoices = CatalogChoices(), knownNames: Set<String> = emptySet()): List<ArtistCredit> {
+        choices.artists[track.id]?.let { return it }
+        val fromTags = track.credits.flatMap { credit ->
+            val parts = parse(credit.name, knownNames)
+            if (parts.size <= 1) listOf(credit) else parts.map { ArtistCredit(it.name) }
+        }.distinctBy { it.id }
+        return fromTags.ifEmpty { parse(track.artist, knownNames) }
+    }
 }
 
 enum class ReleaseKind(val label: String) {
@@ -126,10 +142,26 @@ fun <T> sortCatalog(values: List<T>, sort: CatalogSort, name: (T) -> String, cou
     return values.sortedWith(order)
 }
 
-fun artistGroups(tracks: List<Track>, choices: CatalogChoices = CatalogChoices()): List<ArtistGroup> {
+/** How the library answers "one card per credit, or one card per tag value?" */
+enum class ArtistSplit(val label: String) {
+    /** Tags and strings are cut on `&`, `,`, `;`, `//`, ` feat. `, ` x ` — Namida's default. */
+    SMART("Découper les crédits"),
+    /** Every track keeps exactly the artist string written in its tag. */
+    TAG("Garder le tag tel quel"),
+}
+
+fun artistGroups(tracks: List<Track>, choices: CatalogChoices = CatalogChoices(),
+                 split: ArtistSplit = ArtistSplit.SMART): List<ArtistGroup> {
     val eligible = tracks.filter { it.playable }.distinctBy { it.id }
     val known = eligible.map { it.artist.artistNameKey() }.toSet()
-    val parsed = eligible.associateWith { ArtistCredits.forTrack(it, choices, known) }
+    // The preference has to be honoured here and not only in the settings row: this is the
+    // single place where a track becomes one or several artist cards.
+    val parsed = eligible.associateWith {
+        when (split) {
+            ArtistSplit.TAG -> listOf(ArtistCredit(choices.artists[it.id]?.joinToString(", ") { credit -> credit.name } ?: it.artist))
+            ArtistSplit.SMART -> ArtistCredits.forTrack(it, choices, known)
+        }
+    }
     val idsByName = parsed.values.flatten().filter { validMusicId(it.mbid) }.groupBy { it.name.artistNameKey() }
         .mapValues { (_, values) -> values.map { it.mbid.lowercase(Locale.ROOT) }.distinct() }
     val credits = linkedMapOf<String, ArtistCredit>()
@@ -224,7 +256,8 @@ data class CatalogIndex(
     val albums: List<AlbumGroup> = emptyList(),
 ) {
     companion object {
-        fun of(tracks: List<Track>, choices: CatalogChoices): CatalogIndex =
-            CatalogIndex(artistGroups(tracks, choices), albumGroups(tracks, choices))
+        fun of(tracks: List<Track>, choices: CatalogChoices,
+               split: ArtistSplit = ArtistSplit.SMART): CatalogIndex =
+            CatalogIndex(artistGroups(tracks, choices, split), albumGroups(tracks, choices))
     }
 }

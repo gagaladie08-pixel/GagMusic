@@ -3,6 +3,10 @@
 package com.gagmusic.app.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -117,7 +121,29 @@ private fun QueueRow(
     onRemove: () -> Unit,
 ) {
     val universe = LocalUniverse.current
-    Row(
+    // Swipe left or right to remove, exactly like Namida's queue rows: the gesture is the
+    // primary action, the buttons stay as the accessible equivalent.
+    var drag by remember(position) { mutableFloatStateOf(0f) }
+    val threshold = with(LocalDensity.current) { 96.dp.toPx() }
+    Box(Modifier.fillMaxWidth().then(Modifier.pointerInput(position, threshold) {
+        detectHorizontalDragGestures(
+            onDragEnd = {
+                if (kotlin.math.abs(drag) > threshold) onRemove()
+                drag = 0f
+            },
+            onDragCancel = { drag = 0f },
+        ) { change, amount -> change.consume(); drag = (drag + amount).coerceIn(-threshold * 1.5f, threshold * 1.5f) }
+    })) {
+        if (kotlin.math.abs(drag) > 8f) {
+            Row(Modifier.matchParentSize().background(universe.primary.copy(alpha = .18f)).padding(horizontal = 20.dp),
+                horizontalArrangement = if (drag > 0) Arrangement.Absolute.Left else Arrangement.Absolute.Right,
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(if (kotlin.math.abs(drag) > threshold) "Relâchez pour retirer" else "Retirer de la file",
+                    style = MaterialTheme.typography.labelLarge, color = universe.text)
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().graphicsLayer { translationX = drag }
         Modifier.fillMaxWidth()
             // Already-played rows are dimmed, the current row is highlighted: that is the
             // visual cue that made the old plain ListItem feel lifeless.
@@ -147,12 +173,16 @@ private fun QueueRow(
         // Explicit up/down controls: a full drag handle needs a reorder state that would
         // fight with the player's own gesture areas on a bottom sheet.
         Column {
-            IconButton(onMoveUp, Modifier.size(32.dp).semantics { contentDescription = "Monter" }) {
-                Icon(Icons.Outlined.KeyboardArrowUp, null, Modifier.size(20.dp))
+            IconButton(onMoveUp, Modifier.size(36.dp).semantics { contentDescription = "Monter" }) {
+                Icon(Icons.Outlined.KeyboardArrowUp, null, Modifier.size(22.dp))
             }
-            IconButton(onMoveDown, Modifier.size(32.dp).semantics { contentDescription = "Descendre" }) {
-                Icon(Icons.Outlined.KeyboardArrowDown, null, Modifier.size(20.dp))
+            IconButton(onMoveDown, Modifier.size(36.dp).semantics { contentDescription = "Descendre" }) {
+                Icon(Icons.Outlined.KeyboardArrowDown, null, Modifier.size(22.dp))
             }
         }
+        Box(Modifier.size(28.dp).semantics { contentDescription = "Glisser pour retirer" }, contentAlignment = Alignment.Center) {
+            Icon(Icons.Outlined.DragHandle, null, Modifier.size(18.dp), tint = universe.text.copy(alpha = .5f))
+        }
+    }
     }
 }

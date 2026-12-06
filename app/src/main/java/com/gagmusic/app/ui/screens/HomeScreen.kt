@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.unit.dp
+import com.gagmusic.app.ui.rememberKeptListState
 import com.gagmusic.app.MainViewModel
 import com.gagmusic.app.data.*
 import com.gagmusic.app.ui.components.*
@@ -29,7 +30,7 @@ fun HomeScreen(tracks: List<Track>, data: LocalData, vm: MainViewModel, onLibrar
     val byId = remember(tracks) { tracks.associateBy { it.id } }
     val recent = remember(tracks, data.events) { data.events.filter { inLocalDayWindow(it, 3) }.mapNotNull { byId[it.trackId] }.distinctBy { it.id }.take(40) }
     val counts = remember(data.events) { data.events.groupingBy { it.trackId }.eachCount() }
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize(), state = rememberKeptListState("home")) {
         item {
             Column(Modifier.padding(20.dp)) {
                 Text("VOTRE UNIVERS, VOTRE MUSIQUE", style = MaterialTheme.typography.labelMedium, color = theme.accent)

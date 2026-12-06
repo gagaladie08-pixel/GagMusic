@@ -227,14 +227,8 @@ internal fun PlayerCoverPage(track: Track, controls: Boolean, compact: Boolean, 
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center) {
                 if (coverSize > 0.dp) Artwork(track.artwork, track.title, Modifier.size(coverSize).testTag("player_artwork"))
-                if (!controls) {
-                    // Immersive: the header is hidden, so the title appears here exactly once.
-                    Spacer(Modifier.height(20.dp))
-                    Text(track.title, style = MaterialTheme.typography.titleLarge, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-                    Text(track.artist, style = MaterialTheme.typography.bodyMedium, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis, color = t.text.copy(alpha = .75f))
-                }
+                // Immersive mode shows the cover and the three lyric lines only: the title
+                // and the artist stay in the header, which reappears with the controls.
             }
             LyricsWindowView(lyrics, loading, Modifier.fillMaxWidth().clickable(onClick = onLyrics))
             if (controls) Row(Modifier.fillMaxWidth().padding(bottom = if (compact) 4.dp else 12.dp),
@@ -254,6 +248,10 @@ internal fun PlayerCoverPage(track: Track, controls: Boolean, compact: Boolean, 
 @Composable
 internal fun RepeatTimesDialog(current: Int, onDismiss: () -> Unit, onChoose: (Int) -> Unit) {
     var value by remember { mutableStateOf(current) }
+    // Free number instead of a fixed menu: the suggestions stay as shortcuts, but any
+    // count between 2 and 99 can be typed. The old dialog only offered 2/3/5/10, which
+    // made "7 times" impossible even though the engine already supported it.
+    val valid = value in 2..99
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Répéter le titre") },
@@ -261,6 +259,16 @@ internal fun RepeatTimesDialog(current: Int, onDismiss: () -> Unit, onChoose: (I
             Column {
                 Text("Combien de fois ce morceau doit-il être joué ?", style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(16.dp))
+                OutlinedTextField(
+                    value = value.toString(),
+                    onValueChange = { input -> value = input.filter(Char::isDigit).take(2).toIntOrNull() ?: 0 },
+                    singleLine = true,
+                    isError = !valid,
+                    label = { Text("Nombre de lectures") },
+                    suffix = { Text(if (value <= 1) "fois" else "fois") },
+                    modifier = Modifier.fillMaxWidth().testTag("repeat_times_input"),
+                )
+                Spacer(Modifier.height(12.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     com.gagmusic.app.playback.repeatTimesChoices.forEach { choice ->
                         FilterChip(
@@ -272,10 +280,17 @@ internal fun RepeatTimesDialog(current: Int, onDismiss: () -> Unit, onChoose: (I
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                Text("Le compteur repart à chaque nouveau titre.", style = MaterialTheme.typography.bodySmall)
+                Text(
+                    if (valid) "Le compteur repart à chaque nouveau titre." else "Choisissez entre 2 et 99 lectures.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
         },
-        confirmButton = { TextButton({ onChoose(value) }, Modifier.testTag("repeat_times_confirm")) { Text("Répéter $value fois") } },
+        confirmButton = {
+            TextButton({ onChoose(value) }, enabled = valid, modifier = Modifier.testTag("repeat_times_confirm")) {
+                Text(if (valid) "Répéter $value fois" else "Répéter")
+            }
+        },
         dismissButton = { TextButton(onDismiss) { Text("Annuler") } },
     )
 }

@@ -12,6 +12,8 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.listSaver
@@ -74,7 +76,15 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
     var removeTrack by remember { mutableStateOf<Pair<String, String>?>(null) }
     // One derivation shared with CatalogScreen: recomputing it twice per library change was
     // pure waste on a large library.
-    val catalogIndex = remember(playable, data.catalog) { CatalogIndex.of(playable, data.catalog) }
+    // Preference is read here, at the single point where the catalogue is derived, so
+    // changing it in Settings re-sorts every screen at once.
+    val context = LocalContext.current
+    val splitPrefs = remember { context.getSharedPreferences("gagmusic_catalog", 0) }
+    var artistSplit by remember {
+        mutableStateOf(runCatching { ArtistSplit.valueOf(splitPrefs.getString("artist_split", ArtistSplit.SMART.name)!!) }
+            .getOrDefault(ArtistSplit.SMART))
+    }
+    val catalogIndex = remember(playable, data.catalog, artistSplit) { CatalogIndex.of(playable, data.catalog, artistSplit) }
     val artists = catalogIndex.artists
     val albums = catalogIndex.albums
     val snackbar = remember { SnackbarHostState() }
@@ -141,13 +151,23 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                         "settings" -> SettingsScreen(data, vm, ::goBack,
                             onAppearance = { routeParent = "settings"; route = "themes" }, onHidden = { routeParent = "settings"; route = "hidden" },
                             onHistory = { routeParent = "settings"; route = "history" }, onSystem = onSystemSettings, onNotifications = onRequestNotifications,
-                            onApi = { routeParent = "settings"; route = "api" })
+                            onApi = { routeParent = "settings"; route = "api" },
+                            artistSplit = artistSplit,
+                            onArtistSplit = { choice ->
+                                artistSplit = choice
+                                splitPrefs.edit().putString("artist_split", choice.name).apply()
+                            })
                         "api" -> ApiSettingsScreen(vm, ::goBack)
                         "hidden" -> HiddenScreen(library.tracks, data, vm, ::goBack)
                         "history" -> HistoryScreen(playable, data, ::goBack) { vm.play(playable, it) }
                         "favorites" -> TrackListScreen("Favoris", playable.filter { it.id in data.favorites }, data, playback, vm, actions, ::goBack)
                         else -> {
                             val t = settings.universe
+                            // Each tab keeps its own saved state (scroll position, search text,
+                            // sort order). Without this holder, AnimatedContent destroys the
+                            // leaving screen and every list restarts at the top, which is what
+                            // made the app feel like it "rebuilt everything" on return.
+                            val tabStates = rememberSaveableStateHolder()
                             AnimatedContent(targetState = tab, label = "Onglet", transitionSpec = {
                                 if (!settings.effects) EnterTransition.None togetherWith ExitTransition.None
                                 else when (t.effect) {
@@ -159,6 +179,7 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                                     else -> fadeIn(if (t.transitionMs != null) tween(t.transitionMs) else spring()) togetherWith fadeOut(if (t.transitionMs != null) tween(t.transitionMs) else spring())
                                 }
                             }) { activeTab ->
+                                tabStates.SaveableStateProvider(key = "tab:$activeTab") {
                                 if (!library.permission && activeTab < 5) {
                                     EmptyState("Votre musique vous attend", "Autorisez l’accès aux fichiers audio pour retrouver votre bibliothèque locale. Le scan reste local ; les recherches en ligne sont facultatives et séparées. Les fichiers de moins d’une minute sont exclus sans être supprimés.", Icons.Outlined.Headphones, Modifier.fillMaxSize(), action = {
                                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -196,6 +217,7 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                                     }
                                     5 -> EmptyState("Listening Party", "Cet onglet reste à concevoir ensemble. Aucune session, connexion ou transmission n’est lancée.", Icons.Outlined.Groups, Modifier.fillMaxSize())
                                     else -> EmptyState("YouTube", "Cet onglet reste à concevoir ensemble. Aucun service YouTube ni téléchargement n’est activé dans cette version.", Icons.Outlined.OndemandVideo, Modifier.fillMaxSize())
+                                }
                                 }
                             }
                         }

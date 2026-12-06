@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.gagmusic.app.ui.rememberKeptListState
 import com.gagmusic.app.MainViewModel
 import com.gagmusic.app.PlaybackUi
 import com.gagmusic.app.data.*
@@ -94,12 +95,12 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
         }
         if (artists) items(artistResults, key = { it.id }) { group ->
             Box(Modifier.padding(start = if (artistResults.indexOf(group) % 2 == 0) 20.dp else 0.dp, end = if (artistResults.indexOf(group) % 2 != 0) 20.dp else 0.dp)) {
-                EntityCard(group.name, "${group.tracks.size} titres · ${albumList.count { album -> album.editions.any { edition -> edition.tracks.any { song -> group.tracks.any { it.id == song.id } } } }} sorties", artistNote(group, data).portrait, artist = true, selected = group.id in selected,
+                EntityCard(group.name, "${plural(group.tracks.size, "titre")} · ${plural(albumList.count { album -> album.editions.any { edition -> edition.tracks.any { song -> group.tracks.any { it.id == song.id } } } }, "sortie")}", artistNote(group, data).portrait, artist = true, selected = group.id in selected,
                     onClick = { if (selected.isNotEmpty()) select(group.id) else onArtist(group.id) }, onLongClick = { select(group.id) }, onNext = { vm.next(group.tracks) }, onInfo = { info = "${group.name}\n${group.tracks.size} morceaux locaux\n${totalDurationLabel(group.tracks.sumOf { it.durationMs })}" })
             }
         } else items(albumResults, key = { it.id }) { group ->
             Box(Modifier.padding(start = if (albumResults.indexOf(group) % 2 == 0) 20.dp else 0.dp, end = if (albumResults.indexOf(group) % 2 != 0) 20.dp else 0.dp)) {
-                EntityCard(group.name, "${group.artist}\n${group.kind.label} · ${group.tracks.size} titres · ${group.editions.size} édition(s)", group.artwork, selected = group.id in selected,
+                EntityCard(group.name, "${group.artist}\n${group.kind.label} · ${plural(group.tracks.size, "titre")} · ${plural(group.editions.size, "édition")}", group.artwork, selected = group.id in selected,
                     onClick = { if (selected.isNotEmpty()) select(group.id) else onAlbum(group.id) }, onLongClick = { select(group.id) }, onNext = { vm.next(group.tracks) }, onInfo = { info = albumInformation(group) }, onPlay = { vm.play(group.tracks) })
             }
         }
@@ -127,7 +128,7 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
     val albums = remember(group, allAlbums) { val ids = group.tracks.map { it.id }.toSet(); allAlbums.filter { album -> album.editions.any { edition -> edition.tracks.any { it.id in ids } } } }
     val counts = remember(data.events) { data.events.groupingBy { it.trackId }.eachCount() }
     val top = group.tracks.filter { counts.getOrDefault(it.id, 0) > 0 }.sortedByDescending { counts[it.id] }.take(10)
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize(), state = rememberKeptListState("catalog")) {
         item { PageTitle("Artiste", "Collection locale") { IconButton(onBack) { Icon(Icons.Outlined.ArrowBack, "Retour") } } }
         item {
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -241,3 +242,7 @@ fun AlbumDetail(group: AlbumGroup, data: LocalData, playback: PlaybackUi, vm: Ma
         "recordings" -> RecordingAssociationsDialog(group, data.catalog, vm) { dialog = "" }
     }
 }
+
+/** "1 titre", "2 titres" — French singular, never "1 titres". */
+internal fun plural(count: Int, singular: String): String =
+    if (count <= 1) "$count $singular" else "$count ${singular}s"
