@@ -44,6 +44,16 @@ jobs:
         run: python3 scripts/verify-project.py
       - name: Tests unitaires, lint et APK de test
         run: scripts/gradle-ci.sh testDebugUnitTest lintDebug assembleDebug assembleDebugAndroidTest
+      - name: Vérifier la signature de l'APK
+        run: |
+          # The test key is committed, so the signer must always be the same one.
+          # This prints the certificate so a mismatch with a previous build is visible.
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort | tail -1)"
+          "$APKSIGNER" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | tee signature.txt
+          grep -q "CN=GagMusic Test Key" signature.txt || {
+            echo "::error title=Signature inattendue::L'APK n'est pas signé avec la clé de test versionnée."
+            exit 1
+          }
       - name: Préparer les livrables
         id: apk
         run: |

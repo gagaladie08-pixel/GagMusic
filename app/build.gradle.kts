@@ -18,13 +18,39 @@ android {
         // 0.5.0 — the five 2026 steps (encoding, repeat cycle, immersive lyrics, queue,
         // persistent index). versionCode must move at least once, otherwise Android
         // refuses to install the new build over the previous one with the same code.
-        versionCode = 9
-        versionName = "0.5.1"
+        versionCode = 10
+        versionName = "0.5.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
     }
+    // Public, stable, *test-only* signing key committed on purpose in `signing/`.
+    //
+    // Until now AGP generated a brand-new debug key on every CI runner, so two builds of
+    // the same package had different signatures and Android rejected the update with
+    // INSTALL_FAILED_UPDATE_INCOMPATIBLE. A test key is not a secret: its only job is to
+    // keep the signature identical between builds. The production key (which does need to
+    // stay private) is a separate concern and is not in this repository.
+    val testKeystore = rootProject.file("signing/gagmusic-test.p12")
+    signingConfigs {
+        if (testKeystore.exists()) {
+            create("test") {
+                storeFile = testKeystore
+                storeType = "PKCS12"
+                storePassword = "gagmusic-test"
+                keyAlias = "gagmusic-test"
+                keyPassword = "gagmusic-test"
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
+    }
     buildTypes {
+        debug {
+            if (testKeystore.exists()) signingConfig = signingConfigs.getByName("test")
+        }
         release {
+            if (testKeystore.exists()) signingConfig = signingConfigs.getByName("test")
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
