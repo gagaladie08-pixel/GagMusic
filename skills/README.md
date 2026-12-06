@@ -8,7 +8,7 @@ L'application dont GagMusic est issu avait déjà **145 tests unitaires + 30 tes
 
 Chaque skill couvre une de ces catégories.
 
-## Les 10 skills
+## Les 11 skills
 
 | # | Fichier | Catégorie de bug couverte |
 |---|---|---|
@@ -22,6 +22,7 @@ Chaque skill couvre une de ces catégories.
 | 08 | [`08-build-signing-release.md`](./08-build-signing-release.md) | APK impossible à installer, clé perdue, CI cassée |
 | 09 | [`09-performance-battery.md`](./09-performance-battery.md) | App lente, batterie vidée, ANR, jank |
 | 10 | [`10-code-review-checklist.md`](./10-code-review-checklist.md) | Checklist de relecture avant chaque commit |
+| 11 | [`11-lart-du-code-2026.md`](./11-lart-du-code-2026.md) | Coder avec l'IA (10 règles) + 20 conseils de grands programmeurs, sources datées |
 
 ## Comment on s'en sert
 
