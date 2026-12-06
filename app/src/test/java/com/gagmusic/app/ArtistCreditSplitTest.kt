@@ -6,7 +6,7 @@ import com.gagmusic.app.data.ArtistSplit
 import com.gagmusic.app.data.CatalogChoices
 import com.gagmusic.app.data.Track
 import com.gagmusic.app.data.artistGroups
-import com.gagmusic.app.data.repeatTimesChoices
+import com.gagmusic.app.playback.repeatTimesChoices
 import com.gagmusic.app.ui.screens.plural
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
