@@ -210,4 +210,47 @@ class CatalogTest {
         assertTrue(sameRecording(one, two, CatalogChoices()))
     }
 
+    // -- Splitting a credit that the old parser left whole (the "Beyoncé, J Balvin" card) --
+
+    @Test fun commaSeparatedCreditsBecomeTwoArtistsInsteadOfOneCard() {
+        assertEquals(listOf("Beyoncé", "J Balvin"), ArtistCredits.parse("Beyoncé, J Balvin").map { it.name })
+        val groups = artistGroups(listOf(track("1", "Beyoncé, J Balvin"), track("2", "Beyoncé")))
+        assertEquals(listOf("Beyoncé", "J Balvin"), groups.map { it.name })
+        assertEquals(2, groups.first { it.name == "Beyoncé" }.tracks.size)
+    }
+
+    @Test fun ampersandSplitsWithoutNeedingAPreExistingArtistList() {
+        assertEquals(listOf("Aya Nakamura", "Leto"), ArtistCredits.parse("Aya Nakamura & Leto").map { it.name })
+    }
+
+    @Test fun protectedNamesKeepTheirCommaAmpersandAndSlash() {
+        listOf(
+            "Earth, Wind & Fire", "Tyler, the Creator", "Simon & Garfunkel", "Crosby, Stills & Nash",
+            "AC/DC", "Hall & Oates", "T & Sugah", "Miles & Miles", "Kool & the Gang",
+        ).forEach { name ->
+            assertEquals("failed for $name", listOf(name), ArtistCredits.parse(name).map { it.name })
+        }
+    }
+
+    @Test fun xIsOnlyAJoinWhenOneSideIsAKnownArtist() {
+        assertEquals(listOf("Malcolm X"), ArtistCredits.parse("Malcolm X").map { it.name })
+        assertEquals(listOf("X Ambassadors"), ArtistCredits.parse("X Ambassadors").map { it.name })
+        assertEquals(listOf("Aya Nakamura", "Leto"), ArtistCredits.parse("Aya Nakamura x Leto", setOf("aya nakamura", "leto")).map { it.name })
+    }
+
+    @Test fun singleLetterNamesAreNotSplit() {
+        assertEquals(listOf("A, B"), ArtistCredits.parse("A, B").map { it.name })
+    }
+
+    @Test fun repairedTextFeedsTheArtistIndexInOneGo() {
+        // The exact bytes a tagger writes when it labels UTF-8 as Latin-1.
+        val broken = String("Beyonc\u00e9".toByteArray(Charsets.UTF_8), Charsets.ISO_8859_1)
+        assertEquals("Beyonc\u00c3\u00a9", broken)
+        val fixed = com.gagmusic.app.data.TextEncoding.repair(broken)
+        assertEquals("Beyoncé", fixed)
+        val groups = artistGroups(listOf(track("1", fixed), track("2", "Beyoncé, J Balvin")))
+        assertEquals(listOf("Beyoncé", "J Balvin"), groups.map { it.name })
+        assertFalse(groups.any { it.name.contains("\u00c3") })
+    }
+
 }

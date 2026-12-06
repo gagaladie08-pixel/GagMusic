@@ -11,27 +11,64 @@ fun String.artistNameKey(): String = normalized().replace(Regex("\\s+"), " ")
 
 object ArtistCredits {
     private val featuring = Regex("(?i)\\s+(?:feat\\.?|ft\\.?|featuring)\\s+")
-    private val protected = setOf("ac/dc", "+/-", "earth, wind & fire", "tyler, the creator", "and/or")
+    /**
+     * Names that contain a separator and must never be split: the separator is part of
+     * the name. Extendable without touching the splitting logic.
+     */
+    private val protected = setOf(
+        "ac/dc", "+/-", "earth, wind & fire", "tyler, the creator", "and/or",
+        "simon & garfunkel", "hall & oates", "tears for fears", "the cure",
+        "crosby, stills & nash", "crosby, stills, nash & young", "emerson, lake & palmer",
+        "blood, sweat & tears", "t & sugah", "miles & miles", "kool & the gang",
+        "manny, mike & lalo", "the mamas & the papas", "ikimono-gakari",
+    )
+    /** Separators Namida also uses by default: `&`, `,`, `;`, `//`, ` ft. `, ` x `. */
+    private val andSeparator = Regex("\\s+&\\s+")
+    private val xSeparator = Regex("\\s+[xX]\\s+")
+    /** Repeated separators that never occur inside a single artist name ("A // B", "A;;B"). */
+    private val repeatedSeparator = Regex("\\s*(?:/\\s*/|;\\s*;|&\\s*&)\\s*")
+    /**
+     * Splits a credit into participants the way a human reads it.
+     *
+     * The separator itself is the signal, not a pre-existing artist list: `Beyoncé, J Balvin`
+     * is two artists even on the very first scan, and dropping the "already known" condition
+     * is what keeps them from producing two separate cards. The names in [protected] are the
+     * exception, because their separator is part of the name (Earth, Wind & Fire).
+     *
+     * A single letter is only accepted as a participant when the library already knows it
+     * ("A & B" with both indexed), otherwise "A, B" stays whole.
+     */
     fun parse(raw: String, knownNames: Set<String> = emptySet()): List<ArtistCredit> {
         val value = raw.trim().take(1000)
         if (value.isBlank()) return emptyList()
         if (value.artistNameKey() in protected) return listOf(ArtistCredit(value))
-        val explicit = value.replace(featuring, ";").split(';', '\u0000').map { it.trim() }.filter { it.isNotBlank() }
+        val explicit = value.replace(featuring, ";").replace(repeatedSeparator, ";")
+            .split(';', '\u0000').map { it.trim() }.filter { it.isNotBlank() }
         return explicit.flatMap { part ->
             val slash = part.split('/').map(String::trim)
             val splitSlash = slash.size in 2..8 && slash.all { it.length > 1 } &&
                 (part.contains(" / ") || slash.any { it.artistNameKey() in knownNames }) &&
                 part.artistNameKey() !in protected
-            val amp = part.split(Regex("\\s+&\\s+")).map(String::trim)
+            val amp = part.split(andSeparator).map(String::trim)
+            val comma = part.split(',').map(String::trim)
+            val x = part.split(xSeparator).map(String::trim)
+            fun usable(parts: List<String>) = parts.size in 2..8 &&
+                parts.all { it.length > 1 || it.artistNameKey() in knownNames }
+            val open = part.artistNameKey() !in protected
             when {
                 splitSlash -> slash
-                amp.size in 2..8 && amp.all { it.artistNameKey() in knownNames } && part.artistNameKey() !in protected -> amp
+                open && usable(amp) -> amp
+                open && usable(comma) -> comma
+                // ` x ` is only a join when at least one side is already a known artist,
+                // otherwise "Malcolm X" and "X Ambassadors" would be cut in half.
+                open && usable(x) && x.any { it.artistNameKey() in knownNames } -> x
                 else -> listOf(part)
             }.map { ArtistCredit(it) }
         }.distinctBy { it.id }.take(16)
     }
     fun mayBeMultiple(raw: String): Boolean = raw.artistNameKey() !in protected &&
-        (featuring.containsMatchIn(raw) || raw.any { it == ';' || it == '\u0000' || it == '/' } || Regex("\\s+&\\s+").containsMatchIn(raw))
+        (featuring.containsMatchIn(raw) || raw.any { it == ';' || it == '\u0000' || it == '/' || it == ',' } ||
+            andSeparator.containsMatchIn(raw))
     fun forTrack(track: Track, choices: CatalogChoices = CatalogChoices(), knownNames: Set<String> = emptySet()): List<ArtistCredit> =
         choices.artists[track.id] ?: track.credits.takeIf { it.isNotEmpty() } ?: parse(track.artist, knownNames)
 }

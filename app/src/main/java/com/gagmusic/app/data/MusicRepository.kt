@@ -81,7 +81,7 @@ class MusicRepository(private val context: Context, private val scope: Coroutine
         val result = ArrayList<Track>()
         context.contentResolver.query(collection, columns, "is_music != 0", null, "date_added DESC, _id DESC")?.use { c ->
             while (c.moveToNext()) {
-                fun text(i: Int) = if (c.isNull(i)) "" else c.getString(i).orEmpty()
+                fun text(i: Int) = if (c.isNull(i)) "" else TextEncoding.repair(c.getString(i).orEmpty())
                 fun known(value: String, fallback: String) = if (value.isBlank() || value == "<unknown>") fallback else value
                 val duration = c.getLong(6)
                 if (duration in 1 until MIN_TRACK_DURATION_MS) continue

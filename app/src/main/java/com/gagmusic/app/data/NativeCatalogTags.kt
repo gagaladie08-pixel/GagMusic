@@ -53,7 +53,7 @@ object NativeCatalogTagReader {
                 val bytes = ByteArray(length); stream.readFully(bytes); consumed += length
                 if (flags and 0x7f == 4) {
                     val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-                    fun string(): String { val count = b.int; require(count in 0..b.remaining()); val raw = ByteArray(count); b.get(raw); return raw.toString(Charsets.UTF_8) }
+                    fun string(): String { val count = b.int; require(count in 0..b.remaining()); val raw = ByteArray(count); b.get(raw); return TextEncoding.repair(raw.toString(Charsets.UTF_8)) }
                     string()
                     val count = b.int; require(count in 0..2048)
                     repeat(count) { val field = string(); add(values, field.substringBefore('='), field.substringAfter('=', "")) }
@@ -85,6 +85,8 @@ object NativeCatalogTagReader {
     private fun text(bytes: ByteArray): String {
         if (bytes.isEmpty()) return ""
         val charset = when (bytes[0].toInt()) { 0 -> Charsets.ISO_8859_1; 1 -> Charsets.UTF_16; 2 -> Charsets.UTF_16BE; 3 -> Charsets.UTF_8; else -> return "" }
-        return bytes.copyOfRange(1, bytes.size).toString(charset).trimEnd('\u0000')
+        // Encoding byte 0 means "Latin-1" by spec, but many taggers wrote UTF-8 while
+        // declaring it, so `Beyoncé` would arrive as `BeyoncÃ©`. Repair is read-only.
+        return TextEncoding.repair(bytes.copyOfRange(1, bytes.size).toString(charset).trimEnd('\u0000'))
     }
 }
