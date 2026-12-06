@@ -98,6 +98,7 @@ fun FullPlayer(track: Track, playback: PlaybackUi, data: LocalData, tracks: List
         }
         var dx by remember { mutableFloatStateOf(0f) }
         var dy by remember { mutableFloatStateOf(0f) }
+        var repeatTimes by remember { mutableStateOf(false) }
         val currentControls by rememberUpdatedState(controls)
         val currentLyrics by rememberUpdatedState(lyricsPage)
         val t = LocalUniverse.current
@@ -138,7 +139,7 @@ fun FullPlayer(track: Track, playback: PlaybackUi, data: LocalData, tracks: List
                 insets = WindowInsets.safeDrawing.union(WindowInsets.safeGestures).union(rememberPlayerWindowInsets()),
                 header = { compact -> PlayerHeader(track, lyricsPage, compact, onDismiss, onMenu) },
                 footer = { compact ->
-                    if (controls || lyricsPage) PlayerTransport(playback, compact, vm::seek, vm::toggle, vm::previous, vm::forward, vm::cycleRepeat) { queue = true }
+                    if (controls || lyricsPage) PlayerTransport(playback, compact, vm::seek, vm::toggle, vm::previous, vm::forward, vm::cycleRepeat, { queue = true }, { repeatTimes = true })
                     else Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         TextButton({ controls = true }) { Text("Afficher les commandes") }
                     }
@@ -162,6 +163,9 @@ fun FullPlayer(track: Track, playback: PlaybackUi, data: LocalData, tracks: List
                     track.id in data.favorites, onReveal = { controls = true; lastTouch = System.currentTimeMillis() },
                     onFavorite = { vm.favorite(track) }, onAdd = onAdd, onLyrics = { lyricsPage = true }, onEditLyrics = onEditLyrics)
             }
+        }
+        if (repeatTimes) RepeatTimesDialog(playback.repeatTimes, onDismiss = { repeatTimes = false }) { times ->
+            vm.setRepeatTimes(times); repeatTimes = false
         }
         if (queue) ModalBottomSheet(onDismissRequest = { queue = false }) {
             Text("File d’attente · ${playback.queue.size}", Modifier.padding(20.dp), style = MaterialTheme.typography.titleLarge)
@@ -219,3 +223,37 @@ internal fun PlayerCoverPage(track: Track, controls: Boolean, compact: Boolean, 
         }
     }
 }
+
+/**
+ * Chooses how many times [RepeatMode.TIMES] plays the current track.
+ * Long press on the repeat button opens this instead of forcing a full cycle.
+ */
+@Composable
+internal fun RepeatTimesDialog(current: Int, onDismiss: () -> Unit, onChoose: (Int) -> Unit) {
+    var value by remember { mutableStateOf(current) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Répéter le titre") },
+        text = {
+            Column {
+                Text("Combien de fois ce morceau doit-il être joué ?", style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(16.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    com.gagmusic.app.playback.repeatTimesChoices.forEach { choice ->
+                        FilterChip(
+                            selected = value == choice,
+                            onClick = { value = choice },
+                            label = { Text("$choice") },
+                            modifier = Modifier.weight(1f).testTag("repeat_times_$choice"),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Text("Le compteur repart à chaque nouveau titre.", style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = { TextButton({ onChoose(value) }, Modifier.testTag("repeat_times_confirm")) { Text("Répéter $value fois") } },
+        dismissButton = { TextButton(onDismiss) { Text("Annuler") } },
+    )
+}
+

@@ -130,7 +130,7 @@ class PlayerLayoutTest {
                         right = viewport.right.dp, bottom = viewport.bottom.dp),
                         header = { compact -> PlayerHeader(playerTestTrack(), viewport.lyrics, compact, {}, {}) },
                         footer = { compact -> PlayerTransport(PlaybackUi(currentId = "fixture", duration = 180_000), compact,
-                            onSeek, onToggle, onPrevious, onNext, onRepeat, onQueue) }) { compact ->
+                            onSeek, onToggle, onPrevious, onNext, onRepeat, onQueue, {}) }) { compact ->
                         if (viewport.lyrics) LyricsBody("fixture", "synthetic", rows, 2, 10_000, false, AutoLyricState(), Modifier.fillMaxSize(), {})
                         else PlayerCoverPage(playerTestTrack(), true, compact, "Une ligne synthétique assez longue pour s’enrouler", false, false,
                             onReveal = {}, onFavorite = {}, onAdd = {}, onLyrics = {}, onEditLyrics = onEdit)

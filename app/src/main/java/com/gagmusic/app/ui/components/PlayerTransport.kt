@@ -11,16 +11,19 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.media3.common.Player
+import androidx.compose.foundation.combinedClickable
 import com.gagmusic.app.PlaybackUi
 import com.gagmusic.app.data.durationLabel
+import com.gagmusic.app.playback.RepeatMode
+import com.gagmusic.app.playback.repeatTimesLabel
 import com.gagmusic.app.ui.theme.LocalUniverse
 
 /** Playback controls keep their touch targets; optional content yields space, never these buttons. */
 @Composable
 internal fun PlayerTransport(playback: PlaybackUi, compactHeight: Boolean = false,
                              onSeek: (Long) -> Unit, onToggle: () -> Unit, onPrevious: () -> Unit,
-                             onNext: () -> Unit, onRepeat: () -> Unit, onQueue: () -> Unit) {
+                             onNext: () -> Unit, onRepeat: () -> Unit, onQueue: () -> Unit,
+                             onRepeatTimes: () -> Unit = {}) {
     var seek by remember(playback.currentId) { mutableStateOf<Float?>(null) }
     BoxWithConstraints(Modifier.fillMaxWidth().testTag("player_transport")) {
         val availableWidth = maxWidth
@@ -48,12 +51,12 @@ internal fun PlayerTransport(playback: PlaybackUi, compactHeight: Boolean = fals
                 }
             }
             if (separateExtras) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                RepeatControl(playback, onRepeat)
+                RepeatControl(playback, onRepeat, onRepeatTimes)
                 QueueControl(onQueue)
             }
             Row(Modifier.fillMaxWidth().padding(top = if (compact) 4.dp else 8.dp).testTag("player_controls"),
                 horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                if (!separateExtras) RepeatControl(playback, onRepeat)
+                if (!separateExtras) RepeatControl(playback, onRepeat, onRepeatTimes)
                 IconButton(onPrevious, Modifier.size(skipSize).testTag("player_previous")) { Icon(Icons.Outlined.SkipPrevious, "Précédent", Modifier.size(32.dp)) }
                 FilledIconButton(onToggle, Modifier.size(playSize).testTag("player_toggle")) {
                     Icon(if (playback.playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, if (playback.playing) "Pause" else "Lecture", Modifier.size(36.dp))
@@ -65,12 +68,45 @@ internal fun PlayerTransport(playback: PlaybackUi, compactHeight: Boolean = fals
     }
 }
 
+/**
+ * One button, five states. A tap moves to the next mode; a long press opens the
+ * "repeat N times" chooser without forcing the user through the cycle.
+ */
 @Composable
-private fun RepeatControl(playback: PlaybackUi, onRepeat: () -> Unit) {
-    IconButton(onRepeat, Modifier.size(48.dp).testTag("player_repeat")) {
-        Icon(if (playback.repeatMode == Player.REPEAT_MODE_ONE) Icons.Outlined.RepeatOne else Icons.Outlined.Repeat,
-            "Répétition : ${when (playback.repeatMode) { Player.REPEAT_MODE_ONE -> "un titre"; Player.REPEAT_MODE_ALL -> "toute la file"; else -> "désactivée" }}",
-            tint = if (playback.repeatMode != Player.REPEAT_MODE_OFF) LocalUniverse.current.accent else LocalUniverse.current.text)
+private fun RepeatControl(playback: PlaybackUi, onRepeat: () -> Unit, onRepeatTimes: () -> Unit) {
+    val mode = playback.repeatMode
+    val active = mode != RepeatMode.OFF
+    Box(Modifier.size(48.dp).testTag("player_repeat")
+        .combinedClickable(
+            onClick = onRepeat,
+            onLongClick = onRepeatTimes,
+            onLongClickLabel = "Choisir le nombre de répétitions",
+            role = androidx.compose.ui.semantics.Role.Button,
+        ),
+        contentAlignment = Alignment.Center) {
+        Icon(
+            when (mode) {
+                RepeatMode.ONE -> Icons.Outlined.RepeatOne
+                RepeatMode.SHUFFLE -> Icons.Outlined.Shuffle
+                RepeatMode.TIMES -> Icons.Outlined.RepeatOne
+                else -> Icons.Outlined.Repeat
+            },
+            contentDescription = when (mode) {
+                RepeatMode.OFF -> "Répétition désactivée"
+                RepeatMode.ALL -> "Répétition : toute la file"
+                RepeatMode.SHUFFLE -> "Aléatoire activé"
+                RepeatMode.ONE -> "Répétition : ce titre"
+                RepeatMode.TIMES -> repeatTimesLabel(playback.repeatTimes)
+            },
+            tint = if (active) LocalUniverse.current.accent else LocalUniverse.current.text,
+        )
+        // The count is the only state that cannot be read from the icon alone.
+        if (mode == RepeatMode.TIMES) Text(
+            "${playback.repeatTimes}",
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 2.dp, bottom = 2.dp).testTag("player_repeat_times"),
+            style = MaterialTheme.typography.labelSmall,
+            color = LocalUniverse.current.accent,
+        )
     }
 }
 

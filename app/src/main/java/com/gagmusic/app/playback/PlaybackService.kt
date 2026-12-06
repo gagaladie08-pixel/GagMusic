@@ -19,6 +19,7 @@ import com.gagmusic.app.enrichment.ArtistPlayback
 import com.gagmusic.app.enrichment.artistRequestsForTrack
 import com.gagmusic.app.enrichment.LyricPlayback
 import com.gagmusic.app.enrichment.MusicQuery
+import android.content.SharedPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -37,6 +38,16 @@ class PlaybackService : MediaSessionService() {
     private var passageId: String? = null
     private var lastPlaying = false
     private val lyricPlayback = MutableStateFlow<LyricPlayback?>(null)
+    /** Mirrors the ViewModel's persisted choice; the service owns the countdown. */
+    private val preferences: SharedPreferences by lazy { getSharedPreferences("gagmusic_playback", 0) }
+    private var repeatMode: RepeatMode = RepeatMode.OFF
+    private var repeatTimes: Int = 3
+    private var repeatCounter: RepeatTimesCounter? = null
+    private var counterTrackId: String? = null
+    private fun refreshRepeatSetting() {
+        repeatMode = runCatching { RepeatMode.valueOf(preferences.getString("repeat_mode", RepeatMode.OFF.name)!!) }.getOrDefault(RepeatMode.OFF)
+        repeatTimes = preferences.getInt("repeat_times", 3).coerceIn(2, 99)
+    }
     private val app get() = application as GagApplication
     private val repository get() = (application as GagApplication).repository
     private val ticker = object : Runnable {
@@ -63,8 +74,26 @@ class PlaybackService : MediaSessionService() {
             LyricPlayback(it.mediaId, MusicQuery(metadata.title?.toString().orEmpty(), metadata.artist?.toString().orEmpty(), metadata.albumTitle?.toString().orEmpty(), duration), player.isPlaying)
         }
     }
+    /**
+     * Decides whether an automatically finished track must start again.
+     *
+     * The budget is per track: [previousIndex] identifies the track that just ended, and
+     * the counter is rebuilt whenever that track changes, so the countdown never leaks
+     * from one song to the next.
+     */
+    private fun repeatReplaysPrevious(previousIndex: Int): Boolean {
+        refreshRepeatSetting()
+        if (repeatMode != RepeatMode.TIMES) return false
+        if (previousIndex !in 0 until player.mediaItemCount) return false
+        val id = player.getMediaItemAt(previousIndex).mediaId
+        if (counterTrackId != id) { counterTrackId = id; repeatCounter = RepeatTimesCounter(repeatTimes) }
+        val counter = repeatCounter ?: RepeatTimesCounter(repeatTimes).also { repeatCounter = it }
+        return counter.onTrackEnded()
+    }
+
     override fun onCreate() {
         super.onCreate()
+        refreshRepeatSetting()
         player = ExoPlayer.Builder(this).build().apply {
             setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             setHandleAudioBecomingNoisy(true)
@@ -87,6 +116,17 @@ class PlaybackService : MediaSessionService() {
                         counter.newPassage(newPosition.positionMs, now, player.isPlaying, player.playbackParameters.speed)
                     }
                     lastPlaying = player.isPlaying
+                }
+                override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+                    // "Repeat N times" is our own mode: Media3 already moved to the next
+                    // item, so we undo the move and replay the one that just finished
+                    // until the budget is spent. Only automatic transitions are undone;
+                    // a manual skip always wins.
+                    if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) return
+                    val previous = player.currentMediaItemIndex - 1
+                    if (previous < 0 || !repeatReplaysPrevious(previous)) return
+                    player.seekTo(previous, 0)
+                    player.play()
                 }
             })
         }
@@ -128,8 +168,10 @@ class PlaybackService : MediaSessionService() {
     }
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
     override fun onTaskRemoved(rootIntent: Intent?) {
+        refreshRepeatSetting()
         if (!player.playWhenReady || player.mediaItemCount == 0 || player.playbackState == Player.STATE_ENDED) stopSelf()
     }
+
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         scope.cancel()

@@ -13,6 +13,8 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.gagmusic.app.data.*
 import com.gagmusic.app.playback.PlaybackService
+import com.gagmusic.app.playback.RepeatCycle
+import com.gagmusic.app.playback.RepeatMode
 import com.gagmusic.app.enrichment.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -32,7 +34,8 @@ data class PlaybackUi(
     val duration: Long = 0,
     val queue: List<String> = emptyList(),
     val index: Int = 0,
-    val repeatMode: Int = Player.REPEAT_MODE_OFF,
+    val repeatMode: RepeatMode = RepeatMode.OFF,
+    val repeatTimes: Int = 3,
     val sourcePlaylist: String? = null,
 )
 
@@ -85,7 +88,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun message(text: String) { _messages.tryEmit(text) }
     private fun updatePlayer() {
         val c = controller ?: return
-        _playback.value = PlaybackUi(true, c.currentMediaItem?.mediaId, c.isPlaying, c.currentPosition.coerceAtLeast(0), c.duration.coerceAtLeast(0), (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId }, c.currentMediaItemIndex.coerceAtLeast(0), c.repeatMode, c.currentMediaItem?.mediaMetadata?.extras?.getString(SOURCE_PLAYLIST))
+        _playback.value = PlaybackUi(true, c.currentMediaItem?.mediaId, c.isPlaying, c.currentPosition.coerceAtLeast(0), c.duration.coerceAtLeast(0), (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId }, c.currentMediaItemIndex.coerceAtLeast(0), storedRepeat(), storedTimes(), c.currentMediaItem?.mediaMetadata?.extras?.getString(SOURCE_PLAYLIST))
     }
     private fun item(track: Track, source: String?): MediaItem = MediaItem.Builder().setMediaId(track.id).setUri(track.id)
         .setMediaMetadata(MediaMetadata.Builder().setTitle(track.title).setArtist(track.artist).setAlbumTitle(track.album)
@@ -97,11 +100,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun play(tracks: List<Track>, selected: Track? = null, shuffled: Boolean = false, sourcePlaylist: String? = null) {
         val c = controller ?: return message("Initialisation du lecteur…")
-        val list = eligible(tracks).let { if (shuffled) it.shuffled() else it }
+        val list = eligible(tracks)
         if (list.isEmpty()) return message("Aucun morceau disponible dans cette sélection.")
-        c.shuffleModeEnabled = false
         val index = list.indexOfFirst { it.id == selected?.id }.coerceAtLeast(0)
         c.setMediaItems(list.map { item(it, sourcePlaylist) }, index, 0)
+        // Shuffle is a mode, not a one-shot list copy: the original order stays
+        // recoverable and the transport button can show that shuffle is on.
+        if (shuffled) storeRepeat(RepeatMode.SHUFFLE)
+        val state = RepeatCycle.toPlayer(storedRepeat())
+        c.repeatMode = state.mediaRepeatMode
+        c.shuffleModeEnabled = state.shuffle
         c.prepare(); c.play(); updatePlayer()
         _playerOpenRequests.value = PlayerOpenRequest(java.util.UUID.randomUUID().toString(), list[index].id)
     }
@@ -125,7 +133,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun forward() { controller?.let { if (it.hasNextMediaItem()) it.seekToNextMediaItem() }; updatePlayer() }
     fun seek(ms: Long) { controller?.seekTo(ms.coerceAtLeast(0)); updatePlayer() }
     fun jumpTo(index: Int) { controller?.let { if (index in 0 until it.mediaItemCount) { it.seekTo(index, 0); it.play() } }; updatePlayer() }
-    fun cycleRepeat() { controller?.let { it.repeatMode = when (it.repeatMode) { Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL; Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE; else -> Player.REPEAT_MODE_OFF } }; updatePlayer() }
+    private val repeatPreferences get() = getApplication<Application>().getSharedPreferences("gagmusic_playback", 0)
+    /** Read from preferences every time: the service may have changed it meanwhile. */
+    private fun storedRepeat(): RepeatMode =
+        runCatching { RepeatMode.valueOf(repeatPreferences.getString("repeat_mode", RepeatMode.OFF.name)!!) }.getOrDefault(RepeatMode.OFF)
+    private fun storeRepeat(value: RepeatMode) { repeatPreferences.edit().putString("repeat_mode", value.name).apply() }
+    private fun storedTimes(): Int = repeatPreferences.getInt("repeat_times", 3).coerceIn(2, 99)
+    private fun storeTimes(value: Int) { repeatPreferences.edit().putInt("repeat_times", value.coerceIn(2, 99)).apply() }
+
+    /** Applies a mode to the controller and remembers it across sessions. */
+    fun setRepeat(mode: RepeatMode) {
+        storeRepeat(mode)
+        val state = RepeatCycle.toPlayer(mode)
+        controller?.let { it.repeatMode = state.mediaRepeatMode; it.shuffleModeEnabled = state.shuffle }
+        updatePlayer()
+    }
+
+    /** Five-state cycle: off → all → shuffle → one → N times → off. */
+    fun cycleRepeat() = setRepeat(storedRepeat().next())
+
+    /** Sets how many plays [RepeatMode.TIMES] allows, then selects that mode. */
+    fun setRepeatTimes(times: Int) {
+        storeTimes(times)
+        setRepeat(RepeatMode.TIMES)
+    }
     fun stop() { controller?.let { it.stop(); it.clearMediaItems() }; _playerOpenRequests.value = PlayerOpenRequest(); updatePlayer() }
     fun favorite(track: Track) { viewModelScope.launch { repository.mutate { setFlag(track.id, "favorite", track.id !in repository.data.value.favorites) } } }
     fun hide(tracks: List<Track>) { viewModelScope.launch { repository.mutate { tracks.forEach { setFlag(it.id, "hidden", true) } }; message("Masqué dans toute l’application · fichier conservé") } }
