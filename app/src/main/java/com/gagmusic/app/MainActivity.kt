@@ -90,7 +90,14 @@ class MainActivity : ComponentActivity() {
                 { kind, id -> imageKind = kind; imageId = id; imagePicker.launch(arrayOf("image/*")) })
         }
     }
-    override fun onResume() { super.onResume(); vm.repository.refresh(); applySystemBars(vm.themes.state.value.universe.background.luminance() > .5f) }
+    override fun onResume() {
+        super.onResume()
+        // Coming back from another app must not re-scan the whole library: the index
+        // persisted on the previous run is already on screen, and real file changes still
+        // arrive through the ContentObserver. Only a scan older than a minute is worth it.
+        vm.repository.refreshIfStale()
+        applySystemBars(vm.themes.state.value.universe.background.luminance() > .5f)
+    }
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) applySystemBars(vm.themes.state.value.universe.background.luminance() > .5f)

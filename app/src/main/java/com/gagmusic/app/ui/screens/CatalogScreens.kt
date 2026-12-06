@@ -30,9 +30,13 @@ import com.gagmusic.app.data.*
 import com.gagmusic.app.ui.components.*
 
 @Composable
-fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: MainViewModel, onArtist: (String) -> Unit, onAlbum: (String) -> Unit, onAdd: (List<Track>) -> Unit) {
-    val artistList = remember(tracks, data.catalog) { artistGroups(tracks, data.catalog) }
-    val albumList = remember(tracks, data.catalog) { albumGroups(tracks, data.catalog) }
+fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: MainViewModel, onArtist: (String) -> Unit, onAlbum: (String) -> Unit, onAdd: (List<Track>) -> Unit,
+                  index: CatalogIndex? = null) {
+    // Reuse the caller's derivation when it was already computed; fall back to a local one
+    // so the screen still works on its own (previews, tests).
+    val computed = remember(tracks, data.catalog, index) { index ?: CatalogIndex.of(tracks, data.catalog) }
+    val artistList = computed.artists
+    val albumList = computed.albums
     val preferences = LocalContext.current.getSharedPreferences("gagmusic_catalog", 0)
     val preferenceKey = if (artists) "artists_sort" else "albums_sort"
     var query by rememberSaveable(artists) { mutableStateOf("") }

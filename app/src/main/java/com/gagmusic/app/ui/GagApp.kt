@@ -72,8 +72,11 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
     var createPlaylist by remember { mutableStateOf(false) }
     var pickPlaylist by remember { mutableStateOf<String?>(null) }
     var removeTrack by remember { mutableStateOf<Pair<String, String>?>(null) }
-    val artists = remember(playable, data.catalog) { artistGroups(playable, data.catalog) }
-    val albums = remember(playable, data.catalog) { albumGroups(playable, data.catalog) }
+    // One derivation shared with CatalogScreen: recomputing it twice per library change was
+    // pure waste on a large library.
+    val catalogIndex = remember(playable, data.catalog) { CatalogIndex.of(playable, data.catalog) }
+    val artists = catalogIndex.artists
+    val albums = catalogIndex.albums
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     LaunchedEffect(vm) { vm.messages.collect { snackbar.showSnackbar(it) } }
@@ -175,12 +178,12 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                                         val artist = artists.find { it.id == artistId }
                                         if (artist != null && artistLibrary) TrackListScreen(artist.name, artist.tracks, data, playback, vm, actions, onBack = { artistLibrary = false })
                                         else if (artist != null) ArtistDetail(artist, data, playback, vm, actions, onBack = { artistId = null }, onAlbum = ::openAlbum, onLibrary = { artistLibrary = true }, onPortrait = { onChooseImage("artist", artist.id) }, onBiography = { enrichment = EnrichmentRequest(EnrichmentMode.BIOGRAPHY, artistId = artist.id, name = artist.name) }, onPhotos = { enrichment = EnrichmentRequest(EnrichmentMode.PHOTOS, artistId = artist.id, name = artist.name) }, allAlbums = albums)
-                                        else CatalogScreen(true, playable, data, vm, ::openArtist, ::openAlbum, { addTracks = it })
+                                        else CatalogScreen(true, playable, data, vm, ::openArtist, ::openAlbum, { addTracks = it }, catalogIndex)
                                     }
                                     3 -> {
                                         val album = albums.find { it.id == albumId }
                                         if (album != null) AlbumDetail(album, data, playback, vm, actions, { albumId = null }, ::openArtist, onCovers = { enrichment = EnrichmentRequest(EnrichmentMode.COVERS, album.representative.tracks.first(), name = album.name, albumKey = album.representative.tracks.first().albumKey) })
-                                        else CatalogScreen(false, playable, data, vm, ::openArtist, ::openAlbum, { addTracks = it })
+                                        else CatalogScreen(false, playable, data, vm, ::openArtist, ::openAlbum, { addTracks = it }, catalogIndex)
                                     }
                                     4 -> {
                                         val playlist = data.playlists.find { it.id == playlistId }

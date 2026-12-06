@@ -29,9 +29,20 @@ class MusicRepository(private val context: Context, private val scope: Coroutine
     val library = _library.asStateFlow()
     private val _data = MutableStateFlow(LocalData())
     val data = _data.asStateFlow()
+    private val _trackById = MutableStateFlow<Map<String, Track>>(emptyMap())
+    /** Index by id, rebuilt only when the library changes — not once per lookup. */
+    val trackById = _trackById.asStateFlow()
+    private val _lastDiff = MutableStateFlow(IndexDiff())
+    /** What the last scan actually changed, exposed so the UI can tell "nothing moved". */
+    val lastDiff = _lastDiff.asStateFlow()
     private val _localDataReady = MutableStateFlow(false)
     val localDataReady = _localDataReady.asStateFlow()
     private val tagCache = java.util.concurrent.ConcurrentHashMap<String, Pair<String, NativeCatalogTags>>()
+    // Last scan persisted on disk: id -> (track, size:date_modified). Read once at startup,
+    // so the library is usable before MediaStore has even answered.
+    private val indexPrefs = context.getSharedPreferences("gagmusic_index", Context.MODE_PRIVATE)
+    @Volatile private var index: Map<String, IndexedTrack> = emptyMap()
+    @Volatile private var lastScanAt = 0L
     private var refreshJob: Job? = null
     private var observerRegistered = false
     private val dataMutex = Mutex()
@@ -39,14 +50,55 @@ class MusicRepository(private val context: Context, private val scope: Coroutine
         override fun onChange(selfChange: Boolean) { refresh(debounce = true) }
     }
     init {
-        scope.launch(Dispatchers.IO) { dataMutex.withLock { updateLocalData() } }
+        scope.launch(Dispatchers.IO) {
+            dataMutex.withLock { updateLocalData() }
+            loadIndex()
+        }
     }
+
+    /**
+     * Reads the index stored on the previous run and publishes it immediately: opening the
+     * app must not wait for a full MediaStore scan to show something. `refreshOnStartup`
+     * then reconciles it in the background if it is older than [STALE_AFTER_MS].
+     */
+    private fun loadIndex() {
+        val stored = TrackIndexCodec.decode(indexPrefs.getString(KEY_INDEX, null)) ?: return
+        index = stored
+        lastScanAt = indexPrefs.getLong(KEY_SCAN_AT, 0L)
+        _library.value = _library.value.copy(tracks = decorate(stored.values.map { it.track }))
+    }
+
+    private fun storeIndex(rows: Map<String, IndexedTrack>) {
+        index = rows
+        lastScanAt = System.currentTimeMillis()
+        indexPrefs.edit().putString(KEY_INDEX, TrackIndexCodec.encode(rows)).putLong(KEY_SCAN_AT, lastScanAt).apply()
+    }
+
+    private val indexAgeMs: Long get() = if (lastScanAt <= 0L) Long.MAX_VALUE else System.currentTimeMillis() - lastScanAt
+
+    /**
+     * Non-blocking resume path: keeps what is on screen unless the index is older than
+     * [maxAgeMs]. A real file change still arrives through the ContentObserver, so the
+     * 60 second window only removes pointless scans when the user merely switches apps.
+     */
+    fun refreshIfStale(maxAgeMs: Long = STALE_AFTER_MS) {
+        if (indexAgeMs <= maxAgeMs) return
+        refresh()
+    }
+
+    /** Whether a scan is currently running, exposed for tests and the UI. */
+    val scanning: Boolean get() = refreshJob?.isActive == true
+
     private fun updateLocalData() {
         _data.value = database.snapshot()
         _localDataReady.value = true
         _library.value = _library.value.copy(tracks = decorate(_library.value.tracks))
     }
-    private fun decorate(tracks: List<Track>): List<Track> = tracks.map { it.copy(displayCover = _data.value.covers[it.albumKey]?.uri) }
+    private fun decorate(tracks: List<Track>): List<Track> {
+        val result = tracks.map { it.copy(displayCover = _data.value.covers[it.albumKey]?.uri) }
+        _trackById.value = result.associateBy { it.id }
+        return result
+    }
     fun hasPermission(): Boolean = ContextCompat.checkSelfPermission(context, audioPermission()) == PackageManager.PERMISSION_GRANTED
     fun audioPermission(): String = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
 
@@ -62,9 +114,27 @@ class MusicRepository(private val context: Context, private val scope: Coroutine
                 runCatching { context.contentResolver.registerContentObserver(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, true, observer) }
                     .onSuccess { observerRegistered = true }
             }
-            _library.value = _library.value.copy(permission = true, loading = true, error = null)
+            // `loading` is a progress hint for the first run only: once the persisted index is
+            // on screen, a refresh must not blank the library while it re-scans.
+            _library.value = _library.value.copy(permission = true, loading = _library.value.tracks.isEmpty(), error = null)
             try {
-                val tracks = withContext(Dispatchers.IO) { scan() }
+                val (tracks, diff) = withContext(Dispatchers.IO) {
+                    val (scanned, revisions) = scan()
+                    // Diff first: unchanged rows reuse what was already stored, so adding one
+                    // file does not rewrite the whole index, and only new or edited files
+                    // needed their tags read during the scan itself.
+                    val diff = diffIndex(revisions, index.mapValues { it.value.revision })
+                    val byId = scanned.associateBy { it.id }
+                    val rows = HashMap<String, IndexedTrack>(revisions.size)
+                    revisions.forEach { (id, revision) ->
+                        val fresh = byId[id] ?: return@forEach
+                        val stored = index[id]?.takeIf { it.revision == revision }
+                        rows[id] = if (stored != null) stored else IndexedTrack(fresh, revision)
+                    }
+                    storeIndex(rows)
+                    scanned to diff
+                }
+                _lastDiff.value = diff
                 _library.value = LibraryState(permission = true, tracks = decorate(tracks))
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
@@ -75,10 +145,11 @@ class MusicRepository(private val context: Context, private val scope: Coroutine
             }
         }
     }
-    private fun scan(): List<Track> {
+    private fun scan(): Pair<List<Track>, Map<String, String>> {
         val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
         val columns = arrayOf("_id", "title", "artist", "album", "album_id", if (Build.VERSION.SDK_INT >= 30) "album_artist" else "artist", "duration", "date_added", "year", "track", "_display_name", "_size", "mime_type", "date_modified")
         val result = ArrayList<Track>()
+        val revisions = LinkedHashMap<String, String>()
         context.contentResolver.query(collection, columns, "is_music != 0", null, "date_added DESC, _id DESC")?.use { c ->
             while (c.moveToNext()) {
                 fun text(i: Int) = if (c.isNull(i)) "" else TextEncoding.repair(c.getString(i).orEmpty())
@@ -88,7 +159,12 @@ class MusicRepository(private val context: Context, private val scope: Coroutine
                 val uri = ContentUris.withAppendedId(collection, c.getLong(0))
                 val id = uri.toString()
                 val revision = "${c.getLong(11)}:${c.getLong(13)}"
-                val tags = tagCache[id]?.takeIf { it.first == revision }?.second ?: runCatching {
+                revisions[id] = revision
+                // The persisted index counts as a cache too: a file whose revision did not
+                // move keeps its tags without opening the file at all.
+                val cached = tagCache[id]?.takeIf { it.first == revision }?.second
+                    ?: index[id]?.takeIf { it.revision == revision }?.track?.let(::tagsOf)
+                val tags = cached ?: runCatching {
                     context.contentResolver.openInputStream(uri)?.use(NativeCatalogTagReader::read) ?: NativeCatalogTags()
                 }.getOrDefault(NativeCatalogTags()).also {
                     if (tagCache.size >= 5000) tagCache.clear()
@@ -104,8 +180,16 @@ class MusicRepository(private val context: Context, private val scope: Coroutine
                 )
             }
         }
-        return result
+        return result to revisions
     }
+
+    /** Rebuilds the tag block of a persisted track, so a cache hit returns the same shape. */
+    private fun tagsOf(track: Track) = NativeCatalogTags(
+        credits = track.credits, albumCredits = track.albumCredits, releaseGroupId = track.releaseGroupId,
+        releaseId = track.releaseId, kind = track.releaseKind, recordingId = track.recordingId,
+        isrc = track.isrc, disc = track.discNumber, originalYear = track.originalYear,
+        albumArtist = track.nativeAlbumArtist,
+    )
     suspend fun mutate(block: GagDatabase.() -> Unit) = withContext(Dispatchers.IO) {
         dataMutex.withLock { database.block(); updateLocalData() }
     }
@@ -146,4 +230,11 @@ class MusicRepository(private val context: Context, private val scope: Coroutine
         }
     }
     fun recordListen(id: String) { scope.launch { mutate { addEvent(eventAt(id)) } } }
+
+    private companion object {
+        const val KEY_INDEX = "tracks"
+        const val KEY_SCAN_AT = "scan_at"
+        /** Past this age, coming back to the app triggers a real scan. */
+        const val STALE_AFTER_MS = 60_000L
+    }
 }

@@ -55,7 +55,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val playerOpenRequests = _playerOpenRequests.asStateFlow()
     fun lyricsFor(id: String): SavedLyrics {
         val local = repository.data.value
-        val track = repository.library.value.tracks.firstOrNull { it.id == id }
+        val track = repository.trackById.value[id]
         return resolveLyrics(id, local.lyrics[id], automaticLyrics.state.value, local.automaticLyrics[id]?.forTrack(track))
     }
     val remoteImages = app.remoteImages

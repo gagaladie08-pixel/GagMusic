@@ -211,3 +211,20 @@ fun validateFamily(family: AlbumFamily, choices: CatalogChoices) {
     require(family.id.isNotBlank() && family.editions.size in 2..100 && family.original in family.editions && family.representative in family.editions)
     require(choices.families.values.none { it.id != family.id && it.editions.any(family.editions::contains) }) { "Une édition appartient déjà à un autre regroupement. Séparez-le d’abord." }
 }
+
+/**
+ * Artist and album groups, derived once per (tracks, choices) pair.
+ *
+ * Both `GagApp` and `CatalogScreens` need the same lists; computing them twice on every
+ * library change doubled the cost for no benefit. Equality of the inputs is enough to
+ * reuse the result, and `Track`/`CatalogChoices` are data classes, so this is stable.
+ */
+data class CatalogIndex(
+    val artists: List<ArtistGroup> = emptyList(),
+    val albums: List<AlbumGroup> = emptyList(),
+) {
+    companion object {
+        fun of(tracks: List<Track>, choices: CatalogChoices): CatalogIndex =
+            CatalogIndex(artistGroups(tracks, choices), albumGroups(tracks, choices))
+    }
+}
