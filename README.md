@@ -16,12 +16,37 @@ playlists classiques, et **15 thèmes visuels** (Cyber Nova, Cloud Nine, African
 | **Tests** | 17 fichiers de tests unitaires (JVM/Robolectric), 8 fichiers de tests instrumentés (émulateur) |
 | **Vérification de sources** | `python3 scripts/verify-project.py` → **OK** (15 palettes / 120 jetons exacts, 25 familles de polices licenciées, manifeste sans micro ni localisation) |
 | **Compilation** | Via **GitHub Actions** — aucun JDK ni SDK Android n'est nécessaire pour lire ou modifier les sources |
-| **APK** | **Aucun APK publié pour cette identité.** Voir [Construire](#construire). |
+| **APK** | **0.4.0 (debug) compilé et vérifié** — voir [Télécharger l'APK](#télécharger-lapk-de-test) |
 
 ⚠️ **Changement d'identité.** `com.gagmusic.app` est une **nouvelle** application pour Android : elle
 s'installe à côté de l'ancienne, ne partage ni ses données ni son certificat, et ne peut pas recevoir
 les mises à jour de celle-ci. C'est volontaire — l'ancienne clé de signature a été perdue, donc une
 nouvelle identité repart proprement (voir [skill 08](./skills/08-build-signing-release.md)).
+
+---
+
+## Télécharger l'APK de test
+
+**[GagMusic 0.4.0 — APK debug (89,8 Mo)](https://github.com/gagaladie08-pixel/GagMusic/releases/tag/GagMusic-v0.4.0)**
+
+Compilé et vérifié par [l'exécution 47675654331](https://github.com/gagaladie08-pixel/GagMusic/actions/runs/47675654331) :
+build, lint, tests JVM et APK tous verts.
+
+| | |
+|---|---|
+| Fichier | `GagMusic-0.4.0-debug.apk` |
+| Taille | 89 755 856 octets |
+| SHA-256 | `89c2562d482d0ebf4c5ab9a2b95dbfbcb4a6567d19cc8e8307e7f268d4a98ff8` |
+| Package | `com.gagmusic.app` (vérifié dans le manifeste compilé) |
+
+**Où le prendre :** onglet **Actions** → [exécution 47675654331](https://github.com/gagaladie08-pixel/GagMusic/actions/runs/47675654331)
+→ section **Artifacts** → `GagMusic-0.4.0-debug`. Le zip contient l'APK et `SHA256SUMS.txt` ; vérifier avec
+`sha256sum -c SHA256SUMS.txt`.
+
+⚠️ **Signature de test.** L'APK est signé avec une clé debug **éphémère** générée par le runner : elle change
+à chaque build. Deux APK de test successifs ne s'installent donc pas forcément l'un sur l'autre. Le manifeste
+compilé a été inspecté : `com.gagmusic.app` présent, **aucune** trace de l'ancienne identité, Internet et
+permissions audio seulement, **aucun micro, aucune localisation**.
 
 ---
 
