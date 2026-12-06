@@ -40,7 +40,7 @@ class QueueOperationsTest {
     @Test fun outOfRangeMovesAreIgnoredInsteadOfCrashing() {
         assertEquals(queue, moved(queue, -1, 2))
         assertEquals(queue, moved(queue, 0, 99))
-        assertEquals(queue, moved(emptyList(), 0, 0))
+        assertEquals(emptyList<String>(), moved(emptyList(), 0, 0))
     }
 
     @Test fun removingKeepsThePositionSoUndoCanPutItBack() {
