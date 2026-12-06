@@ -4,8 +4,6 @@ package com.gagmusic.app.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -28,6 +26,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -137,7 +136,9 @@ fun FullPlayer(track: Track, playback: PlaybackUi, data: LocalData, tracks: List
             }
             PlayerFrame(
                 insets = WindowInsets.safeDrawing.union(WindowInsets.safeGestures).union(rememberPlayerWindowInsets()),
-                header = { compact -> PlayerHeader(track, lyricsPage, compact, onDismiss, onMenu) },
+                // Immersive mode hides the header: the title used to be shown twice, once
+                // in the header and once in the body. The cover page owns it now.
+                header = { compact -> if (controls || lyricsPage) PlayerHeader(track, lyricsPage, compact, onDismiss, onMenu) },
                 footer = { compact ->
                     if (controls || lyricsPage) PlayerTransport(playback, compact, vm::seek, vm::toggle, vm::previous, vm::forward, vm::cycleRepeat, { queue = true }, { repeatTimes = true })
                     else Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -158,7 +159,7 @@ fun FullPlayer(track: Track, playback: PlaybackUi, data: LocalData, tracks: List
                         }
                     }
                     if (showFrench && saved.frenchSource.startsWith("Google Translate")) GoogleTranslationAttribution()
-                } else PlayerCoverPage(track, controls, compact, timed.getOrNull(active)?.text,
+                } else PlayerCoverPage(track, controls, compact, lyricWindow(timed, active),
                     text.isBlank() && automatic.trackId == track.id && automatic.status == com.gagmusic.app.enrichment.AutoLyricStatus.LOADING,
                     track.id in data.favorites, onReveal = { controls = true; lastTouch = System.currentTimeMillis() },
                     onFavorite = { vm.favorite(track) }, onAdd = onAdd, onLyrics = { lyricsPage = true }, onEditLyrics = onEditLyrics)
@@ -192,38 +193,38 @@ internal fun PlayerHeader(track: Track, lyricsPage: Boolean, compact: Boolean, o
 }
 
 @Composable
-internal fun PlayerCoverPage(track: Track, controls: Boolean, compact: Boolean, lyricLine: String?, loading: Boolean,
+internal fun PlayerCoverPage(track: Track, controls: Boolean, compact: Boolean, lyrics: LyricWindow, loading: Boolean,
                              favorite: Boolean, onReveal: () -> Unit, onFavorite: () -> Unit, onAdd: () -> Unit,
                              onLyrics: () -> Unit, onEditLyrics: () -> Unit) {
     val t = LocalUniverse.current
     BoxWithConstraints(Modifier.fillMaxSize().testTag("player_cover_page").clickable(onClick = onReveal)) {
-        // Bound the square by both dimensions. Optional content can scroll inside this region
-        // on a small screen, but can never displace or draw over transport.
-        val coverSize = minOf(maxWidth * .86f, maxHeight * .65f)
-        val scroll = rememberScrollState()
-        // Immersive vertical swipes still belong to the parent (previous/next track).
-        Column(Modifier.fillMaxSize().then(if (controls) Modifier.verticalScroll(scroll) else Modifier),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            if (controls) {
+        // The cover takes the free space; the lyric window and the actions keep a fixed
+        // place at the bottom, so nothing floats in the middle of a tall screen.
+        val coverSize = minOf(maxWidth * .86f, maxHeight * .58f)
+        Column(Modifier.fillMaxSize().padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center) {
                 if (coverSize > 0.dp) Artwork(track.artwork, track.title, Modifier.size(coverSize).testTag("player_artwork"))
-                Text(lyricLine ?: if (loading) "Chargement des paroles…" else "Ouvrir les paroles",
-                    Modifier.fillMaxWidth().clickable(onClick = onLyrics).padding(vertical = if (compact) 8.dp else 16.dp),
-                    maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge, color = t.text)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    IconButton(onFavorite) { Icon(if (favorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, "Favori", tint = if (favorite) t.primary else t.text) }
-                    IconButton(onAdd) { Icon(Icons.Outlined.PlaylistAdd, "Ajouter à une playlist") }
-                    IconButton(onLyrics) { Icon(Icons.Outlined.Lyrics, "Afficher les paroles") }
-                    IconButton(onEditLyrics) { Icon(Icons.Outlined.EditNote, "Modifier les paroles") }
+                if (!controls) {
+                    // Immersive: the header is hidden, so the title appears here exactly once.
+                    Spacer(Modifier.height(20.dp))
+                    Text(track.title, style = MaterialTheme.typography.titleLarge, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                    Text(track.artist, style = MaterialTheme.typography.bodyMedium, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, color = t.text.copy(alpha = .75f))
                 }
-            } else {
-                Text(track.title, style = MaterialTheme.typography.headlineMedium)
-                Spacer(Modifier.height(12.dp)); Text(track.artist, style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(24.dp)); Text(lyricLine ?: "Touchez pour afficher les commandes", style = MaterialTheme.typography.bodyLarge)
             }
+            LyricsWindowView(lyrics, loading, Modifier.fillMaxWidth().clickable(onClick = onLyrics))
+            if (controls) Row(Modifier.fillMaxWidth().padding(bottom = if (compact) 4.dp else 12.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly) {
+                IconButton(onFavorite) { Icon(if (favorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, "Favori", tint = if (favorite) t.primary else t.text) }
+                IconButton(onAdd) { Icon(Icons.Outlined.PlaylistAdd, "Ajouter à une playlist") }
+                IconButton(onLyrics) { Icon(Icons.Outlined.Lyrics, "Afficher les paroles") }
+                IconButton(onEditLyrics) { Icon(Icons.Outlined.EditNote, "Modifier les paroles") }
+            } else Spacer(Modifier.height(if (compact) 8.dp else 20.dp))
         }
     }
 }
-
 /**
  * Chooses how many times [RepeatMode.TIMES] plays the current track.
  * Long press on the repeat button opens this instead of forcing a full cycle.

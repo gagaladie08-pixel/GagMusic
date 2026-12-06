@@ -9,6 +9,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -94,7 +99,7 @@ class PlayerLayoutTest {
                     change.consume(); dy += amount
                 }
             }) {
-                PlayerCoverPage(playerTestTrack(), false, false, null, false, false, {}, {}, {}, {}, {})
+                PlayerCoverPage(playerTestTrack(), false, false, com.gagmusic.app.ui.components.LyricWindow(null, "Une ligne courante", "La suivante"), false, false, {}, {}, {}, {}, {})
             }
         } }
         compose.onNodeWithTag("player_cover_page").performTouchInput { swipeUp() }
@@ -132,7 +137,7 @@ class PlayerLayoutTest {
                         footer = { compact -> PlayerTransport(PlaybackUi(currentId = "fixture", duration = 180_000), compact,
                             onSeek, onToggle, onPrevious, onNext, onRepeat, onQueue, {}) }) { compact ->
                         if (viewport.lyrics) LyricsBody("fixture", "synthetic", rows, 2, 10_000, false, AutoLyricState(), Modifier.fillMaxSize(), {})
-                        else PlayerCoverPage(playerTestTrack(), true, compact, "Une ligne synthétique assez longue pour s’enrouler", false, false,
+                        else PlayerCoverPage(playerTestTrack(), true, compact, com.gagmusic.app.ui.components.LyricWindow("La précédente", "Une ligne synthétique assez longue pour s’enrouler", "La suivante"), false, false,
                             onReveal = {}, onFavorite = {}, onAdd = {}, onLyrics = {}, onEditLyrics = onEdit)
                     }
                 }
@@ -159,4 +164,37 @@ class PlayerLayoutTest {
         assertTrue("Left safe inset plus content margin", transport.left.value - frame.left.value >= viewport.left + 16f - 2f)
         assertTrue("Right safe inset plus content margin", frame.right.value - transport.right.value >= viewport.right + 16f - 2f)
     }
+
+    // -- Immersive layout: no duplicated title, a real three-line lyric window --
+
+    @Test fun immersiveModeShowsTheTitleOnceAndAThreeLineLyricWindow() {
+        compose.setContent { GagTheme(themeCatalog.first(), effects = false) {
+            Box(Modifier.size(360.dp, 640.dp)) {
+                PlayerCoverPage(playerTestTrack(), false, false,
+                    com.gagmusic.app.ui.components.LyricWindow("La précédente", "La courante", "La suivante"), false, false, {}, {}, {}, {}, {})
+            }
+        } }
+        // One title only: the header is hidden in immersive mode.
+        compose.onAllNodesWithText(playerTestTrack().title).assertCountEquals(1)
+        compose.onAllNodesWithText(playerTestTrack().artist).assertCountEquals(1)
+        // Three distinct lyric rows, all visible.
+        compose.onNodeWithTag("lyrics_previous").assertIsDisplayed()
+        compose.onNodeWithTag("lyrics_current").assertIsDisplayed()
+        compose.onNodeWithTag("lyrics_next").assertIsDisplayed()
+        compose.onNodeWithTag("lyrics_previous").assertTextEquals("La précédente")
+        compose.onNodeWithTag("lyrics_next").assertTextEquals("La suivante")
+    }
+
+    @Test fun theActionsSitBelowTheLyricWindowInsteadOfFloating() {
+        compose.setContent { GagTheme(themeCatalog.first(), effects = false) {
+            Box(Modifier.size(360.dp, 640.dp)) {
+                PlayerCoverPage(playerTestTrack(), true, false,
+                    com.gagmusic.app.ui.components.LyricWindow("La précédente", "La courante", "La suivante"), false, false, {}, {}, {}, {}, {})
+            }
+        } }
+        val window = compose.onNodeWithTag("lyrics_window").getUnclippedBoundsInRoot()
+        val favourite = compose.onNodeWithContentDescription("Favori").getUnclippedBoundsInRoot()
+        assertTrue("the actions must start below the lyric window", favourite.top >= window.bottom - 1.dp)
+    }
+
 }
