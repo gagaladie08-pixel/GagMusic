@@ -28,18 +28,22 @@ class ArtistCreditSplitTest {
     private fun names(tracks: List<Track>, split: ArtistSplit = ArtistSplit.SMART) =
         artistGroups(tracks, CatalogChoices(), split).map { it.name }.sorted()
 
+    /** Compares contents, never the concrete List class (JUnit fails on Arrays$ArrayList vs ArrayList). */
+    private fun assertSame(expected: List<*>, actual: List<*>) =
+        assertEquals(expected.joinToString(" | "), actual.joinToString(" | "))
+
     // -- The actual regression --
 
     @Test fun aTagHoldingTwoPeopleIsSplitIntoSeparateArtists() {
         // Tags usually store "Rihanna, Drake" in one ARTISTS value.
         val tagged = track("1", "Rihanna, Drake", listOf(ArtistCredit("Rihanna, Drake")))
-        assertEquals(listOf("Drake", "Rihanna"), names(listOf(tagged)))
+        assertSame(listOf("Drake", "Rihanna"), names(listOf(tagged)))
     }
 
     @Test fun aThreeNameTagDoesNotProduceOneCombinedCard() {
         val tagged = track("1", "Eminem, Rihanna, Kanye West", listOf(ArtistCredit("Eminem, Rihanna, Kanye West")))
         val result = names(listOf(tagged))
-        assertEquals(listOf("Eminem", "Kanye West", "Rihanna"), result)
+        assertSame(listOf("Eminem", "Kanye West", "Rihanna"), result)
         assertTrue("no combined card", result.none { it.contains(",") })
     }
 
@@ -52,36 +56,36 @@ class ArtistCreditSplitTest {
         val groups = artistGroups(tracks, CatalogChoices(), ArtistSplit.SMART)
         val rihanna = groups.single { it.name == "Rihanna" }
         assertEquals("all three tracks belong to one Rihanna card", 3, rihanna.tracks.size)
-        assertEquals(listOf("Drake", "Mikky Ekko", "Rihanna", "Shakira"), groups.map { it.name }.sorted())
+        assertSame(listOf("Drake", "Mikky Ekko", "Rihanna", "Shakira"), groups.map { it.name }.sorted())
     }
 
     @Test fun aSingleArtistTagStaysIntact() {
         val tagged = track("1", "Rihanna", listOf(ArtistCredit("Rihanna")))
-        assertEquals(listOf("Rihanna"), names(listOf(tagged)))
+        assertSame(listOf("Rihanna"), names(listOf(tagged)))
     }
 
     @Test fun anAccentedPairIsSplitWithoutLosingDiacritics() {
         val tagged = track("1", "Beyoncé, J Balvin", listOf(ArtistCredit("Beyoncé, J Balvin")))
-        assertEquals(listOf("Beyoncé", "J Balvin"), names(listOf(tagged)))
+        assertSame(listOf("Beyoncé", "J Balvin"), names(listOf(tagged)))
     }
 
     @Test fun protectedNamesAreNeverCutEvenWhenTheyContainASeparator() {
         val tagged = track("1", "Earth, Wind & Fire", listOf(ArtistCredit("Earth, Wind & Fire")))
-        assertEquals(listOf("Earth, Wind & Fire"), names(listOf(tagged)))
+        assertSame(listOf("Earth, Wind & Fire"), names(listOf(tagged)))
     }
 
     @Test fun aMusicBrainzIdIsKeptOnlyWhenTheCreditIsNotSplit() {
         val single = ArtistCredits.forTrack(track("1", "Rihanna", listOf(ArtistCredit("Rihanna", "abc-123"))))
-        assertEquals(listOf(ArtistCredit("Rihanna", "abc-123")), single)
+        assertSame(listOf(ArtistCredit("Rihanna", "abc-123")), single)
         // A single id cannot describe two people: the split drops it instead of duplicating it.
         val pair = ArtistCredits.forTrack(track("2", "A, B", listOf(ArtistCredit("A, B", "abc-123"))))
-        assertEquals(listOf("A", "B"), pair.map { it.name }.toList())
+        assertSame(listOf("A", "B"), pair.map { it.name })
         assertTrue(pair.all { it.mbid.isBlank() })
     }
 
     @Test fun aManualChoiceAlwaysWins() {
         val chosen = CatalogChoices(artists = mapOf("1" to listOf(ArtistCredit("Rihanna"), ArtistCredit("Drake"))))
-        assertEquals(listOf("Drake", "Rihanna"),
+        assertSame(listOf("Drake", "Rihanna"),
             ArtistCredits.forTrack(track("1", "Rihanna, Drake"), chosen).map { it.name }.sorted())
     }
 
@@ -89,7 +93,7 @@ class ArtistCreditSplitTest {
 
     @Test fun keepingTheTagWholeProducesOneCardPerWrittenArtist() {
         val tagged = track("1", "Rihanna, Drake", listOf(ArtistCredit("Rihanna, Drake")))
-        assertEquals(listOf("Rihanna, Drake"), names(listOf(tagged), ArtistSplit.TAG))
+        assertSame(listOf("Rihanna, Drake"), names(listOf(tagged), ArtistSplit.TAG))
     }
 
     // -- Small format details seen in the screenshot --
@@ -102,6 +106,6 @@ class ArtistCreditSplitTest {
     }
 
     @Test fun theSuggestedRepeatCountsAreStillShortcuts() {
-        assertEquals(listOf(2, 3, 5, 10), repeatTimesChoices)
+        assertSame(listOf(2, 3, 5, 10), repeatTimesChoices)
     }
 }
