@@ -8,6 +8,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Modifier
@@ -36,6 +37,23 @@ fun SettingsScreen(data: LocalData, vm: MainViewModel, onBack: () -> Unit, onApp
         // A reading tool, not a repair: it shows why a name produces a second card instead of
         // letting the cause be guessed from a screenshot.
         item { SettingRow("Diagnostic des artistes", "Caractères invisibles, espaces, noms inversés", Icons.Outlined.Info, onDiagnostic) }
+        // A visible, reversible switch: the queue can be tried without audio, on an empty
+        // library or in a browser preview. Nothing is hidden and nothing plays.
+        item {
+            val demo by vm.demoMode.collectAsStateWithLifecycle()
+            Row(Modifier.fillMaxWidth().clickable { vm.useSandbox(!demo) }.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.SmartToy, null, Modifier.size(22.dp), tint = LocalUniverse.current.accent)
+                Spacer(Modifier.width(16.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Mode démo de la file", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "Sans audio : la file, ses gestes et ses repères fonctionnent même sans bibliothèque.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Switch(demo, { vm.useSandbox(it) }, modifier = Modifier.testTag("settings_demo_mode"))
+            }
+        }
         item { SettingRow("Morceaux masqués", "${data.hidden.size} référence(s) · fichiers conservés", Icons.Outlined.VisibilityOff, onHidden) }
         item { SettingRow("Historique local", "Une minute réellement jouée par écoute", Icons.Outlined.History, onHistory) }
         item { SettingRow("Relire la bibliothèque", "Réindexer l’affichage, sans toucher aux fichiers", Icons.Outlined.Refresh) { vm.repository.refresh(); vm.message("Actualisation de la bibliothèque demandée") } }

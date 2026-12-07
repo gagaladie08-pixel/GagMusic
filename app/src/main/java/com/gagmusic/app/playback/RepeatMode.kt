@@ -41,6 +41,13 @@ class RepeatTimesCounter(private val times: Int) {
     val remaining: Int get() = (times - played).coerceAtLeast(0)
     val finished: Boolean get() = remaining == 0
 
+    /** How many replays have been granted so far: `3 of 7 plays` is shown as `3/7`. */
+    val replays: Int get() = played
+    /** Total plays in the budget, replays included. */
+    val plays: Int get() = times
+    /** The play currently audible, 1-based. The whole budget already spent keeps the last one. */
+    val currentPlay: Int get() = (played + 1).coerceAtMost(times)
+
     /**
      * Called when a track reaches its end while the service is in [RepeatMode.TIMES].
      * Returns true when the track must start again, false when playback should move on.

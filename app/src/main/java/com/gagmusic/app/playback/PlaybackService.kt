@@ -83,12 +83,17 @@ class PlaybackService : MediaSessionService() {
      */
     private fun repeatReplaysPrevious(previousIndex: Int): Boolean {
         refreshRepeatSetting()
-        if (repeatMode != RepeatMode.TIMES) return false
+        if (repeatMode != RepeatMode.TIMES) { RepeatProgress.write(preferences, null, 0, 0); return false }
         if (previousIndex !in 0 until player.mediaItemCount) return false
         val id = player.getMediaItemAt(previousIndex).mediaId
         if (counterTrackId != id) { counterTrackId = id; repeatCounter = RepeatTimesCounter(repeatTimes) }
         val counter = repeatCounter ?: RepeatTimesCounter(repeatTimes).also { repeatCounter = it }
-        return counter.onTrackEnded()
+        if (counter.finished) { RepeatProgress.write(preferences, null, 0, 0); return false }
+        val again = counter.onTrackEnded()
+        // Publish the countdown so the queue can show "3/7" instead of leaving the user
+        // guessing how many plays are left.
+        RepeatProgress.write(preferences, id, counter.currentPlay, counter.plays)
+        return again
     }
 
     override fun onCreate() {

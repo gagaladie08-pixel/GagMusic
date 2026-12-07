@@ -6,8 +6,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -29,6 +30,9 @@ import com.gagmusic.app.MainViewModel
 import com.gagmusic.app.PlaybackUi
 import com.gagmusic.app.data.*
 import com.gagmusic.app.ui.components.*
+import com.gagmusic.app.ui.theme.LocalUniverse
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.foundation.background
 
 @Composable
 fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: MainViewModel, onArtist: (String) -> Unit, onAlbum: (String) -> Unit, onAdd: (List<Track>) -> Unit,
@@ -118,93 +122,402 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
 fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: MainViewModel, actions: TrackActions, onBack: () -> Unit, onAlbum: (String) -> Unit, onLibrary: () -> Unit, onPortrait: () -> Unit, onBiography: () -> Unit, onPhotos: () -> Unit, allAlbums: List<AlbumGroup>) {
     val note = artistNote(group, data)
     val automatic by vm.automaticArtists.state.collectAsStateWithLifecycle()
-    var legacyOpen by remember { mutableStateOf(false) }
-    // Cards merged under one name may have left one profile per spelling: list them all, but
-    // never re-offer the profile this card already reads from.
-    val mergedKeys = (group.ids + group.id + group.legacyId).toSet()
-    val oldProfiles = group.tracks.map { it.artistKey }.distinct().filter { it !in mergedKeys && it in data.artists }
-    var expanded by remember { mutableStateOf(false) }
-    var editing by remember { mutableStateOf(false) }
-    var menu by remember { mutableStateOf(false) }
-    var bio by remember(note) { mutableStateOf(note.biography) }
-    var source by remember(note) { mutableStateOf(note.source) }
-    val albums = remember(group, allAlbums) { val ids = group.tracks.map { it.id }.toSet(); allAlbums.filter { album -> album.editions.any { edition -> edition.tracks.any { it.id in ids } } } }
-    val counts = remember(data.events) { data.events.groupingBy { it.trackId }.eachCount() }
-    val top = group.tracks.filter { counts.getOrDefault(it.id, 0) > 0 }.sortedByDescending { counts[it.id] }.take(10)
-    LazyColumn(Modifier.fillMaxSize(), state = rememberKeptListState("catalog")) {
-        item { PageTitle("Artiste", "Collection locale") { IconButton(onBack) { Icon(Icons.Outlined.ArrowBack, "Retour") } } }
-        item {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Artwork(note.portrait, group.name, Modifier.size(180.dp), round = true, artist = true)
-                Spacer(Modifier.height(16.dp)); Text(group.name, style = MaterialTheme.typography.headlineMedium)
-                Spacer(Modifier.height(12.dp))
-                Text(note.biography.ifBlank { "Aucune biographie sauvegardée. Recherchez une version en ligne ou ajoutez votre texte localement." }, maxLines = if (expanded) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                Row {
-                    TextButton({ expanded = !expanded }) { Text(if (expanded) "Voir moins" else "Voir plus") }
-                    TextButton({ editing = true }) { Text("Éditer le texte local") }
-                }
-                Row {
-                    TextButton(onBiography) { Icon(Icons.Outlined.Search, null); Text("Biographie en ligne") }
-                    TextButton(onPhotos) { Icon(Icons.Outlined.ImageSearch, null); Text("Photos en ligne") }
-                }
-                automatic[group.id]?.let { status ->
-                    if (status.loading) LinearProgressIndicator(Modifier.fillMaxWidth().testTag("automatic_artist_loading"))
-                    if (expanded && status.note.isNotBlank()) Text(status.note, style = MaterialTheme.typography.bodySmall)
-                }
-                // Several MusicBrainz ids for one spelling is what used to create two cards with
-                // the same name. The card is now unique, but the ambiguity must not be silent:
-                // the biography and the portrait come from the most frequent id, not a certainty.
-                if (group.ambiguousMbid) Text(
-                    "Plusieurs identifiants MusicBrainz ont été trouvés dans vos tags (" + group.ids.size +
-                        "). La biographie et le portrait suivent le plus fréquent ; vérifiez-les avant de les garder.",
-                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("artist_mbid_ambiguous"),
-                )
-                if (oldProfiles.isNotEmpty()) TextButton({ legacyOpen = true }) { Text("Examiner les anciens profils de collaboration") }
-                if (expanded && note.source.isNotBlank()) SavedAttribution(note.source)
-                if (expanded && note.portraitSource.isNotBlank()) SavedAttribution("Crédits du portrait :\n${note.portraitSource}")
-            }
-        }
-        albums.groupBy { album -> if (album.editions.any { edition -> ArtistCredits.parse(edition.artist).any { it.name.artistNameKey() == group.legacyId } }) album.kind.label else "Participations" }.forEach { (category, releases) ->
-            item { SectionHeader(category, "Sorties présentes sur le téléphone · éditions regroupées") }
-            item {
-                LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(releases, key = { it.id }) { album -> Box(Modifier.width(160.dp)) {
-                        EntityCard(album.name, "${album.tracks.size} titres locaux", album.artwork, onClick = { onAlbum(album.id) }, onNext = { vm.next(album.tracks) }, onInfo = { vm.message(albumInformation(album)) }, onPlay = { vm.play(album.tracks) })
-                    } }
-                }
-            }
-        }
-        item {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { PlaybackButtons(group.tracks.isNotEmpty(), { vm.play(group.tracks) }, { vm.play(group.tracks, shuffled = true) }) }
-                Box {
-                    IconButton({ menu = true }) { Icon(Icons.Outlined.MoreVert, "Actions de l’artiste") }
-                    DropdownMenu(menu, { menu = false }) {
-                        DropdownMenuItem({ Text("Lire ensuite") }, { menu = false; vm.next(group.tracks) })
-                        DropdownMenuItem({ Text("Ajouter à une playlist") }, { menu = false; actions.add(group.tracks) })
-                        DropdownMenuItem({ Text("Rechercher des photos en ligne") }, { menu = false; onPhotos() })
-                        DropdownMenuItem({ Text("Rechercher une biographie en ligne") }, { menu = false; onBiography() })
-                        DropdownMenuItem({ Text("Choisir une photo locale") }, { menu = false; onPortrait() })
-                        DropdownMenuItem({ Text("Biographie locale et source") }, { menu = false; editing = true })
-                        if ((note.biographyLocked && note.biography.isBlank()) || (note.portraitLocked && note.portrait == null)) {
-                            DropdownMenuItem({ Text("Autoriser le remplissage des champs vides") }, { menu = false; vm.allowMissingArtistFields(group.id) })
-                        }
+    val universe = LocalUniverse.current
+    val list = rememberLazyListState()
+    val density = androidx.compose.ui.platform.LocalDensity.current
 
+    // One collapsed state for the three blocks, remembered across visits.
+    val openBlocks = rememberSaveable { mutableStateOf(listOf(true, true, false)) }
+    fun toggleBlock(index: Int) {
+        openBlocks.value = openBlocks.value.toMutableList().also { it[index] = !it[index] }
+    }
+    var biographyOpen by rememberSaveable { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
+    var noteEditing by remember { mutableStateOf(false) }
+    var legacyOpen by remember { mutableStateOf(false) }
+
+    val catalog = remember(group, allAlbums) { artistCatalog(group, allAlbums) }
+    val counts = remember(data.events) { data.events.groupingBy { it.trackId }.eachCount() }
+    val top = remember(group, counts) { group.tracks.filter { counts.getOrDefault(it.id, 0) > 0 }.sortedByDescending { counts[it.id] }.take(10) }
+    val topSince = remember(data.events) { data.events.minByOrNull { it.at }?.localDate }
+    val facts = remember(group, catalog) { artistFacts(group.tracks.size, catalog.releases.size, catalog.firstYear, catalog.lastYear) }
+    val mergedKeys = remember(group) { (group.ids + group.id + group.legacyId).toSet() }
+    val oldProfiles = remember(group, data) { group.tracks.map { it.artistKey }.distinct().filter { it !in mergedKeys && it in data.artists } }
+    val hasBiography = note.biography.isNotBlank()
+    val personalNote = note.source == "Note personnelle"
+    val sourceLines = remember(note) { note.source.lineSequence().map { it.trim() }.filter { it.isNotBlank() }.toList() }
+    val link = remember(note) { sourceLines.firstOrNull { it.startsWith("https://") && runCatching { com.gagmusic.app.enrichment.RemoteSafety.https(it) }.isSuccess } }
+
+    // The banner collapses like a Material large top bar. `collapse` is the shared state
+    // that shrinks it; the scroll itself is consumed by the banner so the list does not
+    // scroll while the banner is still collapsing, then flows normally.
+    val heroPx = with(density) { (ArtistHeroHeight - ArtistPinnedHeight).toPx() }.coerceAtLeast(1f)
+    val topBarOffset = remember { mutableFloatStateOf(0f) }
+    val heroScroll = remember(heroPx) {
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            override fun onPreScroll(available: androidx.compose.ui.geometry.Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
+                val previous = topBarOffset.floatValue
+                val next = (previous + available.y).coerceIn(-heroPx, 0f)
+                topBarOffset.floatValue = next
+                return androidx.compose.ui.geometry.Offset(0f, next - previous)
+            }
+        }
+    }
+    val collapse = (-topBarOffset.floatValue / heroPx).coerceIn(0f, 1f)
+    val heightTrim = with(density) { (-topBarOffset.floatValue).toDp() }
+    val sectionNumberFormat: (Int) -> String = { if (it == 1) "1 titre" else "$it titres" }
+
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            Modifier.fillMaxSize().nestedScroll(heroScroll).testTag("artist_page"),
+            state = list,
+        ) {
+            item(key = "hero") {
+                ArtistHero(
+                    name = group.name, portrait = note.portrait, facts = facts, collapse = collapse,
+                    onBack = onBack, onMenu = { menu = true },
+                    caption = if (!hasBiography) "Sans biographie · vos textes restent hors ligne" else null,
+                    heightTrim = heightTrim,
+                )
+            }
+            item(key = "actions") {
+                Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Button(
+                            onClick = { vm.play(group.tracks) },
+                            enabled = group.tracks.isNotEmpty(),
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("artist_play"),
+                        ) { Icon(Icons.Outlined.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text("Tout lire") }
+                        Spacer(Modifier.width(8.dp))
+                        OutlinedButton(
+                            onClick = { vm.play(group.tracks, shuffled = true) },
+                            enabled = group.tracks.isNotEmpty(),
+                            modifier = Modifier.size(48.dp).testTag("artist_shuffle"),
+                            contentPadding = PaddingValues(0.dp),
+                        ) { Icon(Icons.Outlined.Shuffle, "Aléatoire", Modifier.size(20.dp)) }
+                        IconButton({ vm.next(group.tracks) }, Modifier.size(48.dp).testTag("artist_play_next")) {
+                            Icon(Icons.Outlined.QueueMusic, "Lire ensuite")
+                        }
+                    }
+                    if (group.ambiguousMbid) Text(
+                        "Plusieurs identifiants MusicBrainz dans vos tags (${group.ids.size}). La biographie et le portrait suivent le plus fréquent ; vérifiez-les avant de les garder.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = universe.secondaryText,
+                        modifier = Modifier.padding(top = 8.dp).testTag("artist_mbid_ambiguous"),
+                    )
+                }
+            }
+            item(key = "biography") {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("À propos", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                        if (hasBiography) TextButton({ biographyOpen = !biographyOpen }) {
+                            Text(if (biographyOpen) "Réduire" else "Lire la suite")
+                        }
+                    }
+                    if (hasBiography) {
+                        val short = note.biography.length <= 220
+                        Text(
+                            note.biography,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = if (biographyOpen || short) Int.MAX_VALUE else 3,
+                            overflow = TextOverflow.Ellipsis,
+                            color = universe.text.copy(alpha = .9f),
+                            modifier = Modifier.testTag("artist_biography"),
+                        )
+                        if (link != null) {
+                            val handler = androidx.compose.ui.platform.LocalUriHandler.current
+                            TextButton({ runCatching { handler.openUri(link) } }) { Text("Source : ${sourceLines.first().take(44)}…") }
+                        } else if (note.source.isNotBlank()) Text(
+                            sourceLines.first().take(120),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = universe.text.copy(alpha = .55f),
+                        )
+                        Row {
+                            TextButton({ editing = true }) {
+                                Icon(Icons.Outlined.EditNote, null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Modifier")
+                            }
+                            if (note.portraitSource.isNotBlank()) TextButton({ biographyOpen = !biographyOpen }) { Text("Crédits des images") }
+                        }
+                    } else {
+                        Text(
+                            "Aucune biographie pour l’instant. Votre texte reste sur ce téléphone ; la recherche en ligne ne part que si vous la demandez.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = universe.text.copy(alpha = .65f),
+                        )
+                        Row {
+                            TextButton({ editing = true }, Modifier.testTag("artist_write_bio")) {
+                                Icon(Icons.Outlined.EditNote, null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Ajouter une biographie")
+                            }
+                            TextButton(onBiography) { Icon(Icons.Outlined.Search, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Chercher en ligne") }
+                        }
+                        automatic[group.id]?.let { status ->
+                            if (status.loading) LinearProgressIndicator(Modifier.fillMaxWidth().testTag("automatic_artist_loading"))
+                            if (biographyOpen && status.note.isNotBlank()) Text(status.note, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    if (biographyOpen && note.portraitSource.isNotBlank()) CreditChip("Portrait", note.portraitSource)
+                }
+            }
+            // A private note: no lock is taken, so an automatic research can still fill the
+            // real biography later without erasing what the user wrote.
+            item(key = "notes") {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Mes notes", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    TextButton({ noteEditing = true }, Modifier.testTag("artist_note_edit")) {
+                        Icon(Icons.Outlined.Notes, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (personalNote) "Modifier" else "Écrire une note")
                     }
                 }
             }
+            item(key = "albums_header") { ExpandableBlockHeader("Albums", catalog.albums.size, openBlocks.value[0]) { toggleBlock(0) } }
+            if (openBlocks.value[0]) items(catalog.albums, key = { "album:${it.id}" }) { album ->
+                ReleaseRow(album, onAlbum, { vm.play(album.tracks) }, { vm.next(album.tracks) })
+            }
+            if (catalog.singles.isNotEmpty()) {
+                item(key = "singles_header") { ExpandableBlockHeader("Singles et EP", catalog.singles.size, openBlocks.value[1]) { toggleBlock(1) } }
+                if (openBlocks.value[1]) items(catalog.singles, key = { "single:${it.id}" }) { album ->
+                    ReleaseRow(album, onAlbum, { vm.play(album.tracks) }, { vm.next(album.tracks) })
+                }
+            }
+            if (catalog.participations.isNotEmpty()) {
+                item(key = "participations_header") { ExpandableBlockHeader("Participations", catalog.participations.size, openBlocks.value[2]) { toggleBlock(2) } }
+                if (openBlocks.value[2]) items(catalog.participations, key = { "part:${it.id}" }) { album ->
+                    ReleaseRow(album, onAlbum, { vm.play(album.tracks) }, { vm.next(album.tracks) }, compact = true)
+                }
+            }
+            if (catalog.releases.isEmpty()) item(key = "no_releases") {
+                Text(
+                    "Aucune sortie identifiée pour l’instant. ${sectionNumberFormat(group.tracks.size)} restent accessibles par la bibliothèque de l’artiste.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = universe.text.copy(alpha = .65f),
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                )
+            }
+            // The listening ranking is this app's own idea; it deserves a real block.
+            if (top.isNotEmpty()) {
+                item(key = "top_header") {
+                    Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 24.dp)) {
+                        Text("Vos écoutes", style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            "Classement personnel${if (topSince != null) " · depuis le $topSince" else ""}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = universe.text.copy(alpha = .65f),
+                        )
+                    }
+                }
+                itemsIndexed(top, key = { _, track -> "top:${track.id}" }) { index, track ->
+                    val plays = counts[track.id] ?: 0
+                    Row(
+                        Modifier.fillMaxWidth().clickable { vm.play(top, track) }.padding(horizontal = 20.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "${index + 1}",
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = if (index < 3) universe.accent else universe.text.copy(alpha = .5f),
+                            modifier = Modifier.width(34.dp),
+                        )
+                        Artwork(track.artwork, track.title, Modifier.size(44.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(track.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(track.album, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Text(if (plays == 1) "1 écoute" else "$plays écoutes", style = MaterialTheme.typography.labelMedium, color = universe.accent)
+                    }
+                }
+            }
+            item(key = "footer") {
+                Column(Modifier.fillMaxWidth().padding(20.dp)) {
+                    if (oldProfiles.isNotEmpty()) TextButton({ legacyOpen = true }) { Text("Examiner les anciens profils de collaboration") }
+                    OutlinedButton(onLibrary, Modifier.fillMaxWidth()) {
+                        Icon(Icons.Outlined.LibraryMusic, null); Spacer(Modifier.width(8.dp)); Text("Bibliothèque de l’artiste")
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "Biographies et portraits admissibles peuvent être recherchés pendant l’écoute, uniquement si vous l’avez autorisé. Vos choix manuels restent prioritaires ; sources et crédits sont conservés hors ligne.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = universe.text.copy(alpha = .5f),
+                    )
+                }
+            }
         }
-        item { SectionHeader("Top 10 personnel", "Cumul des écoutes validées · période provisoire v0.1") }
-        if (top.isEmpty()) item { Notice("Pas encore d’écoute validée pour cet artiste. Une minute réellement jouée est nécessaire ; aucun classement mondial n’est utilisé.") }
-        items(top, key = { it.id }) { track -> TrackRow(track, track.id in data.favorites, playback.currentId == track.id, { vm.play(top, track) }, { vm.favorite(track) }, { actions.menu(track) }, { vm.next(listOf(track)) }, { actions.info(track) }, onSelect = { actions.add(listOf(track)) }) }
-        item { OutlinedButton(onLibrary, Modifier.fillMaxWidth().padding(20.dp)) { Icon(Icons.Outlined.LibraryMusic, null); Spacer(Modifier.width(8.dp)); Text("Bibliothèque de l’artiste") } }
-        item { Notice("Biographies FR et portraits admissibles peuvent être recherchés pendant l’écoute. Vos choix manuels restent prioritaires. Sources et crédits sont conservés hors ligne ; la recherche anglaise et les remplacements restent volontaires. Aucun record mondial inventé.") }
-        item { Spacer(Modifier.height(16.dp)) }
     }
+
+    if (menu) ArtistActionsSheet(
+        hasBiography = hasBiography,
+        hasNote = personalNote,
+        onDismiss = { menu = false },
+        onPlayNext = { menu = false; vm.next(group.tracks) },
+        onAdd = { menu = false; actions.add(group.tracks) },
+        onBiography = { menu = false; onBiography() },
+        onPhotos = { menu = false; onPhotos() },
+        onPortrait = { menu = false; onPortrait() },
+        onEditBiography = { menu = false; editing = true },
+        onNote = { menu = false; noteEditing = true },
+        onLibrary = { menu = false; onLibrary() },
+        onAllowMissing = if ((note.biographyLocked && note.biography.isBlank()) || (note.portraitLocked && note.portrait == null)) {
+            { menu = false; vm.allowMissingArtistFields(group.id) }
+        } else null,
+    )
     if (legacyOpen) LegacyArtistProfilesDialog(group, oldProfiles, data, vm) { legacyOpen = false }
-    if (editing) AlertDialog(onDismissRequest = { editing = false }, title = { Text("Biographie locale") }, text = {
-        Column { OutlinedTextField(bio, { bio = it.take(30_000) }, label = { Text("Votre texte") }, modifier = Modifier.heightIn(max = 240.dp)); Spacer(Modifier.height(8.dp)); OutlinedTextField(source, { source = it.take(1000) }, label = { Text("Source / crédits") }); Text("Sauvegardé dans GagMusic, sans réécrire les fichiers audio.", style = MaterialTheme.typography.bodySmall) }
-    }, confirmButton = { TextButton({ vm.saveArtistBiography(group.id, bio, source + if (bio != note.biography && source.isNotBlank()) "\nAdaptation manuelle dans GagMusic." else ""); editing = false }) { Text("Sauvegarder") } }, dismissButton = { TextButton({ editing = false }) { Text("Annuler") } })
+    if (editing) {
+        var bio by remember(group.id, note) { mutableStateOf(note.biography.takeIf { !personalNote }.orEmpty()) }
+        var source by remember(group.id, note) { mutableStateOf(note.source.takeIf { !personalNote }.orEmpty()) }
+        AlertDialog(
+            onDismissRequest = { editing = false },
+            title = { Text("Biographie locale") },
+            text = {
+                Column {
+                    OutlinedTextField(bio, { bio = it.take(30_000) }, label = { Text("Votre texte") }, modifier = Modifier.heightIn(max = 240.dp))
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(source, { source = it.take(1000) }, label = { Text("Source / crédits") })
+                    Text("Sauvegardé dans GagMusic, sans réécrire les fichiers audio.", style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = {
+                TextButton({
+                    vm.saveArtistBiography(group.id, bio, source + if (bio.isNotBlank() && source.isNotBlank()) "\nAdaptation manuelle dans GagMusic." else "")
+                    editing = false
+                }) { Text("Sauvegarder") }
+            },
+            dismissButton = { TextButton({ editing = false }) { Text("Annuler") } },
+        )
+    }
+    if (noteEditing) {
+        var text by remember(group.id, note) { mutableStateOf(note.biography.takeIf { personalNote }.orEmpty()) }
+        AlertDialog(
+            onDismissRequest = { noteEditing = false },
+            title = { Text("Note personnelle") },
+            text = {
+                Column {
+                    OutlinedTextField(text, { text = it.take(30_000) }, label = { Text("Ce que vous voulez retenir") }, modifier = Modifier.heightIn(max = 240.dp))
+                    Spacer(Modifier.height(8.dp))
+                    Text("Restée sur ce téléphone. Une recherche automatique ne la remplacera pas.", style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = { TextButton({ vm.saveArtistNote(group.id, text); noteEditing = false }) { Text("Enregistrer") } },
+            dismissButton = { TextButton({ noteEditing = false }) { Text("Annuler") } },
+        )
+    }
+}
+
+/** A collapsible block title: the count stays visible when the block is closed. */
+@Composable
+private fun ExpandableBlockHeader(title: String, count: Int, open: Boolean, onToggle: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, style = MaterialTheme.typography.titleLarge)
+        Spacer(Modifier.width(8.dp))
+        GagChip("$count")
+        Spacer(Modifier.weight(1f))
+        Icon(
+            if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+            if (open) "Replier" else "Déplier",
+            tint = LocalUniverse.current.text.copy(alpha = .6f),
+        )
+    }
+}
+
+/** One release: artwork, title, and only the facts that matter on this screen. */
+@Composable
+private fun ReleaseRow(group: AlbumGroup, onAlbum: (String) -> Unit, onPlay: () -> Unit, onNext: () -> Unit, compact: Boolean = false) {
+    val universe = LocalUniverse.current
+    Row(
+        Modifier.fillMaxWidth().clickable { onAlbum(group.id) }.padding(horizontal = 20.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Artwork(group.artwork, group.name, Modifier.size(if (compact) 44.dp else 56.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(group.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                listOfNotNull(
+                    if (group.year > 0) "${group.year}" else null,
+                    group.kind.label,
+                    "${group.tracks.size} ${if (group.tracks.size == 1) "titre" else "titres"}",
+                ).joinToString(" · "),
+                style = MaterialTheme.typography.labelSmall,
+                color = universe.text.copy(alpha = .68f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        IconButton(onNext, Modifier.size(40.dp)) { Icon(Icons.Outlined.QueueMusic, "Lire ${group.name} ensuite", Modifier.size(20.dp)) }
+        IconButton(onPlay, Modifier.size(40.dp)) { Icon(Icons.Outlined.PlayArrow, "Lire ${group.name}", Modifier.size(22.dp)) }
+    }
+}
+
+/** A credit as a discreet chip, not as a paragraph lost at the bottom of the page. */
+@Composable
+private fun CreditChip(label: String, source: String) {
+    val universe = LocalUniverse.current
+    Row(
+        Modifier.padding(vertical = 4.dp).background(universe.primary.copy(alpha = .1f), MaterialTheme.shapes.small).padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Outlined.Link, null, Modifier.size(13.dp), tint = universe.accent)
+        Spacer(Modifier.width(6.dp))
+        Text("$label · ${source.lineSequence().first().take(90)}", style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** Occasional actions, in a sheet; the frequent ones never live here. */
+@Composable
+private fun ArtistActionsSheet(
+    hasBiography: Boolean,
+    hasNote: Boolean,
+    onDismiss: () -> Unit,
+    onPlayNext: () -> Unit,
+    onAdd: () -> Unit,
+    onBiography: () -> Unit,
+    onPhotos: () -> Unit,
+    onPortrait: () -> Unit,
+    onEditBiography: () -> Unit,
+    onNote: () -> Unit,
+    onLibrary: () -> Unit,
+    onAllowMissing: (() -> Unit)?,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp).navigationBarsPadding()) {
+            ArtistActionRow(Icons.Outlined.QueueMusic, "Lire ensuite", onPlayNext)
+            ArtistActionRow(Icons.Outlined.PlaylistAdd, "Ajouter à une playlist", onAdd)
+            ArtistActionRow(Icons.Outlined.LibraryMusic, "Bibliothèque de l’artiste", onLibrary)
+            HorizontalDivider(Modifier.padding(vertical = 6.dp))
+            ArtistActionRow(Icons.Outlined.Search, "Rechercher une biographie en ligne", onBiography)
+            ArtistActionRow(Icons.Outlined.ImageSearch, "Rechercher des photos en ligne", onPhotos)
+            ArtistActionRow(Icons.Outlined.PhotoLibrary, "Choisir une photo locale", onPortrait)
+            HorizontalDivider(Modifier.padding(vertical = 6.dp))
+            ArtistActionRow(Icons.Outlined.EditNote, if (hasBiography) "Modifier la biographie" else "Écrire la biographie", onEditBiography)
+            ArtistActionRow(Icons.Outlined.Notes, if (hasNote) "Modifier la note personnelle" else "Écrire une note personnelle", onNote)
+            if (onAllowMissing != null) ArtistActionRow(Icons.Outlined.LockOpen, "Autoriser le remplissage des champs vides", onAllowMissing)
+            Spacer(Modifier.height(12.dp))
+        }
+    }
+}
+
+@Composable
+private fun ArtistActionRow(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, Modifier.size(22.dp), tint = LocalUniverse.current.accent)
+        Spacer(Modifier.width(16.dp))
+        Text(label, style = MaterialTheme.typography.bodyMedium)
+    }
 }
 
 @Composable

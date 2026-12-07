@@ -176,8 +176,14 @@ fun FullPlayer(track: Track, playback: PlaybackUi, data: LocalData, tracks: List
                 queue = playback.queue,
                 currentIndex = playback.index,
                 byId = byId,
+                positionMs = playback.position,
+                repeatProgress = playback.repeatProgress,
                 onJump = { vm.jumpTo(it) },
                 onMove = { from, to -> vm.moveInQueue(from, to) },
+                // Swiping a row to the right programs it right after the current track,
+                // which is the action people expect on that side; the left side removes.
+                onPlayNext = { index -> playback.queue.getOrNull(index)?.let { id -> byId[id]?.let { vm.next(listOf(it)) } } },
+                onCleanDuplicates = { vm.removeQueueDuplicates() },
                 onRemove = { index ->
                     // Undo keeps the row exactly where it was; the message says so instead
                     // of silently dropping the track from the queue.

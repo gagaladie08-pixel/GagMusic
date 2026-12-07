@@ -12,9 +12,13 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.gagmusic.app.data.*
+import com.gagmusic.app.playback.PlaybackStart
+import com.gagmusic.app.playback.SandboxPlayer
 import com.gagmusic.app.playback.PlaybackService
 import com.gagmusic.app.playback.RepeatCycle
 import com.gagmusic.app.playback.RepeatMode
+import com.gagmusic.app.playback.RepeatProgress
+import com.gagmusic.app.playback.queueDuplicateIndices
 import com.gagmusic.app.enrichment.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -36,6 +40,8 @@ data class PlaybackUi(
     val index: Int = 0,
     val repeatMode: RepeatMode = RepeatMode.OFF,
     val repeatTimes: Int = 3,
+    /** "current/total" of a running "repeat N times" budget, null otherwise. */
+    val repeatProgress: String? = null,
     val sourcePlaylist: String? = null,
 )
 
@@ -65,6 +71,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 5)
     val messages = _messages.asSharedFlow()
     private var controller: MediaController? = null
+    /** When true, the queue runs on [sandbox] instead of Media3; no audio at all. */
+    private val sandboxMode = MutableStateFlow(false)
+    private val sandbox = SandboxPlayer()
     private val controllerFuture = MediaController.Builder(application, SessionToken(application, ComponentName(application, PlaybackService::class.java))).buildAsync()
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) { updatePlayer() }
@@ -82,13 +91,52 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }.onFailure { message("Le lecteur n’a pas pu démarrer. Fermez puis rouvrez GagMusic.") }
         }, androidx.core.content.ContextCompat.getMainExecutor(application))
         viewModelScope.launch {
-            while (isActive) { updatePlayer(); delay(250) }
+            while (isActive) {
+                if (sandboxMode.value) { sandbox.poll(); updateSandbox() } else updatePlayer()
+                delay(250)
+            }
         }
     }
     fun message(text: String) { _messages.tryEmit(text) }
+    /** Mirrors the sandbox player into the same UI state the real player produces. */
+    private fun updateSandbox() {
+        val s = sandbox.snapshot()
+        _playback.value = PlaybackUi(true, s.items.getOrNull(s.index), s.playing, s.positionMs, s.durationMs, s.items, s.index,
+            storedRepeat(), storedTimes(), null, null)
+    }
+
+    /**
+     * Switches between the real player and the demo one.
+     *
+     * Demo mode plays no audio: it exists so the queue can be tried on a phone with an
+     * empty library, or in a browser preview. The real queue is remembered before the
+     * switch and handed back afterwards, so nothing the user built is lost.
+     */
+    fun useSandbox(on: Boolean, tracks: List<Track> = emptyList()) {
+        if (sandboxMode.value == on) return
+        if (on) {
+            val real = _playback.value
+            sandbox.setDurations(tracks.associate { it.id to it.durationMs })
+            val ids = real.queue.ifEmpty { tracks.take(12).map { it.id } }
+            sandbox.play(ids, real.index.coerceAtLeast(0))
+            sandbox.setShuffle(real.repeatMode == RepeatMode.SHUFFLE)
+            sandboxMode.value = true
+            updateSandbox()
+            message("Mode démo : la file fonctionne sans audio.")
+        } else {
+            sandboxMode.value = false
+            controller?.let { updatePlayer() }
+            message("Mode démo désactivé.")
+        }
+    }
+
+    val demoMode = sandboxMode.asStateFlow()
+
     private fun updatePlayer() {
         val c = controller ?: return
-        _playback.value = PlaybackUi(true, c.currentMediaItem?.mediaId, c.isPlaying, c.currentPosition.coerceAtLeast(0), c.duration.coerceAtLeast(0), (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId }, c.currentMediaItemIndex.coerceAtLeast(0), storedRepeat(), storedTimes(), c.currentMediaItem?.mediaMetadata?.extras?.getString(SOURCE_PLAYLIST))
+        val currentId = c.currentMediaItem?.mediaId
+        _playback.value = PlaybackUi(true, currentId, c.isPlaying, c.currentPosition.coerceAtLeast(0), c.duration.coerceAtLeast(0), (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId }, c.currentMediaItemIndex.coerceAtLeast(0), storedRepeat(), storedTimes(),
+            RepeatProgress.label(repeatPreferences, currentId), c.currentMediaItem?.mediaMetadata?.extras?.getString(SOURCE_PLAYLIST))
     }
     private fun item(track: Track, source: String?): MediaItem = MediaItem.Builder().setMediaId(track.id).setUri(track.id)
         .setMediaMetadata(MediaMetadata.Builder().setTitle(track.title).setArtist(track.artist).setAlbumTitle(track.album)
@@ -99,6 +147,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return tracks.mapNotNull { live[it.id] }
     }
     fun play(tracks: List<Track>, selected: Track? = null, shuffled: Boolean = false, sourcePlaylist: String? = null) {
+        if (sandboxMode.value) {
+            val list = eligible(tracks)
+            if (list.isEmpty()) return message("Aucun morceau disponible dans cette sélection.")
+            val start = list.indexOfFirst { it.id == selected?.id }.coerceAtLeast(0)
+            sandbox.setDurations(list.associate { it.id to it.durationMs })
+            sandbox.play(list.map { it.id }, start)
+            updateSandbox()
+            _playerOpenRequests.value = PlayerOpenRequest(java.util.UUID.randomUUID().toString(), list[start].id)
+            return
+        }
         val c = controller ?: return message("Initialisation du lecteur…")
         val list = eligible(tracks)
         if (list.isEmpty()) return message("Aucun morceau disponible dans cette sélection.")
@@ -115,6 +173,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun next(tracks: List<Track>) {
         val c = controller ?: return
+        if (sandboxMode.value) {
+            val incoming = eligible(tracks).distinctBy { it.id }
+            if (incoming.isEmpty()) return
+            sandbox.append(incoming.map { it.id }, sandbox.snapshot().index + 1)
+            updateSandbox()
+            message("${incoming.size} morceau(x) programmé(s) ensuite")
+            return
+        }
         val incoming = eligible(tracks).distinctBy { it.id }
         if (incoming.isEmpty()) return
         if (c.mediaItemCount == 0) {
@@ -128,14 +194,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         updatePlayer(); message("${incoming.size} morceau(x) programmé(s) ensuite")
     }
-    fun toggle() { controller?.let { if (it.isPlaying) it.pause() else { if (it.playbackState == Player.STATE_ENDED) it.seekToDefaultPosition(); it.prepare(); it.play() } }; updatePlayer() }
-    fun previous() { controller?.let { if (it.hasPreviousMediaItem()) it.seekToPreviousMediaItem() else it.seekTo(0) }; updatePlayer() }
-    fun forward() { controller?.let { if (it.hasNextMediaItem()) it.seekToNextMediaItem() }; updatePlayer() }
-    fun seek(ms: Long) { controller?.seekTo(ms.coerceAtLeast(0)); updatePlayer() }
-    fun jumpTo(index: Int) { controller?.let { if (index in 0 until it.mediaItemCount) { it.seekTo(index, 0); it.play() } }; updatePlayer() }
+    fun toggle() {
+        if (sandboxMode.value) { sandbox.toggle(); return updateSandbox() }
+        controller?.let { if (it.isPlaying) it.pause() else { if (it.playbackState == Player.STATE_ENDED) it.seekToDefaultPosition(); it.prepare(); it.play() } }; updatePlayer()
+    }
+    fun previous() {
+        if (sandboxMode.value) { sandbox.previous(); return updateSandbox() }
+        controller?.let { if (it.hasPreviousMediaItem()) it.seekToPreviousMediaItem() else it.seekTo(0) }; updatePlayer()
+    }
+    fun forward() {
+        if (sandboxMode.value) { sandbox.next(); return updateSandbox() }
+        controller?.let { if (it.hasNextMediaItem()) it.seekToNextMediaItem() }; updatePlayer()
+    }
+    fun seek(ms: Long) {
+        if (sandboxMode.value) { sandbox.seek(ms); return updateSandbox() }
+        controller?.seekTo(ms.coerceAtLeast(0)); updatePlayer()
+    }
+    fun jumpTo(index: Int) {
+        if (sandboxMode.value) { sandbox.jump(index); return updateSandbox() }
+        controller?.let { if (index in 0 until it.mediaItemCount) { it.seekTo(index, 0); it.play() } }; updatePlayer()
+    }
 
     /** Reorders one row of the queue; Media3 refuses out-of-range moves, we guard anyway. */
     fun moveInQueue(from: Int, to: Int) {
+        if (sandboxMode.value) { sandbox.move(from, to); return updateSandbox() }
         val c = controller ?: return
         if (from !in 0 until c.mediaItemCount || to !in 0 until c.mediaItemCount || from == to) return
         c.moveMediaItem(from, to)
@@ -158,6 +240,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         c.addMediaItem(index.coerceIn(0, c.mediaItemCount), item)
         updatePlayer()
     }
+
+    /** Removes the duplicate rows of the queue; the row playing right now is always kept. */
+    fun removeQueueDuplicates() {
+        if (sandboxMode.value) {
+            val s = sandbox.snapshot()
+            val duplicates = queueDuplicateIndices(s.items, s.index).sortedDescending()
+            if (duplicates.isEmpty()) return message("Aucun doublon dans la file.")
+            duplicates.forEach { sandbox.remove(it) }
+            updateSandbox()
+            message(if (duplicates.size == 1) "1 doublon retiré de la file" else "${duplicates.size} doublons retirés de la file")
+            return
+        }
+        val c = controller ?: return
+        val ids = (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId }
+        val duplicates = queueDuplicateIndices(ids, c.currentMediaItemIndex).sortedDescending()
+        if (duplicates.isEmpty()) return message("Aucun doublon dans la file.")
+        duplicates.forEach { c.removeMediaItem(it) }
+        updatePlayer()
+        message(if (duplicates.size == 1) "1 doublon retiré de la file" else "${duplicates.size} doublons retirés de la file")
+    }
+
+    /** Jumps to a queue row without starting playback: searching the queue must not start music. */
+    fun revealInQueue(index: Int) {
+        if (sandboxMode.value) { sandbox.jump(index); updateSandbox(); return }
+        val c = controller ?: return
+        if (index !in 0 until c.mediaItemCount) return
+        c.seekTo(index, 0)
+        updatePlayer()
+    }
     private val repeatPreferences get() = getApplication<Application>().getSharedPreferences("gagmusic_playback", 0)
     /** Read from preferences every time: the service may have changed it meanwhile. */
     private fun storedRepeat(): RepeatMode =
@@ -171,7 +282,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         storeRepeat(mode)
         val state = RepeatCycle.toPlayer(mode)
         controller?.let { it.repeatMode = state.mediaRepeatMode; it.shuffleModeEnabled = state.shuffle }
-        updatePlayer()
+        sandbox.setShuffle(state.shuffle)
+        sandbox.setRepeat(state.mediaRepeatMode)
+        if (sandboxMode.value) updateSandbox() else updatePlayer()
     }
 
     /** Five-state cycle: off → all → shuffle → one → N times → off. */
@@ -184,7 +297,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         storeTimes(times.coerceIn(2, 99))
         setRepeat(RepeatMode.TIMES)
     }
-    fun stop() { controller?.let { it.stop(); it.clearMediaItems() }; _playerOpenRequests.value = PlayerOpenRequest(); updatePlayer() }
+    fun stop() {
+        if (sandboxMode.value) { sandbox.stop(); updateSandbox() } else { controller?.let { it.stop(); it.clearMediaItems() }; updatePlayer() }
+        _playerOpenRequests.value = PlayerOpenRequest()
+    }
     fun favorite(track: Track) { viewModelScope.launch { repository.mutate { setFlag(track.id, "favorite", track.id !in repository.data.value.favorites) } } }
     fun hide(tracks: List<Track>) { viewModelScope.launch { repository.mutate { tracks.forEach { setFlag(it.id, "hidden", true) } }; message("Masqué dans toute l’application · fichier conservé") } }
     fun unhide(track: Track) { viewModelScope.launch { repository.mutate { setFlag(track.id, "hidden", false) } } }
@@ -204,6 +320,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val group = artistGroups(playableTracks(repository.library.value.tracks, local.hidden), local.catalog).find { it.id == id }
         return group?.let { artistNote(it, local) } ?: local.artists[id] ?: ArtistNote()
     }
+    /** Writes the biography without ever overwriting a text the user had chosen. */
+    fun saveArtistNote(id: String, note: String) { persist("Note personnelle enregistrée") {
+        val seed = artistNoteFor(id)
+        repository.mutate { saveArtistNote(id, note.take(30_000), seed) }
+    } }
     fun saveArtistBiography(id: String, biography: String, source: String) { persist("Biographie choisie sauvegardée hors ligne") {
         val seed = artistNoteFor(id)
         repository.mutate { saveArtistBiography(id, biography, source, seed) }

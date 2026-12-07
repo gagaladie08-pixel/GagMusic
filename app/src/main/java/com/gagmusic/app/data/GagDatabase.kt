@@ -215,6 +215,19 @@ class GagDatabase(context: Context, name: String = "GagMusic.db") : SQLiteOpenHe
         val current = storedArtist(id) ?: seed
         saveArtist(id, current.copy(biography = biography, source = source, biographyLocked = true))
     }
+
+    /**
+     * A note written by the user on a fiche that had no biography.
+     *
+     * `saveArtistBiography` locks the field, which is right for a chosen biography but
+     * wrong for a private note: it would stop the automatic research from ever filling the
+     * real biography. The two texts live in the same column, so the only difference is the
+     * lock — and here it is never taken.
+     */
+    fun saveArtistNote(id: String, note: String, seed: ArtistNote = ArtistNote()) = artistTransaction {
+        val current = storedArtist(id) ?: seed
+        saveArtist(id, current.copy(biography = note, source = "Note personnelle", biographyLocked = false))
+    }
     fun saveArtistPortrait(id: String, portrait: String?, source: String, seed: ArtistNote = ArtistNote()) = artistTransaction {
         val current = storedArtist(id) ?: seed
         saveArtist(id, current.copy(portrait = portrait, portraitSource = source, portraitLocked = true))

@@ -305,6 +305,43 @@ fun swappedPersonName(raw: String): String? {
     return swapped
 }
 
+/**
+ * The releases of [group], split the way an artist page should read: albums and EPs are
+ * the main body, singles and mixtapes form a second block, and every release the artist
+ * only appears on is a participation, not a release of their own.
+ *
+ * The old page grouped everything by `kind.label` and mixed participations in with the
+ * rest; a participation is identified by the artist credit, not by the release type.
+ */
+data class ArtistCatalog(
+    val albums: List<AlbumGroup>,
+    val singles: List<AlbumGroup>,
+    val participations: List<AlbumGroup>,
+) {
+    val releases: List<AlbumGroup> get() = albums + singles
+    val firstYear: Int? get() = releases.mapNotNull { it.year.takeIf { year -> year in 1000..2999 } }.minOrNull()
+    val lastYear: Int? get() = releases.mapNotNull { it.year.takeIf { year -> year in 1000..2999 } }.maxOrNull()
+}
+
+fun artistCatalog(group: ArtistGroup, allAlbums: List<AlbumGroup>): ArtistCatalog {
+    val ids = group.tracks.map { it.id }.toSet()
+    val mine = allAlbums.filter { album -> album.editions.any { edition -> edition.tracks.any { it.id in ids } } }
+    fun participates(album: AlbumGroup): Boolean {
+        // A participation is a release whose credited artist is not this artist: a feature
+        // on someone else's album, a compilation of several artists. The credit is compared
+        // on the normalised name, so an invisible character cannot change the answer.
+        return album.editions.none { edition ->
+            ArtistCredits.parse(edition.artist).any { it.name.artistNameKey() == group.legacyId }
+        }
+    }
+    val (parts, releases) = mine.partition(::participates)
+    return ArtistCatalog(
+        albums = releases.filter { it.kind !in setOf(ReleaseKind.SINGLE, ReleaseKind.MIXTAPE) }.sortedBy { it.name.normalized() },
+        singles = releases.filter { it.kind in setOf(ReleaseKind.SINGLE, ReleaseKind.MIXTAPE) }.sortedBy { it.name.normalized() },
+        participations = parts.sortedBy { it.name.normalized() },
+    )
+}
+
 fun artistNote(group: ArtistGroup, data: LocalData): ArtistNote = data.artists[group.id]
     // A merged card is keyed by its own name, so legacyId == id: reading it twice would hide
     // the "this is a fallback profile" distinction MainViewModel relies on.
