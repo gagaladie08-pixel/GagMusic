@@ -34,12 +34,22 @@ class CatalogTest {
         assertEquals(listOf("Actual Band"), artistGroups(listOf(song), choices).map { it.name })
         assertEquals("Ambiguous & Name", song.artist)
     }
-    @Test fun homonymousArtistsWithDistinctNativeIdsStaySeparateAndDoNotInheritAnAmbiguousOldProfile() {
+    /**
+     * This test used to require two cards for one spelling, which is exactly the defect the
+     * user reported as duplicate artists ("Aya Nakamura" 48 tracks and "Aya Nakamura" 5).
+     * The card is now unique; what still matters is that an ambiguous identity never silently
+     * adopts a biography that may belong to the other artist.
+     */
+    @Test fun oneNameGivesOneCardAndAnAmbiguousIdentityDoesNotAdoptAnOldProfile() {
         val one = track("1").copy(credits = listOf(ArtistCredit("Same", mb1)))
         val two = track("2").copy(credits = listOf(ArtistCredit("Same", mb2)))
         val groups = artistGroups(listOf(one, two))
-        assertEquals(2, groups.size); assertTrue(groups.none { it.inheritLegacy })
-        assertEquals(ArtistNote(), artistNote(groups.first(), LocalData(artists = mapOf("same" to ArtistNote("Old ambiguous bio")))))
+        assertEquals(1, groups.size)
+        assertEquals(2, groups.single().tracks.size)
+        assertFalse("two ids cannot be called certain", groups.single().inheritLegacy)
+        assertTrue("the ambiguity is exposed", groups.single().ambiguousMbid)
+        // Both ids are kept, most frequent first, so the biography lookup can be re-chosen.
+        assertEquals(setOf(mb1, mb2), groups.single().ids.toSet())
     }
     @Test fun aUniqueNativeArtistIdReusesTheSingleNameProfileButNeverACollectiveProfile() {
         val song = track("1").copy(credits = listOf(ArtistCredit("Singer", mb1)))
