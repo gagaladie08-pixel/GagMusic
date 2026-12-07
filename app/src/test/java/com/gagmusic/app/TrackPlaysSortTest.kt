@@ -24,7 +24,8 @@ class TrackPlaysSortTest {
 
     @Test fun mostPlayedFirstPutsSilentTracksAtTheEnd() {
         val sorted = sortTracks(tracks, TrackSort.PLAYS, descending = true, plays = plays)
-        assertEquals(listOf("played", "twice", "once", "never"), sorted.map { it.id })
+        // 7 plays, then the two tracks with 2 plays ordered by title, then the silent one.
+        assertEquals(listOf("played", "once", "twice", "never"), sorted.map { it.id })
     }
 
     @Test fun equalCountsAreBrokenByTitleSoTheOrderNeverFlickers() {

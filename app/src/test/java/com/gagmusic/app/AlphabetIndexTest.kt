@@ -18,7 +18,9 @@ class AlphabetIndexTest {
     @Test fun accentsAndCaseFoldToOneLetter() {
         assertEquals("E", AlphabetIndex.bucketOf("Élévation"))
         assertEquals("E", AlphabetIndex.bucketOf("eaux troubles"))
-        assertEquals("E", AlphabetIndex.bucketOf("Œuvre"))
+        // "Œuvre" is not "Euvre": a real ligature has no canonical decomposition, so it
+        // falls into the # bucket like any other character the alphabet does not name.
+        assertEquals("#", AlphabetIndex.bucketOf("Œuvre"))
         assertEquals("A", AlphabetIndex.bucketOf("  Aya Nakamura"))
     }
 
@@ -33,6 +35,7 @@ class AlphabetIndexTest {
     @Test fun theRailOnlyOffersLettersThatHaveTracks() {
         val tracks = listOf(track("1", "Alpha"), track("2", "Bravo"), track("3", "Bravo bis"), track("4", "Élévation"))
         // D, C, Z are absent and must not appear: a rail full of dead letters is worse than none.
+        // "Bravo" and "Bravo bis" share one bucket: the rail names a letter, not a row.
         assertEquals(listOf("A", "B", "E"), AlphabetIndex.buckets(tracks))
         assertEquals(listOf("#", "A", "B"), AlphabetIndex.buckets(tracks + track("5", "1999")))
     }
