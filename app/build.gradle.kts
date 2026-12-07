@@ -18,8 +18,8 @@ android {
         // 0.5.0 — the five 2026 steps (encoding, repeat cycle, immersive lyrics, queue,
         // persistent index). versionCode must move at least once, otherwise Android
         // refuses to install the new build over the previous one with the same code.
-        versionCode = 11
-        versionName = "0.5.3"
+        versionCode = 12
+        versionName = "0.5.4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
     }

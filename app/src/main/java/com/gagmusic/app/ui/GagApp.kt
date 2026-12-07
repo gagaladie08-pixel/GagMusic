@@ -152,12 +152,14 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                             onAppearance = { routeParent = "settings"; route = "themes" }, onHidden = { routeParent = "settings"; route = "hidden" },
                             onHistory = { routeParent = "settings"; route = "history" }, onSystem = onSystemSettings, onNotifications = onRequestNotifications,
                             onApi = { routeParent = "settings"; route = "api" },
+                            onDiagnostic = { routeParent = "settings"; route = "diagnostic" },
                             artistSplit = artistSplit,
                             onArtistSplit = { choice ->
                                 artistSplit = choice
                                 splitPrefs.edit().putString("artist_split", choice.name).apply()
                             })
                         "api" -> ApiSettingsScreen(vm, ::goBack)
+                        "diagnostic" -> ArtistDiagnosticScreen(catalogIndex.artists, ::goBack)
                         "hidden" -> HiddenScreen(library.tracks, data, vm, ::goBack)
                         "history" -> HistoryScreen(playable, data, ::goBack) { vm.play(playable, it) }
                         "favorites" -> TrackListScreen("Favoris", playable.filter { it.id in data.favorites }, data, playback, vm, actions, ::goBack)

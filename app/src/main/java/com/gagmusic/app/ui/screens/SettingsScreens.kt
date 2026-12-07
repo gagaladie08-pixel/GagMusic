@@ -22,7 +22,8 @@ import com.gagmusic.app.ui.theme.LocalUniverse
 
 @Composable
 fun SettingsScreen(data: LocalData, vm: MainViewModel, onBack: () -> Unit, onAppearance: () -> Unit, onHidden: () -> Unit, onHistory: () -> Unit, onSystem: () -> Unit, onNotifications: () -> Unit, onApi: () -> Unit,
-                   artistSplit: ArtistSplit = ArtistSplit.SMART, onArtistSplit: (ArtistSplit) -> Unit = {}) {
+                   artistSplit: ArtistSplit = ArtistSplit.SMART, onArtistSplit: (ArtistSplit) -> Unit = {},
+                   onDiagnostic: () -> Unit = {}) {
     val context = LocalContext.current
     var licenceDirectory by remember { mutableStateOf<String?>(null) }
     var artistSplitOpen by remember { mutableStateOf(false) }
@@ -32,6 +33,9 @@ fun SettingsScreen(data: LocalData, vm: MainViewModel, onBack: () -> Unit, onApp
         item { SettingRow("API et clés", "Paroles automatiques · autres recherches sur demande · clés chiffrées", Icons.Outlined.Key, onApi) }
         item { SettingRow("Votre univers", LocalUniverse.current.name, Icons.Outlined.Palette, onAppearance) }
         item { SettingRow("Crédits d’artistes", artistSplit.label, Icons.Outlined.PeopleOutline) { artistSplitOpen = true } }
+        // A reading tool, not a repair: it shows why a name produces a second card instead of
+        // letting the cause be guessed from a screenshot.
+        item { SettingRow("Diagnostic des artistes", "Caractères invisibles, espaces, noms inversés", Icons.Outlined.Info, onDiagnostic) }
         item { SettingRow("Morceaux masqués", "${data.hidden.size} référence(s) · fichiers conservés", Icons.Outlined.VisibilityOff, onHidden) }
         item { SettingRow("Historique local", "Une minute réellement jouée par écoute", Icons.Outlined.History, onHistory) }
         item { SettingRow("Relire la bibliothèque", "Réindexer l’affichage, sans toucher aux fichiers", Icons.Outlined.Refresh) { vm.repository.refresh(); vm.message("Actualisation de la bibliothèque demandée") } }

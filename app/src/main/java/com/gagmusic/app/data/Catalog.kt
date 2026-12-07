@@ -25,6 +25,8 @@ object ArtistCredits {
     /** Separators Namida also uses by default: `&`, `,`, `;`, `//`, ` ft. `, ` x `. */
     private val andSeparator = Regex("\\s+&\\s+")
     private val xSeparator = Regex("\\s+[xX]\\s+")
+    /** The same list the splitter uses, so the diagnostic never contradicts the catalog. */
+    fun protectedNames(): Set<String> = protected
     /** Ceiling shared with the manual editor and the database: one credit never exceeds it. */
     const val MAX_CREDITS = 16
     /** Repeated separators that never occur inside a single artist name ("A // B", "A;;B"). */
@@ -206,7 +208,12 @@ fun artistGroups(tracks: List<Track>, choices: CatalogChoices = CatalogChoices()
     val seenIds = linkedMapOf<String, MutableList<String>>()
     parsed.forEach { (track, artists) -> artists.forEach { value ->
         // The name is the identity. An id never splits a card, it only annotates it.
-        val key = value.name.artistNameKey()
+        val rawKey = value.name.artistNameKey()
+        val swapped = swappedPersonName(value.name)
+        // "Nakamura, Aya" and "Aya Nakamura" are one person written two ways. Calling the cards
+        // "Aya Nakamura" and "Aya Nakamura" while keeping them apart is what the user saw, so a
+        // swapped "Last, First" joins the natural spelling when that spelling already exists.
+        val key = if (swapped != null && swapped.artistNameKey() in known) swapped.artistNameKey() else rawKey
         val artist = if (value.mbid.isBlank()) value else ArtistCredit(value.name)
         credits.putIfAbsent(key, artist)
         groups.getOrPut(key) { mutableListOf() }.add(track)
@@ -215,10 +222,29 @@ fun artistGroups(tracks: List<Track>, choices: CatalogChoices = CatalogChoices()
     return groups.map { (key, songs) ->
         val credit = credits.getValue(key)
         val found = idsByName[key].orEmpty().ifEmpty { seenIds[key].orEmpty().distinct() }
-        ArtistGroup(key, credit.name, songs.distinctBy { it.id }, found.firstOrNull().orEmpty(), inheritLegacy = found.size <= 1,
-            ids = found, ambiguousMbid = found.size > 1)
+        // The stored spelling may carry invisible characters; showing them raw is what made
+        // two identical-looking cards with two different initials ("AN" and "N").
+        ArtistGroup(key, credit.name.withoutInvisible(), songs.distinctBy { it.id }, found.firstOrNull().orEmpty(),
+            inheritLegacy = found.size <= 1, ids = found, ambiguousMbid = found.size > 1)
     }.sortedBy { it.name.normalized() }
 }
+/**
+ * "Nakamura, Aya" read as "Aya Nakamura", or null when the string is not that shape.
+ *
+ * Deliberately conservative: exactly one comma, two non-empty parts, and neither side may be a
+ * protected band name. It answers "is there another way to write this name", never "rename it".
+ */
+fun swappedPersonName(raw: String): String? {
+    val value = raw.trim()
+    if (value.count { it == ',' } != 1 || value.artistNameKey() in ArtistCredits.protectedNames()) return null
+    val (last, first) = value.split(',').map { it.trim() }
+    if (last.isBlank() || first.isBlank()) return null
+    val swapped = "$first $last"
+    // A single letter on either side is an initial, not a name to reorder.
+    if (last.length < 2 || first.length < 2) return null
+    return swapped
+}
+
 fun artistNote(group: ArtistGroup, data: LocalData): ArtistNote = data.artists[group.id]
     // A merged card is keyed by its own name, so legacyId == id: reading it twice would hide
     // the "this is a fallback profile" distinction MainViewModel relies on.

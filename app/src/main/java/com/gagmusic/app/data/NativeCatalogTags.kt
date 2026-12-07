@@ -63,13 +63,17 @@ object NativeCatalogTagReader {
         }
         fun all(key: String): List<String> = values[key].orEmpty().flatMap { it.split('\u0000') }.map(String::trim).filter { it.isNotEmpty() }
         fun first(vararg keys: String) = keys.firstNotNullOfOrNull { all(it).firstOrNull() }.orEmpty()
-        val names = all("ARTISTS").flatMap { it.split(';') }.map(String::trim).filter(String::isNotBlank).ifEmpty { all("ARTIST").takeIf { it.size > 1 }.orEmpty() }
+        // Invisible characters are removed at the source as well as at grouping time: a BOM in
+        // one file and not in another is the most common way a library ends up with two spellings
+        // of one name, and the artist string is also what the user reads on the player.
+        val names = all("ARTISTS").flatMap { it.split(';') }.map { it.withoutInvisible() }.filter(String::isNotBlank)
+            .ifEmpty { all("ARTIST").map { it.withoutInvisible() }.takeIf { it.size > 1 }.orEmpty() }
         val ids = all("MUSICBRAINZARTISTID").flatMap { it.split(';', '/') }.map(String::trim).filter(::validMusicId)
         val credits = if (names.isNotEmpty()) names.mapIndexed { index, name -> ArtistCredit(name, ids.getOrNull(index).orEmpty().takeIf { ids.size == names.size }.orEmpty()) }
             else if (all("ARTIST").size == 1 && ids.size == 1 && !ArtistCredits.mayBeMultiple(all("ARTIST").single())) listOf(ArtistCredit(all("ARTIST").single(), ids.single())) else emptyList()
         val albumNames = all("ALBUMARTISTS").flatMap { it.split(';') }.map(String::trim).filter(String::isNotBlank).ifEmpty { all("ALBUMARTIST").takeIf { it.size > 1 }.orEmpty() }
         val albumIds = all("MUSICBRAINZALBUMARTISTID").flatMap { it.split(';', '/') }.map(String::trim).filter(::validMusicId)
-        val albumArtist = all("ALBUMARTIST").joinToString("; ")
+        val albumArtist = all("ALBUMARTIST").joinToString("; ") { it.withoutInvisible() }
         val albumCredits = if (albumNames.isNotEmpty()) albumNames.mapIndexed { index, name -> ArtistCredit(name, albumIds.getOrNull(index).orEmpty().takeIf { albumNames.size == albumIds.size }.orEmpty()) }
             else if (albumArtist.isNotBlank() && albumIds.size == 1 && !ArtistCredits.mayBeMultiple(albumArtist)) listOf(ArtistCredit(albumArtist, albumIds.single())) else emptyList()
         NativeCatalogTags(credits, first("MUSICBRAINZRELEASEGROUPID").takeIf(::validMusicId).orEmpty(), first("MUSICBRAINZALBUMID", "MUSICBRAINZRELEASEID").takeIf(::validMusicId).orEmpty(),
