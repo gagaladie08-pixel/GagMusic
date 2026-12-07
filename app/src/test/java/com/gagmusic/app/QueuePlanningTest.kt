@@ -41,12 +41,14 @@ class QueuePlanningTest {
         assertEquals(listOf<Long?>(null, now + 150_000, now + 350_000), starts)
     }
 
-    @Test fun playedRowsHaveNoArrivalTime() {
-        val durations = listOf(100_000L, 100_000L, 100_000L)
-        val starts = queueStartTimes(durations, 2, 0L, 0L)
+    @Test fun playedRowsAndThePlayingRowHaveNoArrivalTime() {
+        val durations = listOf(100_000L, 100_000L, 100_000L, 100_000L)
+        val starts = queueStartTimes(durations, 2, 40_000L, 0L)
         assertNull(starts[0])
         assertNull(starts[1])
-        assertEquals(100_000L, starts[2])
+        // The row playing right now has started already; only what follows has a time.
+        assertNull(starts[2])
+        assertEquals(60_000L, starts[3])
     }
 
     @Test fun anUnknownDurationsQueueDoesNotProduceNaNOrNegativeTimes() {
