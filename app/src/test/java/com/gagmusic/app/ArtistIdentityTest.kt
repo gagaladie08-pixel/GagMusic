@@ -125,10 +125,10 @@ class ArtistIdentityTest {
 
     @Test fun aSixteenNameCreditIsAcceptedAndASeventeenthIsRefused() {
         val sixteen = (1..16).map { "Artiste Numéro $it" }
-        assertSame(16, ArtistCredits.parse(sixteen.joinToString(", ")).size)
+        assertSame(sixteen, ArtistCredits.parse(sixteen.joinToString(", ")).map { it.name })
         // Beyond the shared ceiling nothing is invented: the string stays whole.
         val seventeen = (1..17).map { "Artiste Numéro $it" }
-        assertSame(1, ArtistCredits.parse(seventeen.joinToString(", ")).size)
+        assertSame(listOf(seventeen.joinToString(", ")), ArtistCredits.parse(seventeen.joinToString(", ")).map { it.name })
     }
 
     @Test fun splittingNeverInventsEmptyOrDuplicatePeople() {
