@@ -183,23 +183,21 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
                 )
             }
             item(key = "actions") {
-                Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 6.dp)) {
+                Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Button(
-                            onClick = { vm.play(group.tracks) },
+                        // One visual language for play and shuffle across every screen.
+                        CompactPlayActions(
                             enabled = group.tracks.isNotEmpty(),
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("artist_play"),
-                        ) { Icon(Icons.Outlined.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text("Tout lire") }
-                        Spacer(Modifier.width(8.dp))
-                        OutlinedButton(
-                            onClick = { vm.play(group.tracks, shuffled = true) },
-                            enabled = group.tracks.isNotEmpty(),
-                            modifier = Modifier.size(48.dp).testTag("artist_shuffle"),
-                            contentPadding = PaddingValues(0.dp),
-                        ) { Icon(Icons.Outlined.Shuffle, "Aléatoire", Modifier.size(20.dp)) }
-                        IconButton({ vm.next(group.tracks) }, Modifier.size(48.dp).testTag("artist_play_next")) {
-                            Icon(Icons.Outlined.QueueMusic, "Lire ensuite")
+                            onPlay = { vm.play(group.tracks) },
+                            onShuffle = { vm.play(group.tracks, shuffled = true) },
+                            playTag = "artist_play",
+                            shuffleTag = "artist_shuffle",
+                        )
+                        IconButton({ vm.next(group.tracks) }, Modifier.size(44.dp).testTag("artist_play_next")) {
+                            Icon(Icons.Outlined.QueueMusic, "Lire ensuite", Modifier.size(21.dp))
                         }
+                        Spacer(Modifier.weight(1f))
+                        IconButton({ menu = true }, Modifier.size(44.dp)) { Icon(Icons.Outlined.MoreVert, "Actions de l’artiste") }
                     }
                     if (group.ambiguousMbid) Text(
                         "Plusieurs identifiants MusicBrainz dans vos tags (${group.ids.size}). La biographie et le portrait suivent le plus fréquent ; vérifiez-les avant de les garder.",

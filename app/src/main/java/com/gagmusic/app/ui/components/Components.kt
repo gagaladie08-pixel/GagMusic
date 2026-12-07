@@ -112,11 +112,32 @@ fun SearchField(query: String, onQuery: (String) -> Unit, placeholder: String = 
         trailingIcon = { IconButton(onClick = { onQuery("") }) { Icon(Icons.Outlined.Close, "Effacer la recherche") } })
 }
 
+/**
+ * Play and shuffle as two icons instead of two full-width pills.
+ *
+ * On a 931-track library the two pills took 72 dp of a 300 dp header and pushed the first
+ * track below the fold: the screen opened on decoration. The triangle needs no label, and
+ * shuffle keeps the outlined treatment so the two actions never look equal.
+ *
+ * The content descriptions keep the words "Tout lire" and "Aléatoire" for screen readers
+ * and for the automated tests — that is what a description is for, not for hiding text.
+ */
 @Composable
-fun PlaybackButtons(enabled: Boolean, onPlay: () -> Unit, onShuffle: (() -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Button(onPlay, enabled = enabled, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Icon(Icons.Outlined.PlayArrow, null); Spacer(Modifier.width(5.dp)); Text("Tout lire") }
-        if (onShuffle != null) OutlinedButton(onShuffle, enabled = enabled, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Icon(Icons.Outlined.Shuffle, null, Modifier.size(20.dp)); Spacer(Modifier.width(5.dp)); Text("Aléatoire") }
+fun CompactPlayActions(
+    enabled: Boolean,
+    onPlay: () -> Unit,
+    onShuffle: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    playTag: String = "library_play",
+    shuffleTag: String = "library_shuffle",
+) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onPlay, enabled = enabled, modifier = Modifier.size(44.dp).testTag(playTag)) {
+            Icon(Icons.Outlined.PlayArrow, "Tout lire", Modifier.size(24.dp), tint = LocalUniverse.current.primary)
+        }
+        if (onShuffle != null) IconButton(onShuffle, enabled = enabled, modifier = Modifier.size(44.dp).testTag(shuffleTag)) {
+            Icon(Icons.Outlined.Shuffle, "Aléatoire", Modifier.size(21.dp), tint = LocalUniverse.current.primary)
+        }
     }
 }
 

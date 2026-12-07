@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.gagmusic.app.ui.rememberKeptListState
 import com.gagmusic.app.ui.ListScreenKeys
@@ -79,17 +80,43 @@ fun TrackListScreen(
     Box(Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize().testTag("track_list"), state = listState) {
         item {
-            PageTitle(if (selected.isEmpty()) title else "${chosen.size} sélectionné(s)", "${playable.size} morceaux · ${totalDurationLabel(playable.sumOf { it.durationMs })}") {
+            // One compact header instead of a display title then two full-width pills.
+            // Four actions, ordered by how often they are used: play, shuffle, search,
+            // sort. The words "Tout lire" and "Aléatoire" survive as content descriptions.
+            Row(
+                Modifier.fillMaxWidth().padding(start = 20.dp, end = 6.dp, top = 10.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 if (onBack != null && selected.isEmpty()) IconButton(onBack) { Icon(Icons.Outlined.ArrowBack, "Retour") }
-                if (selected.isNotEmpty()) IconButton({ selected = emptySet() }) { Icon(Icons.Outlined.Close, "Quitter la sélection") }
-                else {
-                    IconButton({ searching = !searching }) { Icon(Icons.Outlined.Search, "Rechercher") }
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (selected.isEmpty()) title else "${chosen.size} sélectionné${if (chosen.size > 1) "s" else ""}",
+                        style = MaterialTheme.typography.headlineMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("page_title"),
+                    )
+                    Text(
+                        "${playable.size} morceaux · ${totalDurationLabel(playable.sumOf { it.durationMs })}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LocalUniverse.current.text.copy(alpha = .8f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (selected.isEmpty()) {
+                    CompactPlayActions(
+                        enabled = playQueue.isNotEmpty(),
+                        onPlay = { vm.play(playQueue, sourcePlaylist = sourcePlaylist) },
+                        onShuffle = if (fixedOrder) null else { { vm.play(playQueue, shuffled = true, sourcePlaylist = sourcePlaylist) } },
+                    )
+                    IconButton({ searching = !searching }, Modifier.size(44.dp)) { Icon(Icons.Outlined.Search, "Rechercher") }
                     if (!fixedOrder) Box {
-                        IconButton({ sortOpen = true }) { Icon(Icons.Outlined.Sort, "Trier") }
+                        IconButton({ sortOpen = true }, Modifier.size(44.dp)) { Icon(Icons.Outlined.Sort, "Trier") }
                         DropdownMenu(sortOpen, { sortOpen = false }) {
                             TrackSort.entries.forEach { value -> DropdownMenuItem(text = { Text((if (sort == value) "✓ " else "") + value.label) }, onClick = {
                                 sort = value; prefs.edit().putString("${key}_sort", value.name).apply(); sortOpen = false
-                            }) }
+                            }, modifier = Modifier.testTag("sort_${value.name}")) }
                             HorizontalDivider()
                             DropdownMenuItem(text = { Text(if (descending) "Décroissant ↓" else "Croissant ↑") }, onClick = {
                                 descending = !descending; prefs.edit().putBoolean("${key}_descending", descending).apply(); sortOpen = false
@@ -117,7 +144,6 @@ fun TrackListScreen(
             )
         }
         header()
-        item { PlaybackButtons(playQueue.isNotEmpty(), { vm.play(playQueue, sourcePlaylist = sourcePlaylist) }, { vm.play(playQueue, shuffled = true, sourcePlaylist = sourcePlaylist) }) }
         if (filtered.isEmpty()) item {
             EmptyState(if (query.isNotBlank()) "Aucun résultat" else "Votre collection commence ici", if (query.isNotBlank()) "Essayez un autre titre, artiste ou album." else "Ajoutez des fichiers musicaux sur le téléphone. Ils apparaîtront ici dès leur indexation par Android. Les fichiers de moins d’une minute restent intacts, mais ne sont pas affichés.")
         }
@@ -137,7 +163,7 @@ fun TrackListScreen(
             // bar when they exist, then the play buttons: the tracks begin after all of
             // them. Getting this wrong by one scrolls to the previous letter's last row,
             // which looks like the rail is broken.
-            val headerItems = 1 + (if (searching) 1 else 0) + (if (selected.isNotEmpty()) 1 else 0) + 1
+            val headerItems = 1 + (if (searching) 1 else 0) + (if (selected.isNotEmpty()) 1 else 0)
             val target = AlphabetIndex.positionOf(filtered, bucket) ?: return@AlphabetRail
             scope.launch { listState.scrollToItem(headerItems + target) }
         },
