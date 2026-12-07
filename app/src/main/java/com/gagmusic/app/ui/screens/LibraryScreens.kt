@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.gagmusic.app.ui.rememberKeptListState
+import com.gagmusic.app.ui.ListScreenKeys
 import com.gagmusic.app.MainViewModel
 import com.gagmusic.app.PlaybackUi
 import com.gagmusic.app.data.*
@@ -42,6 +43,12 @@ fun TrackListScreen(
     fullQueueWhenSearching: Boolean = false,
     header: LazyListScope.() -> Unit = {},
     extraActions: @Composable RowScope.() -> Unit = {},
+    /**
+     * Remembered scroll position for this screen. Every list used to share one key, so
+     * leaving a twelve-track album for the nine-hundred-track library landed somewhere
+     * arbitrary in the library. The caller knows which screen it is; the component does not.
+     */
+    screenKey: String = ListScreenKeys.LIBRARY,
 ) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("gagmusic_lists", 0) }
@@ -60,7 +67,7 @@ fun TrackListScreen(
     val playQueue = if (fullQueueWhenSearching) tracks.filter { it.playable } else playable
     val chosen = tracks.filter { it.id in selected && it.playable }
     fun select(track: Track) { if (track.playable) selected = if (track.id in selected) selected - track.id else selected + track.id }
-    LazyColumn(Modifier.fillMaxSize().testTag("track_list"), state = rememberKeptListState("track_list")) {
+    LazyColumn(Modifier.fillMaxSize().testTag("track_list"), state = rememberKeptListState(screenKey)) {
         item {
             PageTitle(if (selected.isEmpty()) title else "${chosen.size} sélectionné(s)", "${playable.size} morceaux · ${totalDurationLabel(playable.sumOf { it.durationMs })}") {
                 if (onBack != null && selected.isEmpty()) IconButton(onBack) { Icon(Icons.Outlined.ArrowBack, "Retour") }

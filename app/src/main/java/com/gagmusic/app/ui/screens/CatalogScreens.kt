@@ -29,6 +29,7 @@ import com.gagmusic.app.ui.rememberKeptListState
 import com.gagmusic.app.MainViewModel
 import com.gagmusic.app.PlaybackUi
 import com.gagmusic.app.data.*
+import com.gagmusic.app.ui.ListScreenKeys
 import com.gagmusic.app.ui.components.*
 import com.gagmusic.app.ui.theme.LocalUniverse
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -524,7 +525,7 @@ private fun ArtistActionRow(icon: androidx.compose.ui.graphics.vector.ImageVecto
 fun AlbumDetail(group: AlbumGroup, data: LocalData, playback: PlaybackUi, vm: MainViewModel, actions: TrackActions, onBack: () -> Unit, onArtist: (String) -> Unit, onCovers: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf("") }
-    TrackListScreen("Album", group.tracks, data, playback, vm, actions, onBack = onBack, fixedOrder = true, fullQueueWhenSearching = true, header = {
+    TrackListScreen("Album", group.tracks, data, playback, vm, actions, onBack = onBack, fixedOrder = true, fullQueueWhenSearching = true, screenKey = ListScreenKeys.ALBUM, header = {
         item {
             Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Artwork(group.artwork, group.name, Modifier.fillMaxWidth(.72f).aspectRatio(1f))

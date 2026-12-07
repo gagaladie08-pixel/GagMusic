@@ -31,6 +31,7 @@ import com.gagmusic.app.MainViewModel
 import com.gagmusic.app.PlayerPresentation
 import com.gagmusic.app.data.*
 import com.gagmusic.app.enrichment.resolveLyrics
+import com.gagmusic.app.ui.ListScreenKeys
 import com.gagmusic.app.ui.components.*
 import com.gagmusic.app.ui.screens.*
 import com.gagmusic.app.ui.theme.*
@@ -162,7 +163,7 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                         "diagnostic" -> ArtistDiagnosticScreen(catalogIndex.artists, ::goBack)
                         "hidden" -> HiddenScreen(library.tracks, data, vm, ::goBack)
                         "history" -> HistoryScreen(playable, data, ::goBack) { vm.play(playable, it) }
-                        "favorites" -> TrackListScreen("Favoris", playable.filter { it.id in data.favorites }, data, playback, vm, actions, ::goBack)
+                        "favorites" -> TrackListScreen("Favoris", playable.filter { it.id in data.favorites }, data, playback, vm, actions, ::goBack, screenKey = ListScreenKeys.FAVORITES)
                         else -> {
                             val t = settings.universe
                             // Each tab keeps its own saved state (scroll position, search text,
@@ -199,7 +200,7 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                                     1 -> TrackListScreen("Bibliothèque", visible, data, playback, vm, actions)
                                     2 -> {
                                         val artist = artists.find { it.id == artistId }
-                                        if (artist != null && artistLibrary) TrackListScreen(artist.name, artist.tracks, data, playback, vm, actions, onBack = { artistLibrary = false })
+                                        if (artist != null && artistLibrary) TrackListScreen(artist.name, artist.tracks, data, playback, vm, actions, onBack = { artistLibrary = false }, screenKey = ListScreenKeys.artist(artist.id))
                                         else if (artist != null) ArtistDetail(artist, data, playback, vm, actions, onBack = { artistId = null }, onAlbum = ::openAlbum, onLibrary = { artistLibrary = true }, onPortrait = { onChooseImage("artist", artist.id) }, onBiography = { enrichment = EnrichmentRequest(EnrichmentMode.BIOGRAPHY, artistId = artist.id, name = artist.name) }, onPhotos = { enrichment = EnrichmentRequest(EnrichmentMode.PHOTOS, artistId = artist.id, name = artist.name) }, allAlbums = albums)
                                         else CatalogScreen(true, playable, data, vm, ::openArtist, ::openAlbum, { addTracks = it }, catalogIndex)
                                     }

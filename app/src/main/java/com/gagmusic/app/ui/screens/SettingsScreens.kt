@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.gagmusic.app.ui.rememberKeptListState
+import com.gagmusic.app.ui.ListScreenKeys
 import com.gagmusic.app.BuildConfig
 import com.gagmusic.app.MainViewModel
 import com.gagmusic.app.data.*
@@ -108,7 +109,7 @@ private fun SettingRow(title: String, subtitle: String, icon: androidx.compose.u
 @Composable
 fun HiddenScreen(allTracks: List<Track>, data: LocalData, vm: MainViewModel, onBack: () -> Unit) {
     val hidden = allTracks.filter { it.id in data.hidden }
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize(), state = rememberKeptListState(ListScreenKeys.HIDDEN)) {
         item { PageTitle("Morceaux masqués", "Réafficher ne modifie aucun fichier") { IconButton(onBack) { Icon(Icons.Outlined.ArrowBack, "Retour") } } }
         if (hidden.isEmpty()) item { EmptyState("Rien à réafficher", "Les morceaux cachés apparaîtront ici lorsqu’ils seront accessibles.", Icons.Outlined.VisibilityOff) }
         items(hidden, key = { it.id }) { track -> ListItem(headlineContent = { Text(track.title) }, supportingContent = { Text(track.artist) }, leadingContent = { Artwork(track.artwork, track.title, Modifier.size(46.dp)) }, trailingContent = { IconButton({ vm.unhide(track) }) { Icon(Icons.Outlined.Visibility, "Réafficher ${track.title}") } }) }
@@ -120,7 +121,7 @@ fun HistoryScreen(tracks: List<Track>, data: LocalData, onBack: () -> Unit, onPl
     val byId = remember(tracks) { tracks.associateBy { it.id } }
     val displayed = data.events.filter { it.trackId in byId }
     val unavailable = data.events.count { it.trackId !in byId && it.trackId !in data.hidden }
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize(), state = rememberKeptListState(ListScreenKeys.HISTORY)) {
         item { PageTitle("Historique", "Uniquement les écoutes validées · conservées localement") { IconButton(onBack) { Icon(Icons.Outlined.ArrowBack, "Retour") } } }
         if (unavailable > 0) item { Notice("$unavailable événement(s) de fichiers non affichables conservé(s). Leurs lignes ne sont pas proposées à la lecture ; les événements ne sont pas effacés.") }
         if (displayed.isEmpty()) item { EmptyState("L’histoire reste à écrire", "Écoutez un morceau pendant une minute réelle. Les pauses et déplacements du curseur n’ajoutent pas de temps.", Icons.Outlined.History) }

@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import com.gagmusic.app.MainViewModel
 import com.gagmusic.app.PlaybackUi
 import com.gagmusic.app.data.*
+import com.gagmusic.app.ui.ListScreenKeys
 import com.gagmusic.app.ui.components.*
 
 @Composable
@@ -89,7 +90,7 @@ fun PlaylistDetail(playlist: LocalPlaylist, tracks: List<Track>, data: LocalData
     val byId = remember(tracks) { tracks.associateBy { it.id } }
     val available = remember(playlist.trackIds, byId) { playlist.trackIds.mapNotNull { byId[it] } }
     val missing = playlist.trackIds.count { id -> data.hidden.let { id !in it } && tracks.none { it.id == id } }
-    TrackListScreen("Playlist", available, data, playback, vm, actions, onBack = onBack, sourcePlaylist = playlist.id, fixedOrder = true,
+    TrackListScreen("Playlist", available, data, playback, vm, actions, onBack = onBack, sourcePlaylist = playlist.id, fixedOrder = true, screenKey = ListScreenKeys.playlist(playlist.id),
         extraActions = {
             Box {
                 IconButton({ menu = true }) { Icon(Icons.Outlined.MoreVert, "Actions de la playlist") }
