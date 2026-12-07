@@ -115,14 +115,17 @@ object ArtistCredits {
         // "Nakamura, Aya" has to be recognised BEFORE the comma is read as a separator: the
         // splitter would otherwise return two artists, "Nakamura" and "Aya", which look like
         // two cards and hide the reversed name entirely.
-        fun credit(raw: String): List<ArtistCredit> {
+        fun credit(credit: ArtistCredit): List<ArtistCredit> {
+            val raw = credit.name
             val swapped = swappedPersonName(raw)
             if (swapped != null && swapped.artistNameKey() in knownNames) return listOf(ArtistCredit(swapped))
             val parts = parse(raw, knownNames)
-            return if (parts.size <= 1) listOf(ArtistCredit(raw.withoutInvisible())) else parts
+            // An untouched credit keeps its MusicBrainz id; a split one must drop it, because a
+            // single id cannot describe two people. That rule predates this change and stays.
+            return if (parts.size <= 1) listOf(credit.copy(name = raw.withoutInvisible())) else parts
         }
-        val fromTags = track.credits.flatMap { credit(it.name) }.distinctBy { it.id }
-        return fromTags.ifEmpty { credit(track.artist) }
+        val fromTags = track.credits.flatMap { credit(it) }.distinctBy { it.id }
+        return fromTags.ifEmpty { credit(ArtistCredit(track.artist)) }
     }
 }
 
@@ -223,6 +226,10 @@ fun artistGroups(tracks: List<Track>, choices: CatalogChoices = CatalogChoices()
     val groups = linkedMapOf<String, MutableList<Track>>()
     val seenIds = linkedMapOf<String, MutableList<String>>()
     val spellings = linkedMapOf<String, MutableSet<String>>()
+    // The raw spellings live on the Track (a tag), never on the cleaned credit, so they are
+    // recovered from the file itself instead of being lost during cleanup.
+    val rawSpellings = eligible.flatMap { listOf(it.artist) + it.credits.map { credit -> credit.name } }
+        .filter { it.isNotBlank() }.distinct()
     parsed.forEach { (track, artists) -> artists.forEach { value ->
         // The name is the identity. An id never splits a card, it only annotates it.
         val rawKey = value.name.artistNameKey()
@@ -237,9 +244,8 @@ fun artistGroups(tracks: List<Track>, choices: CatalogChoices = CatalogChoices()
         val artist = ArtistCredit(value.name.withoutInvisible())
         credits.putIfAbsent(key, artist)
         groups.getOrPut(key) { mutableListOf() }.add(track)
-        // The raw spelling is recorded before any cleaning: a diagnostic that only sees the
-        // cleaned name can never explain why there were two cards.
-        spellings.getOrPut(key) { linkedSetOf() }.add(value.name)
+        // Every raw spelling that maps to this key, so the diagnostic can still show the BOM.
+        rawSpellings.filter { it.artistNameKey() == key }.forEach { spellings.getOrPut(key) { linkedSetOf() }.add(it) }
         if (validMusicId(value.mbid)) seenIds.getOrPut(key) { mutableListOf() }.add(value.mbid.lowercase(Locale.ROOT))
     } }
     return groups.map { (key, songs) ->

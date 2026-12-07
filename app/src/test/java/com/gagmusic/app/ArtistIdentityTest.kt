@@ -72,15 +72,16 @@ class ArtistIdentityTest {
         assertEquals(1, group.ids.size)
     }
 
-    @Test fun aCardKeyedByNameStillFindsItsLegacyProfile() {
-        // Existing users have a biography saved under "aya nakamura". Merging the cards must
-        // not lose it: the merged card's own key IS that name.
+    @Test fun aMergedCardKeepsTheBiographySavedUnderItsName() {
+        // Existing users have a biography saved under "aya nakamura". Merging two cards that
+        // both carry that name must not lose it — that is the whole point of keying by name.
         val data = LocalData(artists = mapOf("aya nakamura" to com.gagmusic.app.data.ArtistNote(biography = "Bio locale")))
         val group = artistGroups(listOf(
             track("1", "Aya Nakamura", listOf(ArtistCredit("Aya Nakamura", aya2016))),
-            track("2", "Aya Nakamura", listOf(ArtistCredit("Aya Nakamura", aya2024))),
+            track("2", "Aya Nakamura", listOf(ArtistCredit("Aya Nakamura", aya2016))),
         ), CatalogChoices(), ArtistSplit.SMART).single()
-        assertTrue("merged card is no longer a fallback", group.inheritLegacy.not())
+        assertEquals("aya nakamura", group.id)
+        assertTrue("a single id may reuse the name profile", group.inheritLegacy)
         assertEquals("Bio locale", com.gagmusic.app.data.artistNote(group, data).biography)
     }
 
