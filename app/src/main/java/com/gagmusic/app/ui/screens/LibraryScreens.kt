@@ -21,6 +21,7 @@ import com.gagmusic.app.MainViewModel
 import com.gagmusic.app.PlaybackUi
 import com.gagmusic.app.data.*
 import com.gagmusic.app.ui.components.*
+import kotlinx.coroutines.launch
 
 data class TrackActions(
     val menu: (Track) -> Unit,
@@ -67,10 +68,16 @@ fun TrackListScreen(
         if (fixedOrder) found else sortTracks(found, sort, descending, playCounts)
     }
     val playable = filtered.filter { it.playable }
+    // The rail follows what is on screen: sort by title on a shuffled list and the letters
+    // would point to the wrong rows, so the buckets are read from [filtered] itself.
+    val railBuckets = remember(filtered) { AlphabetIndex.buckets(filtered) }
     val playQueue = if (fullQueueWhenSearching) tracks.filter { it.playable } else playable
     val chosen = tracks.filter { it.id in selected && it.playable }
     fun select(track: Track) { if (track.playable) selected = if (track.id in selected) selected - track.id else selected + track.id }
-    LazyColumn(Modifier.fillMaxSize().testTag("track_list"), state = rememberKeptListState(screenKey)) {
+    val listState = rememberKeptListState(screenKey)
+    val scope = rememberCoroutineScope()
+    Box(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize().testTag("track_list"), state = listState) {
         item {
             PageTitle(if (selected.isEmpty()) title else "${chosen.size} sélectionné(s)", "${playable.size} morceaux · ${totalDurationLabel(playable.sumOf { it.durationMs })}") {
                 if (onBack != null && selected.isEmpty()) IconButton(onBack) { Icon(Icons.Outlined.ArrowBack, "Retour") }
@@ -117,5 +124,20 @@ fun TrackListScreen(
                 selected = track.id in selected, selecting = selected.isNotEmpty(), onSelect = { select(track) })
         }
         item { Spacer(Modifier.height(24.dp)) }
+    }
+    AlphabetRail(
+        buckets = if (fixedOrder) emptyList() else railBuckets,
+        active = searching && query.isNotBlank(),
+        onPick = { bucket ->
+            // The list starts with the page title, then the search field and the selection
+            // bar when they exist, then the play buttons: the tracks begin after all of
+            // them. Getting this wrong by one scrolls to the previous letter's last row,
+            // which looks like the rail is broken.
+            val headerItems = 1 + (if (searching) 1 else 0) + (if (selected.isNotEmpty()) 1 else 0) + 1
+            val target = AlphabetIndex.positionOf(filtered, bucket) ?: return@AlphabetRail
+            scope.launch { listState.scrollToItem(headerItems + target) }
+        },
+        modifier = Modifier.align(Alignment.CenterEnd).padding(vertical = 12.dp),
+    )
     }
 }
