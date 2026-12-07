@@ -25,7 +25,7 @@ import kotlin.system.measureTimeMillis
 class CatalogPerformanceTest {
     private fun track(index: Int, artist: String = "Artiste $index") = Track(
         id = "id-$index", title = "Titre ${index % 40}", artist = artist, album = "Album",
-        albumId = 1, albumArtist = artist, durationMs = 200_000 + (index % 7) * 500,
+        albumId = 1, albumArtist = artist, durationMs = 200_000L + (index % 7) * 500L,
         dateAdded = 0, year = 2020, number = index, fileName = "$index.mp3",
         size = 1_000, mimeType = "audio/mpeg", credits = listOf(ArtistCredit(artist)),
     )
@@ -51,7 +51,7 @@ class CatalogPerformanceTest {
         val chosen = CatalogChoices(artists = mapOf(first.id to listOf(ArtistCredit("Duo"))))
         assertEquals(listOf("Duo"), artistGroups(listOf(first), chosen).map { it.name })
         // Same tag, different library: the known-name set is part of the cache key.
-        val withA = artistGroups(listOf(track(2, "A, B"), track(3, "A", listOf(ArtistCredit("A")))), CatalogChoices())
+        val withA = artistGroups(listOf(track(2, "A, B"), track(3, "A")), CatalogChoices())
             .map { it.name }.sorted()
         assertTrue("no stale cache between two libraries", withA.contains("A, B") || withA.contains("A"))
     }
