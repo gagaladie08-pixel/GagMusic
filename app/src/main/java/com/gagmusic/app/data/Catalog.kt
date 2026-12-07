@@ -7,7 +7,15 @@ data class ArtistCredit(val name: String, val mbid: String = "") {
     val id: String get() = if (validMusicId(mbid)) "mbid:${mbid.lowercase(Locale.ROOT)}" else name.artistNameKey()
 }
 fun validMusicId(value: String): Boolean = value.matches(Regex("[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}"))
-fun String.artistNameKey(): String = normalized().replace(Regex("\\s+"), " ")
+/**
+ * The grouping key of a name, invisible characters already removed.
+ *
+ * This is where the duplication actually was: `normalized()` calls `trim()`, which stops at
+ * U+0020, so `"\uFEFFBeyoncé"` and `"Beyoncé"` produced two different keys while displaying the
+ * same text. Cleaning the *displayed* name was not enough — a card is a key, and the key had
+ * to be clean too.
+ */
+fun String.artistNameKey(): String = withoutInvisible().normalized().replace(Regex("\\s+"), " ")
 
 object ArtistCredits {
     private val featuring = Regex("(?i)\\s+(?:feat\\.?|ft\\.?|featuring)\\s+")
@@ -149,7 +157,9 @@ data class CatalogChoices(
  */
 data class ArtistGroup(val id: String, val name: String, val tracks: List<Track>, val mbid: String = "",
                        val legacyId: String = name.artistNameKey(), val inheritLegacy: Boolean = true,
-                       val ids: List<String> = emptyList(), val ambiguousMbid: Boolean = false)
+                       val ids: List<String> = emptyList(), val ambiguousMbid: Boolean = false,
+                       /** Spellings found in the files, kept raw so the diagnostic can show them. */
+                       val spellings: List<String> = emptyList())
 data class AlbumEdition(val id: String, val name: String, val artist: String, val tracks: List<Track>, val kind: ReleaseKind,
                         val artistCredits: List<ArtistCredit> = emptyList()) {
     val artwork: String? get() = (tracks.firstOrNull { it.displayCover != null } ?: tracks.firstOrNull())?.artwork
@@ -206,6 +216,7 @@ fun artistGroups(tracks: List<Track>, choices: CatalogChoices = CatalogChoices()
     val credits = linkedMapOf<String, ArtistCredit>()
     val groups = linkedMapOf<String, MutableList<Track>>()
     val seenIds = linkedMapOf<String, MutableList<String>>()
+    val spellings = linkedMapOf<String, MutableSet<String>>()
     parsed.forEach { (track, artists) -> artists.forEach { value ->
         // The name is the identity. An id never splits a card, it only annotates it.
         val rawKey = value.name.artistNameKey()
@@ -217,6 +228,9 @@ fun artistGroups(tracks: List<Track>, choices: CatalogChoices = CatalogChoices()
         val artist = if (value.mbid.isBlank()) value else ArtistCredit(value.name)
         credits.putIfAbsent(key, artist)
         groups.getOrPut(key) { mutableListOf() }.add(track)
+        // The raw spelling is recorded before any cleaning: a diagnostic that only sees the
+        // cleaned name can never explain why there were two cards.
+        spellings.getOrPut(key) { linkedSetOf() }.add(value.name)
         if (validMusicId(value.mbid)) seenIds.getOrPut(key) { mutableListOf() }.add(value.mbid.lowercase(Locale.ROOT))
     } }
     return groups.map { (key, songs) ->
@@ -225,7 +239,8 @@ fun artistGroups(tracks: List<Track>, choices: CatalogChoices = CatalogChoices()
         // The stored spelling may carry invisible characters; showing them raw is what made
         // two identical-looking cards with two different initials ("AN" and "N").
         ArtistGroup(key, credit.name.withoutInvisible(), songs.distinctBy { it.id }, found.firstOrNull().orEmpty(),
-            inheritLegacy = found.size <= 1, ids = found, ambiguousMbid = found.size > 1)
+            inheritLegacy = found.size <= 1, ids = found, ambiguousMbid = found.size > 1,
+            spellings = spellings[key].orEmpty().toList())
     }.sortedBy { it.name.normalized() }
 }
 /**

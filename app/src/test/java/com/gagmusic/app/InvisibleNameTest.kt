@@ -111,11 +111,14 @@ class InvisibleNameTest {
     // -- The diagnostic screen --
 
     @Test fun theDiagnosticFlagsOnlyTheFragileNames() {
+        // "Beyoncé" is clean; the BOM spelling is the fragile one. The card is now single and
+        // its displayed name clean, so the evidence has to come from the raw spellings.
         val groups = cards("Beyoncé", "\uFEFFBeyoncé ", "Taylor Swift")
         val rows = diagnosticRows(groups, groups.map { it.name.artistNameKey() }.toSet())
         assertEquals(1, rows.size)
         assertTrue(rows.single().defects.contains(NameDefect.INVISIBLE))
         assertTrue(rows.single().defects.contains(NameDefect.OUTER_SPACE))
+        assertTrue("the raw spelling is what is reported", rows.single().raw.contains('\uFEFF'))
     }
 
     @Test fun aCleanLibrarySaysSoInsteadOfShowingAnEmptyList() {
@@ -128,7 +131,7 @@ class InvisibleNameTest {
         assertEquals("Aya<U+200B> Nakamura", revealInvisible("Aya\u200B Nakamura"))
         val groups = cards("\uFEFFBeyoncé")
         val text = diagnosticReport(diagnosticRows(groups, setOf("beyoncé")))
-        assertTrue("the raw name appears", text.contains("<U+FEFF>Beyoncé"))
+        assertTrue("the invisible code point appears literally", text.contains("<U+FEFF>Beyoncé"))
         assertTrue("the cause is named", text.contains("caractère invisible"))
     }
 

@@ -35,16 +35,20 @@ data class DiagnosticRow(val raw: String, val cleaned: String, val defects: List
  * Nothing here touches the library: it is a reading tool, not a repair tool.
  */
 fun diagnosticRows(groups: List<ArtistGroup>, knownNames: Set<String> = emptySet()): List<DiagnosticRow> =
-    groups.mapNotNull { group ->
-        val report = reportName(group.name, knownNames)
-        if (!report.fragile) null
-        else DiagnosticRow(
-            raw = group.name,
-            cleaned = report.cleaned,
-            defects = report.defects,
-            tracks = group.tracks.size,
-            initials = group.name.split(' ').take(2).mapNotNull { it.firstOrNull() }.joinToString("").uppercase(),
-        )
+    groups.flatMap { group ->
+        // One row per raw spelling, not per card: the card is now unique and cleaned, so the
+        // evidence lives in the strings the files actually contained.
+        group.spellings.ifEmpty { listOf(group.name) }.distinct().mapNotNull { spelling ->
+            val report = reportName(spelling, knownNames)
+            if (!report.fragile) null
+            else DiagnosticRow(
+                raw = spelling,
+                cleaned = report.cleaned,
+                defects = report.defects,
+                tracks = group.tracks.size,
+                initials = spelling.split(' ').take(2).mapNotNull { it.firstOrNull() }.joinToString("").uppercase(),
+            )
+        }
     }.sortedWith(compareByDescending<DiagnosticRow> { it.tracks }.thenBy { it.cleaned.lowercase() })
 
 /** `Beyonce<U+FEFF>` — every invisible code point spelled out where it sits in the string. */
