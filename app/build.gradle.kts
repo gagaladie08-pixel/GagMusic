@@ -20,8 +20,10 @@ android {
         // refuses to install the new build over the previous one with the same code.
         // 0.6.0 — reorder by drag, search and duplicates in the queue, the rebuilt artist
         // page. Again a new code so it installs over 0.5.5 without uninstalling.
-        versionCode = 14
-        versionName = "0.6.0"
+        // 0.7.0 — one scroll position per screen, sorting by plays, the alphabet rail,
+        // the selection bar and the compact library header.
+        versionCode = 15
+        versionName = "0.7.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
     }
