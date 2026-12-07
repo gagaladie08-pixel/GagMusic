@@ -88,7 +88,9 @@ data class LibraryState(
 )
 
 enum class TrackSort(val label: String) {
-    ADDED("Date d’ajout"), TITLE("Titre"), ARTIST("Artiste"), ALBUM("Album"), DURATION("Durée"), YEAR("Année")
+    ADDED("Date d’ajout"), TITLE("Titre"), ARTIST("Artiste"), ALBUM("Album"), DURATION("Durée"), YEAR("Année"),
+    /** Descending means "most played first"; never played counts as zero, not as infinite. */
+    PLAYS("Nombre d’écoutes")
 }
 
 fun String.normalized(): String = Normalizer.normalize(trim(), Normalizer.Form.NFD)
@@ -106,16 +108,31 @@ fun searchTracks(tracks: List<Track>, query: String): List<Track> {
     return tracks.filter { listOf(it.title, it.artist, it.album, it.fileName).any { field -> q in field.normalized() } }
 }
 
-fun sortTracks(tracks: List<Track>, sort: TrackSort, descending: Boolean): List<Track> {
-    val comparator = when (sort) {
-        TrackSort.ADDED -> compareBy<Track> { it.dateAdded }
-        TrackSort.TITLE -> compareBy { it.title.normalized() }
-        TrackSort.ARTIST -> compareBy { it.artist.normalized() }
-        TrackSort.ALBUM -> compareBy { it.album.normalized() }
-        TrackSort.DURATION -> compareBy { if (it.pending) Long.MAX_VALUE else it.durationMs }
-        TrackSort.YEAR -> compareBy { it.year }
-    }.thenBy { it.title.normalized() }.thenBy { it.id }
-    return tracks.sortedWith(if (descending) comparator.reversed() else comparator)
+fun sortTracks(tracks: List<Track>, sort: TrackSort, descending: Boolean, plays: Map<String, Int> = emptyMap()): List<Track> {
+    // A track nobody played must sort with the zeros, not above the favourites: reading a
+    // missing entry as "infinity" would open the "most played" list on 400 silent files.
+    val count: (Track) -> Int = { plays[it.id] ?: 0 }
+    return when (sort) {
+        TrackSort.PLAYS -> {
+            // Ties are broken by title, always ascending: an unstable tie-break would make
+            // two equally played tracks swap places on every recomposition.
+            val order = if (descending) compareByDescending<Track>(count).thenBy { it.title.normalized() }
+            else compareBy<Track>(count).thenBy { it.title.normalized() }
+            tracks.sortedWith(order.thenBy { it.id })
+        }
+        else -> {
+            val comparator = when (sort) {
+                TrackSort.ADDED -> compareBy<Track> { it.dateAdded }
+                TrackSort.TITLE -> compareBy { it.title.normalized() }
+                TrackSort.ARTIST -> compareBy { it.artist.normalized() }
+                TrackSort.ALBUM -> compareBy { it.album.normalized() }
+                TrackSort.DURATION -> compareBy { if (it.pending) Long.MAX_VALUE else it.durationMs }
+                TrackSort.YEAR -> compareBy { it.year }
+                TrackSort.PLAYS -> error("traité plus haut")
+            }.thenBy { it.title.normalized() }.thenBy { it.id }
+            tracks.sortedWith(if (descending) comparator.reversed() else comparator)
+        }
+    }
 }
 
 /** New references are prepended without moving any existing reference. */

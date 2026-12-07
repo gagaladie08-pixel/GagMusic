@@ -59,9 +59,12 @@ fun TrackListScreen(
     var descending by remember(title) { mutableStateOf(prefs.getBoolean("${key}_descending", true)) }
     var sortOpen by remember { mutableStateOf(false) }
     var selected by remember(title) { mutableStateOf(emptySet<String>()) }
-    val filtered = remember(tracks, query, sort, descending, fixedOrder) {
+    // Listening counts are derived once per change of the history, not per row and not
+    // per keystroke: sorting 900 tracks by plays on every character typed would be felt.
+    val playCounts = remember(data.events) { data.events.groupingBy { it.trackId }.eachCount() }
+    val filtered = remember(tracks, query, sort, descending, fixedOrder, playCounts) {
         val found = searchTracks(tracks, query)
-        if (fixedOrder) found else sortTracks(found, sort, descending)
+        if (fixedOrder) found else sortTracks(found, sort, descending, playCounts)
     }
     val playable = filtered.filter { it.playable }
     val playQueue = if (fullQueueWhenSearching) tracks.filter { it.playable } else playable
