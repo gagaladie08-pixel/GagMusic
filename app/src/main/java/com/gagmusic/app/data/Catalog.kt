@@ -225,7 +225,10 @@ fun artistGroups(tracks: List<Track>, choices: CatalogChoices = CatalogChoices()
         // "Aya Nakamura" and "Aya Nakamura" while keeping them apart is what the user saw, so a
         // swapped "Last, First" joins the natural spelling when that spelling already exists.
         val key = if (swapped != null && swapped.artistNameKey() in known) swapped.artistNameKey() else rawKey
-        val artist = if (value.mbid.isBlank()) value else ArtistCredit(value.name)
+        // The credit name has to be cleaned BEFORE it is stored: the first version cleaned it only
+        // when building the ArtistGroup, so the first card of a spelling could keep the BOM and
+        // display "\uFEFFBeyoncé" while its key was clean — one card, but the wrong label.
+        val artist = ArtistCredit(value.name.withoutInvisible())
         credits.putIfAbsent(key, artist)
         groups.getOrPut(key) { mutableListOf() }.add(track)
         // The raw spelling is recorded before any cleaning: a diagnostic that only sees the
