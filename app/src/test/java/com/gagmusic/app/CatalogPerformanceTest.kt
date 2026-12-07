@@ -57,10 +57,20 @@ class CatalogPerformanceTest {
     }
 
     @Test fun identicalRecordingsAreStillMergedAfterTheFastPath() {
-        // The optimisation must not stop real duplicates from collapsing into one entry.
+        // Same edition, same recording, two files: the fast path must still collapse them.
         val one = track(10).copy(title = "Même titre", recordingId = "11111111-1111-1111-1111-111111111111")
-        val copy = one.copy(id = "id-copy", albumId = 2)
+        val copy = one.copy(id = "id-copy")
         val group = albumGroups(listOf(one, copy), CatalogChoices()).single()
         assertEquals(1, group.tracks.size)
+    }
+
+    @Test fun oneRecordingOnTwoEditionsKeepsBothEditionsAndOneTitle() {
+        // The family keeps both editions — the user can still see the copy — while the title is
+        // counted once, which is what the deduplication is for.
+        val one = track(10).copy(title = "Même titre", recordingId = "11111111-1111-1111-1111-111111111111")
+        val other = one.copy(id = "id-other", albumId = 2, album = "Autre édition")
+        val group = albumGroups(listOf(one, other), CatalogChoices()).single()
+        assertEquals("both editions are kept", 2, group.editions.size)
+        assertEquals("the title is counted once", 1, group.tracks.size)
     }
 }
