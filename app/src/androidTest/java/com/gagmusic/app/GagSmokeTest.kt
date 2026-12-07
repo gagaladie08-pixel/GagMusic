@@ -157,7 +157,11 @@ class GagSmokeTest {
         compose.onNodeWithTag("player_content").performTouchInput { swipeRight() }
         compose.onNodeWithTag("player_cover_page").assertIsDisplayed()
         // The explicit lyrics button remains available too.
-        compose.onNodeWithContentDescription("Afficher les paroles").performScrollTo().performClick()
+        // No performScrollTo: the player is a fixed frame, not a scrolling parent, so the
+        // request threw "no parent layout with a Scroll action" and the test failed for a
+        // reason that had nothing to do with the lyrics button being reachable. The button
+        // is laid out inside the cover page; assert that, then click it.
+        compose.onNodeWithContentDescription("Afficher les paroles").assertIsDisplayed().performClick()
         compose.onNodeWithText("Vos mots, votre musique").assertIsDisplayed()
         assertPlayerControlsVisible()
         screenshot("04-paroles-locales.png")

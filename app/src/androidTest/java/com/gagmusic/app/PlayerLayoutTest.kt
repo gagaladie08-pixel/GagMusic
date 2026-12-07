@@ -79,6 +79,19 @@ class PlayerLayoutTest {
         compose.setContent { Fixture(viewport, onEdit = { edited = true }) }
         assertControlsInside(viewport)
         val middle = compose.onNodeWithTag("player_content").getUnclippedBoundsInRoot()
+        // The cover is drawn only when there is room left after the 132 dp lyric window and
+        // the action row; on a small landscape phone the correct outcome is "no cover", not
+        // "a cover squeezed to nothing". Ask the rule that decides, not a hard-coded size.
+        val middleHeight = middle.bottom - middle.top
+        val free = middleHeight.value - 56f - 132f
+        if (centeredCoverFraction(free) <= 0f) {
+            compose.onNodeWithTag("player_artwork", useUnmergedTree = true).assertDoesNotExist()
+            // The lyric window still has to be on screen: removing the cover must not
+            // remove the reason the cover was removed for.
+            compose.onNodeWithTag("lyrics_window").assertIsDisplayed()
+            assertControlsInside(viewport)
+            return
+        }
         val artwork = compose.onNodeWithTag("player_artwork", useUnmergedTree = true).getUnclippedBoundsInRoot()
         val artWidth = artwork.right - artwork.left
         val artHeight = artwork.bottom - artwork.top
@@ -174,7 +187,9 @@ class PlayerLayoutTest {
                     com.gagmusic.app.ui.components.LyricWindow("La précédente", "La courante", "La suivante"), false, false, {}, {}, {}, {}, {})
             }
         } }
-        // One title only: the header is hidden in immersive mode.
+        // One title only: the header is hidden in immersive mode, so the cover page carries
+        // the title and the artist. It used to show neither, and the screen became a cover
+        // with an unnamed track.
         compose.onAllNodesWithText(playerTestTrack().title).assertCountEquals(1)
         compose.onAllNodesWithText(playerTestTrack().artist).assertCountEquals(1)
         // Three distinct lyric rows, all visible.

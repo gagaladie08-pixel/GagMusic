@@ -131,7 +131,11 @@ class ApiIntegrationTest {
             db.saveLyrics("fixture", native)
             assertEquals(native, db.snapshot().lyrics.getValue("fixture"))
             assertEquals(line.words, com.gagmusic.app.data.LyricTiming.decode(native.original, native.originalTiming).single().words)
-            assertEquals(4, db.readableDatabase.version)
+            // The migration under test is "v2 database → current schema". It used to pin
+            // the literal 4, so adding a table to the helper turned a working migration
+            // into a red test. What matters is that the file was upgraded to whatever the
+            // helper declares, and that the saved lyrics survived (asserted above).
+            assertEquals(5, db.readableDatabase.version)
         } } finally { context.deleteDatabase(name) }
     }
     @Test fun automaticLyricsPreferenceIsPersistentAndDoesNotEnableTranslationOrCallAService() {

@@ -236,8 +236,13 @@ internal fun PlayerCoverPage(track: Track, controls: Boolean, compact: Boolean, 
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center) {
                 if (coverSize > 0.dp) Artwork(track.artwork, track.title, Modifier.size(coverSize).testTag("player_artwork"))
-                // Immersive mode shows the cover and the three lyric lines only: the title
-                // and the artist stay in the header, which reappears with the controls.
+                // Immersive mode hides the header, and the header was the only place the
+                // title existed: the screen turned into an anonymous cover. When the
+                // controls are gone, the cover page names the track itself.
+                if (!controls) Column(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(track.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.testTag("immersive_title"))
+                    Text(track.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = t.text.copy(alpha = .75f), textAlign = TextAlign.Center)
+                }
             }
             LyricsWindowView(lyrics, loading, Modifier.fillMaxWidth().clickable(onClick = onLyrics))
             if (controls) Row(Modifier.fillMaxWidth().padding(bottom = if (compact) 4.dp else 12.dp),
