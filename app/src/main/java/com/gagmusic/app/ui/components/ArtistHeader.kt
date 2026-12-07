@@ -105,7 +105,7 @@ fun ArtistHero(
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp)
                 .alpha(open)
-                .offset(y = collapse * 14.dp),
+                .offset(y = 14.dp * collapse),
         ) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Box(
@@ -175,14 +175,20 @@ fun rememberArtworkTint(uri: String?, universe: ThemeSpec): Color {
     return produceState(fallback, uri) {
         val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             runCatching {
-                val loader = coil.imageLoader(context)
+                val loader = coil.Coil.imageLoader(context)
                 val request = ImageRequest.Builder(context)
                     .data(uri)
                     .size(24, 24)
                     .allowHardware(false)
                     .build()
-                val bitmap = (loader.execute(request) as? coil.request.SuccessResult)?.drawable?.toBitmap()
+                val drawable = (loader.execute(request) as? coil.request.SuccessResult)?.drawable
                     ?: return@runCatching null
+                val width = drawable.intrinsicWidth.coerceIn(1, 256)
+                val height = drawable.intrinsicHeight.coerceIn(1, 256)
+                val bitmap = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)
+                val canvas = android.graphics.Canvas(bitmap)
+                drawable.setBounds(0, 0, canvas.width, canvas.height)
+                drawable.draw(canvas)
                 val pixels = IntArray(bitmap.width * bitmap.height)
                 bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
                 dominantColors(pixels)
