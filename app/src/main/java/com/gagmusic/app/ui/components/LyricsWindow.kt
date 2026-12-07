@@ -50,6 +50,25 @@ fun lyricWindow(lines: List<LyricLine>, active: Int): LyricWindow {
 }
 
 /**
+ * How much room the cover may take when the lyric window owns the middle of the screen.
+ *
+ * The three lines used to sit *below* the artwork, which anchored them near the bottom: on a
+ * tall phone the "current" line landed around 70 % of the height, never in the middle. The
+ * window is now the visual centre of the free area, and the cover is sized from the height
+ * that remains once its fixed 132 dp are taken away, so it can no longer push the lyrics
+ * down. A small screen keeps a small cover instead of squeezing the window out.
+ */
+fun centeredCoverFraction(freeHeightDp: Float, lyricWindowDp: Float = 132f): Float {
+    val remaining = freeHeightDp - lyricWindowDp
+    return when {
+        remaining <= 0f -> 0f
+        remaining < 320f -> 0.55f
+        remaining < 520f -> 0.62f
+        else -> 0.68f
+    }
+}
+
+/**
  * Renders [window]: the middle line full strength, the two neighbours at 45 % opacity.
  * Height is fixed on purpose — a taller current line must not push the transport controls.
  */

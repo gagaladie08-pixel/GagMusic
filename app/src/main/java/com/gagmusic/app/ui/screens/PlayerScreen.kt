@@ -220,9 +220,12 @@ internal fun PlayerCoverPage(track: Track, controls: Boolean, compact: Boolean, 
                              onLyrics: () -> Unit, onEditLyrics: () -> Unit) {
     val t = LocalUniverse.current
     BoxWithConstraints(Modifier.fillMaxSize().testTag("player_cover_page").clickable(onClick = onReveal)) {
-        // The cover takes the free space; the lyric window and the actions keep a fixed
-        // place at the bottom, so nothing floats in the middle of a tall screen.
-        val coverSize = minOf(maxWidth * .86f, maxHeight * .58f)
+        // The lyric window is the centre of the screen, as asked: the cover sits above it and
+        // is sized from the height that remains once the fixed 132 dp window and the actions
+        // are removed. Previously the window was pinned under a cover that took 58 % of the
+        // screen, which pushed the three lines down to roughly 70 % of the height.
+        val actionsDp = if (controls) 56f else 20f
+        val coverSize = minOf(maxWidth * .86f, maxHeight * centeredCoverFraction(maxHeight.value - actionsDp))
         Column(Modifier.fillMaxSize().padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center) {

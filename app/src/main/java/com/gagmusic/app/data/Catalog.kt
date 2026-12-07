@@ -25,6 +25,8 @@ object ArtistCredits {
     /** Separators Namida also uses by default: `&`, `,`, `;`, `//`, ` ft. `, ` x `. */
     private val andSeparator = Regex("\\s+&\\s+")
     private val xSeparator = Regex("\\s+[xX]\\s+")
+    /** Ceiling shared with the manual editor and the database: one credit never exceeds it. */
+    const val MAX_CREDITS = 16
     /** Repeated separators that never occur inside a single artist name ("A // B", "A;;B"). */
     private val repeatedSeparator = Regex("\\s*(?:/\\s*/|;\\s*;|&\\s*&)\\s*")
     /**
@@ -37,6 +39,10 @@ object ArtistCredits {
      *
      * A single letter is only accepted as a participant when the library already knows it
      * ("A & B" with both indexed), otherwise "A, B" stays whole.
+     *
+     * Guest lists above eight names used to defeat every separator at once, because the
+     * acceptance test capped the split at eight participants. The cap is now
+     * [MAX_CREDITS], the same ceiling the catalog edit dialog and the database enforce.
      */
     fun parse(raw: String, knownNames: Set<String> = emptySet()): List<ArtistCredit> {
         val value = raw.trim().take(1000)
@@ -44,27 +50,42 @@ object ArtistCredits {
         if (value.artistNameKey() in protected) return listOf(ArtistCredit(value))
         val explicit = value.replace(featuring, ";").replace(repeatedSeparator, ";")
             .split(';', '\u0000').map { it.trim() }.filter { it.isNotBlank() }
-        return explicit.flatMap { part ->
-            val slash = part.split('/').map(String::trim)
-            val splitSlash = slash.size in 2..8 && slash.all { it.length > 1 } &&
-                (part.contains(" / ") || slash.any { it.artistNameKey() in knownNames }) &&
-                part.artistNameKey() !in protected
-            val amp = part.split(andSeparator).map(String::trim)
-            val comma = part.split(',').map(String::trim)
-            val x = part.split(xSeparator).map(String::trim)
-            fun usable(parts: List<String>) = parts.size in 2..8 &&
-                parts.all { it.length > 1 || it.artistNameKey() in knownNames }
-            val open = part.artistNameKey() !in protected
-            when {
-                splitSlash -> slash
-                open && usable(amp) -> amp
-                open && usable(comma) -> comma
-                // ` x ` is only a join when at least one side is already a known artist,
-                // otherwise "Malcolm X" and "X Ambassadors" would be cut in half.
-                open && usable(x) && x.any { it.artistNameKey() in knownNames } -> x
-                else -> listOf(part)
-            }.map { ArtistCredit(it) }
-        }.distinctBy { it.id }.take(16)
+        return explicit.flatMap { part -> candidates(part, knownNames).map { ArtistCredit(it) } }
+            .distinctBy { it.id }.take(MAX_CREDITS)
+    }
+
+    /**
+     * Every plausible reading of one credit, then the one that explains the most people.
+     *
+     * The old code tried the separators in a fixed order and stopped at the first that
+     * worked, so "A, B & C" was cut on `&` first and produced the card "A, B" next to "C" —
+     * an aggregation, the exact defect splitting is supposed to remove. Picking the reading
+     * with the most participants fixes that case and leaves every single-artist string
+     * alone, because the empty reading wins ties.
+     */
+    private fun candidates(part: String, knownNames: Set<String>): List<String> {
+        if (part.artistNameKey() in protected) return listOf(part)
+        fun pieces(parts: List<String>) = parts.map(String::trim).filter { it.isNotBlank() }
+        fun accepted(parts: List<String>, knownMatch: Boolean = false): Boolean =
+            parts.size in 2..MAX_CREDITS && parts.all { it.length > 1 || it.artistNameKey() in knownNames } &&
+                (!knownMatch || parts.any { it.artistNameKey() in knownNames })
+        val slash = pieces(part.split('/'))
+        val slashOk = accepted(slash) && (part.contains(" / ") || slash.any { it.artistNameKey() in knownNames })
+        val x = pieces(part.split(xSeparator))
+        // ` x ` is only a join when one side is already a known artist, otherwise
+        // "Malcolm X" and "X Ambassadors" would be cut in half.
+        val readings = listOfNotNull(
+            slash.takeIf { slashOk },
+            pieces(part.split(andSeparator)).takeIf { accepted(it) },
+            pieces(part.split(',')).takeIf { accepted(it) },
+            x.takeIf { accepted(it, knownMatch = true) },
+        )
+        val best = readings.maxByOrNull { it.size } ?: return listOf(part)
+        if (best.size <= 1) return listOf(part)
+        // "Calvin Harris, Dua Lipa & Young Thug" is cut on the comma first, which leaves
+        // "Dua Lipa & Young Thug" in one piece: a split that stops halfway is the very
+        // aggregation being removed, so each piece is read again until nothing splits.
+        return best.flatMap { piece -> if (piece == part) listOf(piece) else candidates(piece, knownNames) }
     }
     fun mayBeMultiple(raw: String): Boolean = raw.artistNameKey() !in protected &&
         (featuring.containsMatchIn(raw) || raw.any { it == ';' || it == '\u0000' || it == '/' || it == ',' } ||
@@ -114,7 +135,19 @@ data class CatalogChoices(
     val recordings: Map<String, String> = emptyMap(),
     val separated: Set<String> = emptySet(),
 )
-data class ArtistGroup(val id: String, val name: String, val tracks: List<Track>, val mbid: String = "", val legacyId: String = name.artistNameKey(), val inheritLegacy: Boolean = true)
+/**
+ * One card per artist **name**, with every MusicBrainz id seen on the way kept aside.
+ *
+ * The card used to be keyed by `mbid:<uuid>` when a tag carried one, so a library holding
+ * two different ids for the same spelling (a renamed artist, a duplicate MusicBrainz entry,
+ * a sloppy tagger) produced two cards both labelled "Aya Nakamura". A name is what the user
+ * reads and searches; an external id is only a hint for the biography and the portrait, so
+ * [mbid] is the id seen on the most files, and [ambiguousMbid] says "several ids, the pick
+ * is a majority, not a certainty".
+ */
+data class ArtistGroup(val id: String, val name: String, val tracks: List<Track>, val mbid: String = "",
+                       val legacyId: String = name.artistNameKey(), val inheritLegacy: Boolean = true,
+                       val ids: List<String> = emptyList(), val ambiguousMbid: Boolean = false)
 data class AlbumEdition(val id: String, val name: String, val artist: String, val tracks: List<Track>, val kind: ReleaseKind,
                         val artistCredits: List<ArtistCredit> = emptyList()) {
     val artwork: String? get() = (tracks.firstOrNull { it.displayCover != null } ?: tracks.firstOrNull())?.artwork
@@ -162,23 +195,34 @@ fun artistGroups(tracks: List<Track>, choices: CatalogChoices = CatalogChoices()
             ArtistSplit.SMART -> ArtistCredits.forTrack(it, choices, known)
         }
     }
+    // Every id met for one spelling, most common first: the majority id is a better hint than
+    // dropping all of them, and the card stays unique whatever the tags contain.
     val idsByName = parsed.values.flatten().filter { validMusicId(it.mbid) }.groupBy { it.name.artistNameKey() }
-        .mapValues { (_, values) -> values.map { it.mbid.lowercase(Locale.ROOT) }.distinct() }
+        .mapValues { (_, values) -> values.map { it.mbid.lowercase(Locale.ROOT) }
+            .groupingBy { it }.eachCount().entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+            .map { it.key } }
     val credits = linkedMapOf<String, ArtistCredit>()
     val groups = linkedMapOf<String, MutableList<Track>>()
+    val seenIds = linkedMapOf<String, MutableList<String>>()
     parsed.forEach { (track, artists) -> artists.forEach { value ->
-        val knownId = idsByName[value.name.artistNameKey()]?.singleOrNull()
-        val artist = if (value.mbid.isBlank() && knownId != null) value.copy(mbid = knownId) else value
-        credits.putIfAbsent(artist.id, artist)
-        groups.getOrPut(artist.id) { mutableListOf() }.add(track)
+        // The name is the identity. An id never splits a card, it only annotates it.
+        val key = value.name.artistNameKey()
+        val artist = if (value.mbid.isBlank()) value else ArtistCredit(value.name)
+        credits.putIfAbsent(key, artist)
+        groups.getOrPut(key) { mutableListOf() }.add(track)
+        if (validMusicId(value.mbid)) seenIds.getOrPut(key) { mutableListOf() }.add(value.mbid.lowercase(Locale.ROOT))
     } }
-    return groups.map { (id, songs) ->
-        val credit = credits.getValue(id)
-        ArtistGroup(id, credit.name, songs.distinctBy { it.id }, credit.mbid, inheritLegacy = (idsByName[credit.name.artistNameKey()]?.size ?: 0) <= 1)
+    return groups.map { (key, songs) ->
+        val credit = credits.getValue(key)
+        val found = idsByName[key].orEmpty().ifEmpty { seenIds[key].orEmpty().distinct() }
+        ArtistGroup(key, credit.name, songs.distinctBy { it.id }, found.firstOrNull().orEmpty(), inheritLegacy = found.size <= 1,
+            ids = found, ambiguousMbid = found.size > 1)
     }.sortedBy { it.name.normalized() }
 }
 fun artistNote(group: ArtistGroup, data: LocalData): ArtistNote = data.artists[group.id]
-    ?: if (group.inheritLegacy) data.artists[group.legacyId] ?: ArtistNote() else ArtistNote()
+    // A merged card is keyed by its own name, so legacyId == id: reading it twice would hide
+    // the "this is a fallback profile" distinction MainViewModel relies on.
+    ?: data.artists[group.legacyId]?.takeIf { group.inheritLegacy && group.legacyId != group.id } ?: ArtistNote()
 
 /** Edition relationships are local; recording identity remains separate from album title matching. */
 fun albumGroups(tracks: List<Track>, choices: CatalogChoices = CatalogChoices()): List<AlbumGroup> {
@@ -230,8 +274,11 @@ fun sameRecording(first: Track, second: Track, choices: CatalogChoices): Boolean
     val structuredNames = (first.credits + second.credits + choices.artists[first.id].orEmpty() + choices.artists[second.id].orEmpty()).map { it.name.artistNameKey() }.toSet()
     val firstArtists = ArtistCredits.forTrack(first, choices, structuredNames)
     val secondArtists = ArtistCredits.forTrack(second, choices, structuredNames)
+    // Two ids for one spelling used to mean "no identity at all", which made two copies of the
+    // same recording look distinct. The most frequent one is the best available answer.
     val idsByName = (firstArtists + secondArtists).filter { validMusicId(it.mbid) }.groupBy { it.name.artistNameKey() }
-        .mapValues { (_, credits) -> credits.map { it.mbid.lowercase(Locale.ROOT) }.distinct().singleOrNull() }
+        .mapValues { (_, credits) -> credits.map { it.mbid.lowercase(Locale.ROOT) }.groupingBy { it }.eachCount()
+            .entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key }).first().key }
     fun identities(artists: List<ArtistCredit>): List<String> = artists.map { artist ->
         if (artist.mbid.isBlank()) idsByName[artist.name.artistNameKey()]?.let { artist.copy(mbid = it).id } ?: artist.id else artist.id
     }.sorted()

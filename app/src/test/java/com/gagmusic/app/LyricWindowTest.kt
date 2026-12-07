@@ -1,6 +1,7 @@
 package com.gagmusic.app
 
 import com.gagmusic.app.data.LyricLine
+import com.gagmusic.app.ui.components.centeredCoverFraction
 import com.gagmusic.app.ui.components.lyricWindow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -68,5 +69,16 @@ class LyricWindowTest {
         listOf(-5, 99, 1000).forEach { index ->
             assertTrue("index $index", lyricWindow(lines, index).isEmpty)
         }
+    }
+
+    @Test fun theLyricWindowKeepsRoomToBeTheCentreOfTheScreen() {
+        // 132 dp of lyric window plus the actions must leave a real cover, never a zero box
+        // on a short screen, and never the old 58 % that pushed the three lines downwards.
+        val tall = centeredCoverFraction(760f - 56f)
+        val short = centeredCoverFraction(480f - 56f)
+        assertTrue("tall screen keeps a generous cover", tall in 0.6f..0.7f)
+        assertTrue("short screen keeps a smaller one", short < tall)
+        assertTrue("never negative", short > 0f)
+        assertEquals(0f, centeredCoverFraction(120f), 0.0001f)
     }
 }

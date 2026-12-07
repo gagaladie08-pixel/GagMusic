@@ -119,7 +119,10 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
     val note = artistNote(group, data)
     val automatic by vm.automaticArtists.state.collectAsStateWithLifecycle()
     var legacyOpen by remember { mutableStateOf(false) }
-    val oldProfiles = group.tracks.map { it.artistKey }.distinct().filter { it != group.id && it != group.legacyId && it in data.artists }
+    // Cards merged under one name may have left one profile per spelling: list them all, but
+    // never re-offer the profile this card already reads from.
+    val mergedKeys = (group.ids + group.id + group.legacyId).toSet()
+    val oldProfiles = group.tracks.map { it.artistKey }.distinct().filter { it !in mergedKeys && it in data.artists }
     var expanded by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
@@ -148,6 +151,14 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
                     if (status.loading) LinearProgressIndicator(Modifier.fillMaxWidth().testTag("automatic_artist_loading"))
                     if (expanded && status.note.isNotBlank()) Text(status.note, style = MaterialTheme.typography.bodySmall)
                 }
+                // Several MusicBrainz ids for one spelling is what used to create two cards with
+                // the same name. The card is now unique, but the ambiguity must not be silent:
+                // the biography and the portrait come from the most frequent id, not a certainty.
+                if (group.ambiguousMbid) Text(
+                    "Plusieurs identifiants MusicBrainz ont été trouvés dans vos tags (" + group.ids.size +
+                        "). La biographie et le portrait suivent le plus fréquent ; vérifiez-les avant de les garder.",
+                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("artist_mbid_ambiguous"),
+                )
                 if (oldProfiles.isNotEmpty()) TextButton({ legacyOpen = true }) { Text("Examiner les anciens profils de collaboration") }
                 if (expanded && note.source.isNotBlank()) SavedAttribution(note.source)
                 if (expanded && note.portraitSource.isNotBlank()) SavedAttribution("Crédits du portrait :\n${note.portraitSource}")
