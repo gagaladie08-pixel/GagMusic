@@ -102,15 +102,19 @@ fun TrackListScreen(
         }
         if (searching) item { SearchField(query, { query = it; selected = emptySet() }) }
         if (selected.isNotEmpty()) item {
-            Column(Modifier.padding(horizontal = 16.dp)) {
-                TextButton({ selected = playable.map { it.id }.toSet() }) { Text("Tout sélectionner") }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    IconButton({ actions.add(chosen); selected = emptySet() }) { Icon(Icons.Outlined.PlaylistAdd, "Ajouter la sélection à une playlist") }
-                    IconButton({ vm.next(chosen); selected = emptySet() }) { Icon(Icons.Outlined.QueueMusic, "Lire la sélection ensuite") }
-                    IconButton({ vm.hide(chosen); selected = emptySet() }) { Icon(Icons.Outlined.VisibilityOff, "Cacher la sélection") }
-                    IconButton({ actions.delete(chosen); selected = emptySet() }) { Icon(Icons.Outlined.DeleteOutline, "Effacer les fichiers sélectionnés") }
-                }
-            }
+            SelectionBar(
+                chosen = chosen,
+                allSelected = selected.size == playable.size,
+                onAll = { selected = if (selected.size == playable.size) emptySet() else playable.map { it.id }.toSet() },
+                onClose = { selected = emptySet() },
+                onAdd = { actions.add(chosen); selected = emptySet() },
+                onNext = { vm.next(chosen); selected = emptySet() },
+                // Hiding is irreversible only until you open "Morceaux masqués"; deleting the
+                // files is not reversible at all. The safe action comes first and the visible
+                // one, the destructive one keeps its own dialog and its own wording.
+                onHide = { vm.hide(chosen); selected = emptySet() },
+                onDelete = { actions.delete(chosen); selected = emptySet() },
+            )
         }
         header()
         item { PlaybackButtons(playQueue.isNotEmpty(), { vm.play(playQueue, sourcePlaylist = sourcePlaylist) }, { vm.play(playQueue, shuffled = true, sourcePlaylist = sourcePlaylist) }) }
@@ -139,5 +143,68 @@ fun TrackListScreen(
         },
         modifier = Modifier.align(Alignment.CenterEnd).padding(vertical = 12.dp),
     )
+    }
+}
+
+/**
+ * The selection bar.
+ *
+ * It used to be four bare icons that appeared after the title had already vanished, with
+ * no way to extend the selection and with "delete the files" sitting at the same visual
+ * weight as "hide". It now says what is selected, how long it lasts and how much space it
+ * takes; the reversible action comes before the destructive one; and the destructive one
+ * keeps its own confirmation.
+ */
+@Composable
+private fun SelectionBar(
+    chosen: List<Track>,
+    allSelected: Boolean,
+    onAll: () -> Unit,
+    onClose: () -> Unit,
+    onAdd: () -> Unit,
+    onNext: () -> Unit,
+    onHide: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val universe = LocalUniverse.current
+    val size = remember(chosen) { chosen.sumOf { it.size } }
+    Surface(color = universe.surface.copy(alpha = .97f), modifier = Modifier.fillMaxWidth().testTag("selection_bar")) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "${chosen.size} ${if (chosen.size == 1) "titre" else "titres"}",
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f).testTag("selection_count"),
+                )
+                Text(
+                    "· ${totalDurationLabel(chosen.sumOf { it.durationMs })} · ${fileSizeLabel(size)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = universe.text.copy(alpha = .7f),
+                )
+                IconButton(onClose, Modifier.size(40.dp)) { Icon(Icons.Outlined.Close, "Quitter la sélection") }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onAll, Modifier.testTag("selection_all")) { Text(if (allSelected) "Tout désélectionner" else "Tout sélectionner") }
+                Spacer(Modifier.weight(1f))
+                IconButton(onAdd, Modifier.size(44.dp)) { Icon(Icons.Outlined.PlaylistAdd, "Ajouter la sélection à une playlist") }
+                IconButton(onNext, Modifier.size(44.dp)) { Icon(Icons.Outlined.QueueMusic, "Lire la sélection ensuite") }
+                IconButton(onHide, Modifier.size(44.dp).testTag("selection_hide")) { Icon(Icons.Outlined.VisibilityOff, "Cacher la sélection") }
+                IconButton(onDelete, Modifier.size(44.dp).testTag("selection_delete")) {
+                    Icon(Icons.Outlined.DeleteOutline, "Effacer les fichiers sélectionnés", tint = universe.primary)
+                }
+            }
+        }
+    }
+}
+
+/** "12,4 Mo": bytes are meaningful to the user only past a couple of megabytes. */
+internal fun fileSizeLabel(bytes: Long): String {
+    val mo = bytes / (1024.0 * 1024.0)
+    return when {
+        bytes <= 0L -> "0 Mo"
+        mo >= 1000 -> "%.1f Go".format(java.util.Locale.getDefault(), mo / 1024.0)
+        mo >= 10 -> "%.0f Mo".format(java.util.Locale.getDefault(), mo)
+        mo >= 1 -> "%.1f Mo".format(java.util.Locale.getDefault(), mo)
+        else -> "${(bytes / 1024).coerceAtLeast(1)} Ko"
     }
 }

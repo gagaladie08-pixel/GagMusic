@@ -251,6 +251,18 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
         if (createPlaylist) CreatePlaylistDialog(vm, { createPlaylist = false }) { playlist, pick -> openPlaylist(playlist.id); if (pick) pickPlaylist = playlist.id }
         data.playlists.find { it.id == pickPlaylist }?.let { playlist -> TrackPickerDialog(playable, playlist, vm) { pickPlaylist = null } }
         removeTrack?.let { (listId, trackId) -> AlertDialog(onDismissRequest = { removeTrack = null }, title = { Text("Retirer de cette playlist ?") }, text = { Text("Le fichier reste sur le téléphone, dans vos autres playlists et dans la file déjà lancée.") }, confirmButton = { TextButton({ data.playlists.find { it.id == listId }?.let { vm.savePlaylist(it.copy(trackIds = it.trackIds.filterNot { id -> id == trackId })) }; removeTrack = null }) { Text("Retirer") } }, dismissButton = { TextButton({ removeTrack = null }) { Text("Annuler") } }) }
-        deleteTracks?.let { list -> AlertDialog(onDismissRequest = { deleteTracks = null }, title = { Text("Effacer du téléphone ?") }, text = { Text("Cette action supprime réellement ${list.size} fichier(s) audio, pas seulement leurs entrées dans GagMusic. Android peut demander une confirmation supplémentaire. Pas de restauration garantie.\n\n${list.take(4).joinToString("\n") { it.title }}") }, confirmButton = { TextButton({ onDeleteFiles(list); deleteTracks = null }) { Text("Effacer les fichiers") } }, dismissButton = { TextButton({ deleteTracks = null }) { Text("Annuler") } }) }
+        deleteTracks?.let { list ->
+            // The confirmation says what is destroyed and how much: "3 fichiers" tells
+            // nothing about whether it is 8 MB of singles or 400 MB of a discography.
+            val bytes = list.sumOf { it.size }
+            AlertDialog(onDismissRequest = { deleteTracks = null }, title = { Text("Effacer du téléphone ?") }, text = {
+                Text(
+                    "Cette action supprime réellement ${list.size} fichier(s) audio (${fileSizeLabel(bytes)}), " +
+                        "pas seulement leurs entrées dans GagMusic. Android peut demander une confirmation supplémentaire. " +
+                        "Aucune annulation n’est possible après coup : si vous voulez seulement les retirer de l’application, " +
+                        "choisissez « Cacher » à la place.\n\n${list.take(4).joinToString("\n") { it.title }}",
+                )
+            }, confirmButton = { TextButton({ onDeleteFiles(list); deleteTracks = null }) { Text("Effacer les fichiers") } }, dismissButton = { TextButton({ deleteTracks = null }) { Text("Annuler") } })
+        }
     }
 }
