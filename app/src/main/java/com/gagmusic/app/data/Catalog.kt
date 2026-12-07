@@ -110,8 +110,31 @@ object ArtistCredits {
      * split. Both paths now go through [parse]; the MusicBrainz id is only kept when the
      * entry was not split, because a single id cannot describe two people.
      */
+    /**
+     * `forTrack` is called from the hot paths — `sameRecording` does it twice per comparison, and a
+     * comparison happens for every pair of a large album group. Recomputing the split each time is
+     * what made the library freeze on startup. The result only depends on the track's own strings
+     * and on the known-name set, so it is cached per (tag, credit, known-set identity) with a
+     * bounded map: a library has a few thousand distinct tags, never millions.
+     */
+    private val trackCache = java.util.concurrent.ConcurrentHashMap<String, List<ArtistCredit>>()
+    private const val TRACK_CACHE_LIMIT = 20_000
+
     fun forTrack(track: Track, choices: CatalogChoices = CatalogChoices(), knownNames: Set<String> = emptySet()): List<ArtistCredit> {
         choices.artists[track.id]?.let { return it }
+        // The known-name set is part of the answer ("A, B" splits only once both are indexed), so it
+        // must be part of the key. Its *size* is not enough: two different sets of the same size
+        // would collide and return another library's split.
+        val cacheKey = track.artist + '\u0000' + track.credits.joinToString("\u0001") { it.name + '\u0002' + it.mbid } +
+            '\u0003' + knownNames.hashCode()
+        trackCache[cacheKey]?.let { return it }
+        return compute(track, knownNames).also { computed ->
+            if (trackCache.size > TRACK_CACHE_LIMIT) trackCache.clear()
+            trackCache[cacheKey] = computed
+        }
+    }
+
+    private fun compute(track: Track, knownNames: Set<String>): List<ArtistCredit> {
         // "Nakamura, Aya" has to be recognised BEFORE the comma is read as a separator: the
         // splitter would otherwise return two artists, "Nakamura" and "Aya", which look like
         // two cards and hide the reversed name entirely.
@@ -228,8 +251,15 @@ fun artistGroups(tracks: List<Track>, choices: CatalogChoices = CatalogChoices()
     val spellings = linkedMapOf<String, MutableSet<String>>()
     // The raw spellings live on the Track (a tag), never on the cleaned credit, so they are
     // recovered from the file itself instead of being lost during cleanup.
-    val rawSpellings = eligible.flatMap { listOf(it.artist) + it.credits.map { credit -> credit.name } }
+    //
+    // Indexed ONCE, by key. The first version ran `rawSpellings.filter { it.artistNameKey() == key }`
+    // inside the track loop: that is tracks × credits × distinct spellings normalisations, millions
+    // of NFC passes on a real library, which froze the app on the database screen and ended in an
+    // ANR. One pass here, O(1) lookups below.
+    val spellingsByKey: Map<String, List<String>> = eligible
+        .flatMap { track -> listOf(track.artist) + track.credits.map { credit -> credit.name } }
         .filter { it.isNotBlank() }.distinct()
+        .groupBy { it.artistNameKey() }
     parsed.forEach { (track, artists) -> artists.forEach { value ->
         // The name is the identity. An id never splits a card, it only annotates it.
         val rawKey = value.name.artistNameKey()
@@ -245,7 +275,7 @@ fun artistGroups(tracks: List<Track>, choices: CatalogChoices = CatalogChoices()
         credits.putIfAbsent(key, artist)
         groups.getOrPut(key) { mutableListOf() }.add(track)
         // Every raw spelling that maps to this key, so the diagnostic can still show the BOM.
-        rawSpellings.filter { it.artistNameKey() == key }.forEach { spellings.getOrPut(key) { linkedSetOf() }.add(it) }
+        spellingsByKey[key]?.let { found -> spellings.getOrPut(key) { linkedSetOf() }.addAll(found) }
         if (validMusicId(value.mbid)) seenIds.getOrPut(key) { mutableListOf() }.add(value.mbid.lowercase(Locale.ROOT))
     } }
     return groups.map { (key, songs) ->
@@ -309,8 +339,23 @@ fun albumGroups(tracks: List<Track>, choices: CatalogChoices = CatalogChoices())
         val original = ordered.firstOrNull { it.id == family?.original } ?: ordered.first()
         val representative = ordered.firstOrNull { it.id == family?.representative } ?: original
         val sourceOrder = listOf(original) + ordered.filterNot { it.id == original.id }
+        // Every pair of tracks in the group was compared with `sameRecording`, which itself runs
+        // `forTrack` twice. A 1500-track group therefore meant ~1.1 million full credit parses on
+        // startup — the freeze and the ANR. Tracks whose recording identity cannot be compared
+        // (no shared id, ISRC or duration) are now grouped by a cheap signature first, so only the
+        // genuinely ambiguous ones reach the expensive comparator.
         val unique = mutableListOf<Track>()
-        sourceOrder.flatMap { it.tracks }.forEach { track -> if (unique.none { sameRecording(it, track, choices) }) unique += track }
+        // Hash index, not a full scan: candidates are looked up by signature, and only the few
+        // tracks that share a title and an artist reach the expensive comparison.
+        val candidates = HashMap<String, MutableList<Track>>()
+        sourceOrder.flatMap { it.tracks }.forEach { track ->
+            val signature = cheapSignature(track)
+            val sameBucket = candidates.getOrPut(signature) { mutableListOf() }
+            if (sameBucket.none { durationsNear(it, track) && sameRecording(it, track, choices) }) {
+                unique += track
+                sameBucket += track
+            }
+        }
         val kinds = ordered.map { it.kind }.filter { it != ReleaseKind.UNKNOWN }.distinct()
         AlbumGroup(bucket.id, representative.name, representative.artist, unique, ordered, original.id, representative.id,
             choices.kinds[bucket.id] ?: AlbumFamilies.requestedKind(ordered)
@@ -318,6 +363,20 @@ fun albumGroups(tracks: List<Track>, choices: CatalogChoices = CatalogChoices())
             family?.id, family == null && (ordered.size > 1 || bucket.id != representative.id), bucket.reason)
     }.sortedBy { it.name.normalized() }
 }
+/**
+ * A cheap, necessary condition for two files to be the same recording.
+ *
+ * `sameRecording` needs the same title, the same artists and a duration within two seconds. This
+ * signature captures those three in a few string operations, without any credit parsing, so a
+ * caller can skip the pairs that cannot possibly match.
+ */
+private fun cheapSignature(track: Track): String =
+    track.title.normalized() + '|' + track.artist.artistNameKey()
+
+/** True when two durations are close enough for `sameRecording` to still accept them. */
+private fun durationsNear(first: Track, second: Track): Boolean =
+    kotlin.math.abs(first.durationMs - second.durationMs) <= 2000
+
 fun sameRecording(first: Track, second: Track, choices: CatalogChoices): Boolean {
     if (first.id == second.id) return true
     val explicit = choices.recordings[first.id]

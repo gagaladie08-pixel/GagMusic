@@ -4,7 +4,7 @@ Lecteur musical **Android** local, hors ligne d'abord, écrit en Kotlin + Jetpac
 Bibliothèque locale, lecteur plein écran, paroles synchronisées, artistes et albums enrichis,
 playlists classiques, et **15 thèmes visuels** (Cyber Nova, Cloud Nine, African Confessions…).
 
-> **Version des sources : `0.5.4` (versionCode 12)** · applicationId `com.gagmusic.app` · Android 8.0+ (minSdk 26, targetSdk 35)
+> **Version des sources : `0.5.5` (versionCode 13)** · applicationId `com.gagmusic.app` · Android 8.0+ (minSdk 26, targetSdk 35)
 
 ---
 
