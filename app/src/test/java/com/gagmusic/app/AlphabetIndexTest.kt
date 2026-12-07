@@ -37,7 +37,8 @@ class AlphabetIndexTest {
         // D, C, Z are absent and must not appear: a rail full of dead letters is worse than none.
         // "Bravo" and "Bravo bis" share one bucket: the rail names a letter, not a row.
         assertEquals(listOf("A", "B", "E"), AlphabetIndex.buckets(tracks))
-        assertEquals(listOf("#", "A", "B"), AlphabetIndex.buckets(tracks + track("5", "1999")))
+        // "Élévation" is still there, so E stays in the rail next to the new # bucket.
+        assertEquals(listOf("#", "A", "B", "E"), AlphabetIndex.buckets(tracks + track("5", "1999")))
     }
 
     @Test fun aPositionIsNullWhenTheBucketIsEmptyInsteadOfZero() {
