@@ -1,11 +1,20 @@
 # GagMusic 0.6.0
 
-Un seul fichier : `GagMusic-0.6.0.zip`. Ouvrez-le, l'APK est dedans, installez-le
-par-dessus la version précédente : même signature, `versionCode` plus élevé, aucune
-désinstallation n'est nécessaire.
+Le lien direct ne peut pas fonctionner : le dépôt est **privé**, et GitHub répond 404 à
+toute URL de fichier brut sans session. Un dépôt privé n'a pas de téléchargement public,
+c'est une limite de GitHub, pas un bug de cette version.
 
-- Lien : https://github.com/gagaladie08-pixel/GagMusic/raw/arena/e5597935-gagmusic/downloads/GagMusic-0.6.0.zip
-- Dépôt privé : la connexion à GitHub est nécessaire pour ouvrir le lien.
+Deux façons de récupérer l'APK, toutes deux vérifiables :
+
+1. **Depuis l'espace de travail** : le fichier `downloads/GagMusic-0.6.0.zip` est déjà là,
+   il n'y a rien à télécharger.
+2. **Depuis GitHub, connecté** : dans l'arborescence du dépôt, ouvrez le dossier
+   `downloads/`, cliquez sur `GagMusic-0.6.0.zip`, puis sur le bouton de téléchargement de
+   la page (l'icône « Download raw file »). C'est une session GitHub authentifiée qui sert
+   le fichier, donc seul votre compte peut le lire.
+
+Ne passez pas par les URL `raw.githubusercontent.com` : elles exigent un jeton et
+répondent 404 sans lui, même connecté dans le navigateur.
 
 | Élément | Valeur |
 |---|---|
