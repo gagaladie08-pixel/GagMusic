@@ -11,6 +11,8 @@ désinstallation n'est nécessaire.
 |---|---|
 | ZIP | `GagMusic-0.6.0.zip` |
 | APK dedans | `GagMusic-0.6.0-debug.apk` |
+| Taille du ZIP | 53 156 395 octets |
+| SHA-256 du ZIP | `ab10ecb1e71f0e780878a0045341e4a3d6ccba81a2dbe9a652d8f4b344d17f51` |
 | Taille de l'APK | 90 048 761 octets |
 | SHA-256 de l'APK | `453e2820a28a1544e3fdc3e9adf40d2d1842360ca2e57c3812fa100e2876b7a4` |
 | versionCode / versionName | 14 / 0.6.0 |
