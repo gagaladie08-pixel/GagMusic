@@ -16,7 +16,7 @@ class ArtistHeaderTest {
     @Test fun theFactsLineUsesFrenchPluralsAndNeverSays1Albums() {
         assertEquals(listOf("1 titre", "1 sortie", "2020"), artistFacts(1, 1, 2020, 2020))
         assertEquals(listOf("63 titres", "9 sorties", "2016—2024"), artistFacts(63, 9, 2016, 2024))
-        assertEquals(listOf("0 titre", "0 sortie"), artistFacts(0, 0, null, null))
+        assertEquals(listOf("0 titres", "0 sorties"), artistFacts(0, 0, null, null))
     }
 
     @Test fun theYearRangeFallsBackToAnOpenEndedSentence() {

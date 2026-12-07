@@ -67,7 +67,8 @@ class QueuePlanningTest {
         val ids = listOf("a", "b", "c")
         assertTrue(queueDuplicateIndices(ids, 1).isEmpty())
         assertTrue(queueDuplicateIndices(emptyList(), 0).isEmpty())
-        // The playing row survives even when it is the very first duplicate in the list.
-        assertEquals(listOf(2), queueDuplicateIndices(listOf("a", "a", "a"), 1))
+        // The playing row survives even when it is neither the first nor the last copy:
+        // its slot is reserved before the scan, so both other copies are the duplicates.
+        assertEquals(listOf(0, 2), queueDuplicateIndices(listOf("a", "a", "a"), 1))
     }
 }
