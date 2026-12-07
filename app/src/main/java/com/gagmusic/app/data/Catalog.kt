@@ -112,11 +112,17 @@ object ArtistCredits {
      */
     fun forTrack(track: Track, choices: CatalogChoices = CatalogChoices(), knownNames: Set<String> = emptySet()): List<ArtistCredit> {
         choices.artists[track.id]?.let { return it }
-        val fromTags = track.credits.flatMap { credit ->
-            val parts = parse(credit.name, knownNames)
-            if (parts.size <= 1) listOf(credit) else parts.map { ArtistCredit(it.name) }
-        }.distinctBy { it.id }
-        return fromTags.ifEmpty { parse(track.artist, knownNames) }
+        // "Nakamura, Aya" has to be recognised BEFORE the comma is read as a separator: the
+        // splitter would otherwise return two artists, "Nakamura" and "Aya", which look like
+        // two cards and hide the reversed name entirely.
+        fun credit(raw: String): List<ArtistCredit> {
+            val swapped = swappedPersonName(raw)
+            if (swapped != null && swapped.artistNameKey() in knownNames) return listOf(ArtistCredit(swapped))
+            val parts = parse(raw, knownNames)
+            return if (parts.size <= 1) listOf(ArtistCredit(raw.withoutInvisible())) else parts
+        }
+        val fromTags = track.credits.flatMap { credit(it.name) }.distinctBy { it.id }
+        return fromTags.ifEmpty { credit(track.artist) }
     }
 }
 
