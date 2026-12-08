@@ -37,12 +37,11 @@ class SmartPlaylistsTest {
     @Test
     fun `huit ecoutes exclut un titre et la fenetre est de quatorze jours`() {
         val songs = listOf(track("1"), track("2"), track("3"))
-        // "1" is the most played artist's title with eight plays: above five, so excluded.
-        val events = listOf(
-            event("1", 0), event("2", 0), event("3", 0),
-        ) + (1..8).map { event("1", 10L + it) } +
-            (1..3).map { event("2", 10L + it) } +
-            // Track 3 is played three times, but one of them is 5 days ago: excluded.
+        // "1" is its artist's most played title with eight plays — above five, so it is out.
+        // "2" is played three times, never in the last fortnight, so it is in. "3" is played
+        // once but 5 days ago: too recent for this recipe.
+        val events = (1..8).map { event("1", 20L + it) } +
+            (1..3).map { event("2", 20L + it) } +
             listOf(event("3", 5))
         val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.DIAMANTS_CACHES), library(songs, events))
         assertEquals(listOf("2"), result.tracks.map { it.id })

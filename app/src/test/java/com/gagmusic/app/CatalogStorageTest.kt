@@ -100,7 +100,7 @@ class CatalogStorageTest {
         } }
         GagDatabase(context, name).withHelper { db ->
             val state = db.snapshot()
-            assertEquals(5, db.readableDatabase.version); assertTrue("track" in state.favorites)
+            assertEquals(6, db.readableDatabase.version); assertTrue("track" in state.favorites)
             assertEquals("Français", state.lyrics.getValue("track").french)
             assertEquals("native", state.automaticLyrics.getValue("auto").lyrics.originalTiming)
             assertEquals("Cover credit", state.covers.getValue("edition").source)
@@ -117,7 +117,7 @@ class CatalogStorageTest {
         } }
         GagDatabase(context, name).withHelper { db ->
             val state = db.snapshot()
-            assertEquals(5, db.readableDatabase.version)
+            assertEquals(6, db.readableDatabase.version)
             assertEquals(SavedLyrics("Original", "Français", "VO", "VF", "native-words"), state.lyrics["track"])
             assertTrue(state.automaticLyrics.isEmpty()); assertTrue(state.catalog.families.isEmpty())
             assertTrue("hidden" in state.hidden); assertTrue("hidden" in state.favorites)
