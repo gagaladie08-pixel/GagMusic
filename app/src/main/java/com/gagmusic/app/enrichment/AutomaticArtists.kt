@@ -212,7 +212,7 @@ class AutomaticArtists(private val scope: CoroutineScope, private val lookup: Ar
                     _queue.value = _queue.value?.copy(lastNote = error.publicMessage())
                 }
                 done++
-                _queue.value = _queue.value?.copy(done = done, current = steps.getOrNull(done)?.second?.name,
+                _queue.value = _queue.value?.copy(done = done, current = steps.getOrNull(done)?.second?.name.orEmpty(),
                     running = done < steps.size, finished = done >= steps.size)
                 yield()
             }
