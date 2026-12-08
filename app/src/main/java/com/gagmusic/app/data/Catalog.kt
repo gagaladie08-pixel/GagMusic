@@ -497,10 +497,15 @@ fun sortArtists(values: List<ArtistGroup>, sort: CatalogSort, counts: Map<String
  */
 object GridView {
     val steps: List<Int> = listOf(0, 2, 3, 4)
-    /** The next step, wrapping from four columns back to rows. An unknown value restarts the loop. */
+    /**
+     * The next step, wrapping from four columns back to rows. An unknown stored value (an old
+     * preference, a hand-edited file) returns to the rows instead of freezing the button on a
+     * state the screen cannot draw.
+     */
     fun next(columns: Int): Int {
         val index = steps.indexOf(columns)
-        return steps[((if (index < 0) -1 else index) + 1) % steps.size]
+        if (index < 0) return 0
+        return steps[(index + 1) % steps.size]
     }
     /** The next step as a function value, so the UI reads like "on tap, cycle". */
     fun step(columns: Int): (Int) -> Int = { next(it) }

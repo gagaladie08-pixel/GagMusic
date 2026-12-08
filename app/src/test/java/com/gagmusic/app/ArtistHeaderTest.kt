@@ -92,9 +92,9 @@ class ArtistHeaderTest {
         val seen = mutableListOf(columns)
         repeat(4) { columns = com.gagmusic.app.data.GridView.next(columns); seen += columns }
         assertEquals(listOf(0, 2, 3, 4, 0), seen)
-        // A stored value that is not a step (an old preference, a hand-edited file) restarts
-        // the loop at the first grid instead of crashing or freezing the button.
-        assertEquals(2, com.gagmusic.app.data.GridView.next(7))
+        // A stored value that is not a step (an old preference, a hand-edited file) sends the
+        // button back to rows rather than freezing it on an unknown state.
+        assertEquals(0, com.gagmusic.app.data.GridView.next(7))
         assertEquals(0, com.gagmusic.app.data.GridView.next(0))
     }
 
@@ -102,6 +102,8 @@ class ArtistHeaderTest {
         assertEquals("0", com.gagmusic.app.data.compactCount(0))
         assertEquals("82", com.gagmusic.app.data.compactCount(82))
         assertEquals("999", com.gagmusic.app.data.compactCount(999))
+        // French puts a comma before the decimals; a round thousand keeps its ".0" trimmed
+        // to " k", which is why the locale has to be explicit in the implementation.
         assertEquals("1 k", com.gagmusic.app.data.compactCount(1000))
         assertEquals("1,3 k", com.gagmusic.app.data.compactCount(1284))
     }
