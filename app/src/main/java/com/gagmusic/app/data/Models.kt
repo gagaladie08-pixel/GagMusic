@@ -169,7 +169,11 @@ fun durationLabel(ms: Long): String {
  */
 fun compactCount(value: Int, locale: java.util.Locale = java.util.Locale.FRENCH): String {
     val n = value.coerceAtLeast(0)
-    return if (n < 1000) "$n" else String.format(locale, "%.1f k", n / 1000.0).replace(".0 k", " k")
+    if (n < 1000) return "$n"
+    val rounded = String.format(locale, "%.1f", n / 1000.0)
+    // French writes a comma before the decimals, so a round thousand ends with ",0" and not
+    // with ".0": the trim has to look for both, otherwise the badge reads "1,0 k".
+    return (if (rounded.endsWith(",0") || rounded.endsWith(".0")) rounded.dropLast(2) else rounded) + " k"
 }
 
 fun totalDurationLabel(ms: Long): String {

@@ -92,10 +92,11 @@ class ArtistHeaderTest {
         val seen = mutableListOf(columns)
         repeat(4) { columns = com.gagmusic.app.data.GridView.next(columns); seen += columns }
         assertEquals(listOf(0, 2, 3, 4, 0), seen)
-        // A stored value that is not a step (an old preference, a hand-edited file) sends the
-        // button back to rows rather than freezing it on an unknown state.
+        // A stored value that is not a step (an old preference, a hand-edited file) returns to
+        // the rows rather than freezing the button on a state the screen cannot draw. Note
+        // that asking from the rows themselves moves to two columns: the loop must advance.
         assertEquals(0, com.gagmusic.app.data.GridView.next(7))
-        assertEquals(0, com.gagmusic.app.data.GridView.next(0))
+        assertEquals(2, com.gagmusic.app.data.GridView.next(0))
     }
 
     @Test fun aBadgeAbbreviatesOnlyWhenItWouldNotFit() {
