@@ -203,11 +203,15 @@ class MusicRepository(private val context: Context, private val scope: Coroutine
     suspend fun saveAutomaticArtist(trackId: String, request: ArtistRequest, note: ArtistNote): Boolean = withContext(Dispatchers.IO) {
         dataMutex.withLock {
             val local = _data.value
-            val track = _library.value.tracks.firstOrNull { it.id == trackId && it.id !in local.hidden } ?: return@withLock false
             val groups = artistGroups(_library.value.tracks.filter { it.id !in local.hidden }, local.catalog)
-            if (artistRequestsForTrack(track, local, groups).none { it == request }) return@withLock false
             val artistId = request.id
             val group = groups.firstOrNull { it.id == artistId } ?: return@withLock false
+            // An empty track id comes from the library run: there is no single file to point at,
+            // so the request is checked against every card that carries this identity instead.
+            if (trackId.isNotEmpty()) {
+                val track = _library.value.tracks.firstOrNull { it.id == trackId && it.id !in local.hidden } ?: return@withLock false
+                if (artistRequestsForTrack(track, local, groups).none { it == request }) return@withLock false
+            }
             if (group.inheritLegacy && artistId !in local.artists) local.artists[group.legacyId]?.let { database.saveArtist(artistId, it) }
             database.saveAutomaticArtist(artistId, note).also { updateLocalData() }
         }

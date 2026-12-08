@@ -30,6 +30,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gagmusic.app.MainViewModel
 import com.gagmusic.app.enrichment.*
 import com.gagmusic.app.ui.components.*
+import com.gagmusic.app.ui.theme.LocalUniverse
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -38,6 +39,7 @@ fun ApiSettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
     val credentials by vm.credentials.status.collectAsStateWithLifecycle()
     val artistAutomation by vm.artistPreferences.state.collectAsStateWithLifecycle()
     val automaticLyrics by vm.lyricPreferences.automatic.collectAsStateWithLifecycle()
+    val libraryRun by vm.automaticArtists.queue.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var editing by remember { mutableStateOf<SecretSlot?>(null) }
     var deletingAll by remember { mutableStateOf(false) }
@@ -50,6 +52,29 @@ fun ApiSettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
         item { Notice("Un titre, un artiste et une durée cohérents sont nécessaires pour sélectionner automatiquement une proposition. Cela ne prouve pas l’identité audio. Les automatismes artistes ci-dessous transmettent le nom/identifiant des artistes et, si nécessaire pour lever un doute, titre, album et durée du seul morceau écouté. Jamais la collection. Les autres recherches restent sur commande.") }
         item { ListItem(headlineContent = { Text("Biographies pendant l’écoute") }, supportingContent = { Text("Artistes identifiés du morceau en cours uniquement. Identité croisée MusicBrainz/Wikidata, introduction Wikipédia FR liée ; anglais seulement sur demande, aucune traduction automatique. Votre texte manuel reste prioritaire.") }, trailingContent = { Switch(artistAutomation.biography, { vm.artistPreferences.biography(it) }, Modifier.testTag("automatic_artist_biography")) }) }
         item { ListItem(headlineContent = { Text("Portraits pendant l’écoute") }, supportingContent = { Text("Choix automatique seulement pour un portrait Commons lié à l’identité vérifiée et sous licence ouverte. Sinon propositions à vérifier, sans attribution au hasard. Vos choix manuels ne sont pas écrasés ; images et crédits retenus restent hors ligne. Deux requêtes au total partagées avec les paroles.") }, trailingContent = { Switch(artistAutomation.portrait, { vm.artistPreferences.portrait(it) }, Modifier.testTag("automatic_artist_portrait")) }) }
+        item { SectionHeader("Toute la bibliothèque") }
+        item { ListItem(headlineContent = { Text("Parcourir les photos de tous les artistes") }, supportingContent = {
+            Text("Traitement volontaire, artiste par artiste, du plus grand au plus petit au nombre de titres — pas au nombre d’écoutes. Seuls les artistes auxquels il manque une photo ou une biographie sont visités, et un champ que vous avez choisi ou verrouillé n’est jamais remplacé. La recherche ne part que si vous appuyez ici, et s’arrête dès que l’application quitte le premier plan.")
+        }, trailingContent = {
+            val run = libraryRun
+            val running = run?.running == true
+            TextButton({ if (running) vm.stopLibraryPhotos() else vm.startLibraryPhotos() }, Modifier.testTag("library_photos")) {
+                Text(if (running) "Arrêter" else "Démarrer")
+            }
+        }) }
+        libraryRun?.let { run ->
+            if (run.total > 0) item {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)) {
+                    if (run.running) LinearProgressIndicator(progress = { run.done.toFloat() / run.total }, modifier = Modifier.fillMaxWidth())
+                    Text(
+                        "${run.done} / ${run.total} artistes${if (run.skipped > 0) " · ${run.skipped} identité(s) à vérifier" else ""}",
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                    if (run.current.isNotBlank() && !run.finished) Text("En cours : ${run.current}", style = MaterialTheme.typography.labelSmall)
+                    if (run.lastNote.isNotBlank()) Text(run.lastNote, style = MaterialTheme.typography.labelSmall, color = LocalUniverse.current.text.copy(alpha = .65f))
+                }
+            }
+        }
         item { SectionHeader("Sources sans clé") }
         item { Notice("Paroles : LRCLIB, lrc.red et LiriQo (noyau), Better Lyrics limité au cache public, Textyl et lyrics.ovh sur demande. lrc.red exige un courriel de contact, à renseigner plus bas. Lyrica reste en réserve ; aucun connecteur privé de plateforme n’est activé.") }
         item { Notice("Métadonnées : MusicBrainz, puis iTunes Search sur comparaison volontaire avec choix de boutique. Pochettes : Cover Art Archive par édition choisie. Artistes : Wikipédia FR, anglais proposé séparément, Wikidata, Commons et Openverse anonyme avec quotas. L’écriture des tags dans les fichiers reste distincte et non intégrée.") }

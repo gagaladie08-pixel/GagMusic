@@ -93,6 +93,7 @@ class GagDatabase(context: Context, name: String = "GagMusic.db") : SQLiteOpenHe
         val artistChoices = mutableMapOf<String, List<ArtistCredit>>()
         val families = mutableMapOf<String, AlbumFamily>()
         val kinds = mutableMapOf<String, ReleaseKind>()
+        val displayNames = mutableMapOf<String, String>()
         val recordings = mutableMapOf<String, String>()
         val separated = mutableSetOf<String>()
         readableDatabase.rawQuery("SELECT kind,id,value FROM catalog_choices", null).use { c ->
@@ -104,11 +105,13 @@ class GagDatabase(context: Context, name: String = "GagMusic.db") : SQLiteOpenHe
                     "kind" -> kinds[id] = runCatching { ReleaseKind.valueOf(raw) }.getOrDefault(ReleaseKind.UNKNOWN)
                     "recording" -> recordings[id] = raw
                     "separate" -> separated += id
+                    // A title written by hand wins on the fiche; the tag value is untouched.
+                    "name" -> displayNames[id] = raw
                 }
             }
         }
         return LocalData(favorites, hidden, lists, events, lyrics, artists, covers, identities, automaticLyrics,
-            CatalogChoices(artistChoices, families, kinds, recordings, separated))
+            CatalogChoices(artistChoices, families, kinds, recordings, separated, displayNames))
     }
 
     fun setFlag(id: String, column: String, value: Boolean) {
@@ -190,6 +193,16 @@ class GagDatabase(context: Context, name: String = "GagMusic.db") : SQLiteOpenHe
         require(credits == null || (credits.size in 1..16 && credits.all { it.name.isNotBlank() && it.name.length <= 300 && (it.mbid.isBlank() || validMusicId(it.mbid)) }))
         catalogChoice("artists", track, credits?.let { list -> JSONArray().apply { list.distinctBy { it.id }.forEach { put(JSONObject().put("name", it.name.trim()).put("mbid", it.mbid)) } }.toString() })
     }
+    /**
+     * A title corrected by hand for one edition. Blank removes the correction and shows the
+     * tag value again, so a correction can always be undone without touching the file.
+     */
+    fun saveDisplayName(edition: String, name: String?) {
+        val value = name?.trim()?.take(300)
+        require(value.isNullOrBlank() || value.none { it.isISOControl() })
+        catalogChoice("name", edition, value?.takeIf { it.isNotBlank() })
+    }
+
     fun saveAlbumFamily(family: AlbumFamily) {
         validateFamily(family, snapshot().catalog)
         catalogChoice("family", family.id, JSONObject().put("editions", JSONArray(family.editions.sorted())).put("original", family.original).put("representative", family.representative).toString())

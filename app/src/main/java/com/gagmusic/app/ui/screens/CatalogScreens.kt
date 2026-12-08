@@ -303,11 +303,20 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
     var menu by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
     var legacyOpen by remember { mutableStateOf(false) }
+    // The same gesture as the Albums tab: a long press starts a selection, a tap then adds or
+    // removes, and two releases can finally be declared one family from here as well.
+    var picked by remember(group) { mutableStateOf(emptySet<String>()) }
+    var grouping by remember(group) { mutableStateOf(false) }
+    var renaming by remember(group) { mutableStateOf<AlbumGroup?>(null) }
 
     val catalog = remember(group, allAlbums) { artistCatalog(group, allAlbums) }
     // Five releases can legitimately share one title (a single, an EP, a deluxe edition). When
     // they do, the year and the number of titles are what tells them apart, so those rows put
     // them first and in full strength instead of leaving them grey at the end of the line.
+    fun pick(album: AlbumGroup) {
+        picked = if (album.id in picked) picked - album.id else picked + album.id
+        if (picked.isEmpty()) grouping = false
+    }
     val repeatedNames = remember(catalog) {
         (catalog.albums + catalog.singles + catalog.participations)
             .groupingBy { it.name.normalized() }.eachCount().filterValues { it > 1 }.keys
@@ -334,7 +343,12 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
     val topBarOffset = remember { mutableFloatStateOf(0f) }
     val heroScroll = remember(heroPx) {
         object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            // Collapsing follows the gesture. Expanding does not: a finger moving down would
+            // bring the banner back in the middle of a list, over the block being read. The
+            // banner opens again when the page reaches its top, and only then, which is where
+            // "À propos" is waiting for the reader.
             override fun onPreScroll(available: androidx.compose.ui.geometry.Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
+                if (available.y > 0f) return androidx.compose.ui.geometry.Offset.Zero
                 val previous = topBarOffset.floatValue
                 val next = (previous + available.y).coerceIn(-heroPx, 0f)
                 topBarOffset.floatValue = next
@@ -342,6 +356,10 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
             }
         }
     }
+    // Reaching the top of the page is the only way the banner opens again, and it opens
+    // completely: a half-open banner at rest would cover the first block for nothing.
+    val atTop by remember { derivedStateOf { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0 } }
+    LaunchedEffect(atTop) { if (atTop) topBarOffset.floatValue = 0f }
     val collapse = (-topBarOffset.floatValue / heroPx).coerceIn(0f, 1f)
     val heightTrim = with(density) { (-topBarOffset.floatValue).toDp() }
     val sectionNumberFormat: (Int) -> String = { if (it == 1) "1 titre" else "$it titres" }
@@ -385,6 +403,24 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
                         color = universe.secondaryText,
                         modifier = Modifier.padding(top = 8.dp).testTag("artist_mbid_ambiguous"),
                     )
+                }
+            }
+            // The selection bar lives in the sticky area's shadow, above the biography: while
+            // releases are picked, the numbers that identify them stay visible.
+            if (picked.isNotEmpty()) stickyHeader(key = "pick_bar") {
+                val chosen = (catalog.albums + catalog.singles + catalog.participations).filter { it.id in picked }
+                Row(
+                    Modifier.fillMaxWidth().background(universe.surface).padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("${chosen.size} sélectionnée(s)", style = MaterialTheme.typography.labelLarge)
+                    Spacer(Modifier.weight(1f))
+                    if (chosen.size > 1) TextButton({ grouping = true }, Modifier.testTag("artist_group_editions")) {
+                        Text("Regrouper les éditions")
+                    }
+                    IconButton({ picked = emptySet(); grouping = false }, Modifier.testTag("artist_pick_close")) {
+                        Icon(Icons.Outlined.Close, "Terminer la sélection")
+                    }
                 }
             }
             item(key = "biography") {
@@ -453,18 +489,21 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
             }
             item(key = "albums_header") { ExpandableBlockHeader("Albums", catalog.albums.size, openBlocks.value[0]) { toggleBlock(0) } }
             if (openBlocks.value[0]) items(catalog.albums, key = { "album:${it.id}" }) { album ->
-                ReleaseRow(album, onAlbum, { vm.play(album.tracks) }, { vm.next(album.tracks) }, repeated = album.name.normalized() in repeatedNames)
+                ReleaseRow(album, onAlbum, { vm.play(album.tracks) }, { vm.next(album.tracks) }, repeated = album.name.normalized() in repeatedNames,
+                    picked = album.id in picked, onPick = { pick(album) }, onRename = { renaming = album }, selectable = true)
             }
             if (catalog.singles.isNotEmpty()) {
                 item(key = "singles_header") { ExpandableBlockHeader("Singles et EP", catalog.singles.size, openBlocks.value[1]) { toggleBlock(1) } }
                 if (openBlocks.value[1]) items(catalog.singles, key = { "single:${it.id}" }) { album ->
-                    ReleaseRow(album, onAlbum, { vm.play(album.tracks) }, { vm.next(album.tracks) }, repeated = album.name.normalized() in repeatedNames)
+                    ReleaseRow(album, onAlbum, { vm.play(album.tracks) }, { vm.next(album.tracks) }, repeated = album.name.normalized() in repeatedNames,
+                        picked = album.id in picked, onPick = { pick(album) }, onRename = { renaming = album }, selectable = true)
                 }
             }
             if (catalog.participations.isNotEmpty()) {
                 item(key = "participations_header") { ExpandableBlockHeader("Participations", catalog.participations.size, openBlocks.value[2]) { toggleBlock(2) } }
                 if (openBlocks.value[2]) items(catalog.participations, key = { "part:${it.id}" }) { album ->
-                    ReleaseRow(album, onAlbum, { vm.play(album.tracks) }, { vm.next(album.tracks) }, compact = true, repeated = album.name.normalized() in repeatedNames)
+                    ReleaseRow(album, onAlbum, { vm.play(album.tracks) }, { vm.next(album.tracks) }, compact = true, repeated = album.name.normalized() in repeatedNames,
+                        picked = album.id in picked, onPick = { pick(album) }, onRename = { renaming = album }, selectable = true)
                 }
             }
             if (catalog.releases.isEmpty()) item(key = "no_releases") {
@@ -541,6 +580,38 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
         } else null,
     )
     if (legacyOpen) LegacyArtistProfilesDialog(group, oldProfiles, data, vm) { legacyOpen = false }
+    // Grouping from the fiche uses the same dialogue and the same call as the Albums tab, so
+    // there is one behaviour and one place where a family is recorded.
+    if (grouping && picked.size > 1) {
+        val chosen = (catalog.albums + catalog.singles + catalog.participations).filter { it.id in picked }
+        GroupEditionsDialog(chosen, { grouping = false }) { original ->
+            vm.groupEditions(chosen.flatMap { it.editions }.map { it.id }.toSet(), original) {
+                grouping = false; picked = emptySet(); onAlbum(it)
+            }
+        }
+    }
+    // A title corrected here changes what is displayed and nothing else: the file keeps its
+    // tags, and the same release keeps its identity, so nothing merges behind the change.
+    renaming?.let { album ->
+        var value by remember(album.id) { mutableStateOf(album.name) }
+        AlertDialog(
+            onDismissRequest = { renaming = null },
+            title = { Text("Nom de la sortie") },
+            text = {
+                Column {
+                    Text("Seul l’affichage change ; le fichier audio n’est pas modifié.", style = MaterialTheme.typography.bodySmall)
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(value, { value = it }, singleLine = true, modifier = Modifier.testTag("release_name_field"))
+                }
+            },
+            confirmButton = { TextButton({ vm.renameRelease(album, value); renaming = null }) { Text("Enregistrer") } },
+            dismissButton = {
+                TextButton({ vm.renameRelease(album, null); renaming = null }, Modifier.testTag("release_name_reset")) {
+                    Text("Rétablir le nom du fichier")
+                }
+            },
+        )
+    }
     if (editing) {
         var bio by remember(group.id, note) { mutableStateOf(note.biography) }
         var source by remember(group.id, note) { mutableStateOf(note.source) }
@@ -709,10 +780,28 @@ private fun ReleaseRow(
     compact: Boolean = false,
     /** Another release of this artist carries the same name; the figures have to lead. */
     repeated: Boolean = false,
+    /** Part of a selection started by a long press. */
+    picked: Boolean = false,
+    onPick: () -> Unit = {},
+    onRename: () -> Unit = {},
+    /** The fiche lets a long press pick releases; other lists keep a plain tap. */
+    selectable: Boolean = false,
 ) {
     val universe = LocalUniverse.current
+    var menu by remember(group) { mutableStateOf(false) }
+    Box(Modifier.fillMaxWidth()) {
     Row(
-        Modifier.fillMaxWidth().clickable { onAlbum(group.id) }.padding(horizontal = 20.dp, vertical = 6.dp),
+        Modifier.fillMaxWidth()
+            .background(if (picked) universe.primary.copy(alpha = .10f) else Color.Transparent)
+            // A long press starts a selection, exactly like the Albums tab; a plain tap opens
+            // the release as long as nothing is selected.
+            .then(
+                if (selectable) Modifier.combinedClickable(
+                    onClick = { if (picked) onPick() else onAlbum(group.id) },
+                    onLongClick = onPick,
+                ) else Modifier.clickable { onAlbum(group.id) }
+            )
+            .padding(horizontal = 20.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Artwork(group.artwork, group.name, Modifier.size(if (compact) 44.dp else 56.dp))
@@ -751,6 +840,14 @@ private fun ReleaseRow(
         }
         IconButton(onNext, Modifier.size(40.dp)) { Icon(Icons.Outlined.QueueMusic, "Lire ${group.name} ensuite", Modifier.size(20.dp)) }
         IconButton(onPlay, Modifier.size(40.dp)) { Icon(Icons.Outlined.PlayArrow, "Lire ${group.name}", Modifier.size(22.dp)) }
+        if (selectable) IconButton({ menu = true }, Modifier.size(36.dp)) { Icon(Icons.Outlined.MoreVert, "Actions pour ${group.name}", Modifier.size(20.dp)) }
+    }
+    }
+    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+        DropdownMenuItem({ Text("Corriger le nom de cette sortie") }, {
+            menu = false
+            onRename()
+        })
     }
 }
 

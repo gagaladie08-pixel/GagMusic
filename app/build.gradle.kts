@@ -29,8 +29,10 @@ android {
         // 0.8.2 — one view switch that loops rows, 2, 3, 4 columns, then rows, in both indexes.
         // 0.8.3 — the banner keeps its picture and pins once folded; releases sharing a name
         // lead with the year and the title count; the private note block is gone.
-        versionCode = 19
-        versionName = "0.8.3"
+        // 0.8.4 — the banner no longer opens on a downward gesture; a release can be renamed
+        // and grouped from the fiche; and the library run covers every artist, largest first.
+        versionCode = 20
+        versionName = "0.8.4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
     }
@@ -91,6 +93,7 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-process:2.8.7")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
@@ -129,6 +132,7 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-process:2.8.7")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")

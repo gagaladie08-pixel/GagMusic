@@ -176,6 +176,15 @@ data class CatalogChoices(
     val kinds: Map<String, ReleaseKind> = emptyMap(),
     val recordings: Map<String, String> = emptyMap(),
     val separated: Set<String> = emptySet(),
+    /**
+     * A title written here replaces the one in the tags, and nothing else.
+     *
+     * `DestinÃŠe` is UTF-8 read as Windows-1252, and the pair `ÃŠ` is not a valid UTF-8 sequence,
+     * so no repair can recover the `É`: only the reader knows it. The file itself is never
+     * rewritten — GagMusic does not write into your audio — and the key is the edition, so a
+     * rename cannot merge two releases that the tags keep apart.
+     */
+    val names: Map<String, String> = emptyMap(),
 )
 /**
  * One card per artist **name**, with every MusicBrainz id seen on the way kept aside.
@@ -193,7 +202,10 @@ data class ArtistGroup(val id: String, val name: String, val tracks: List<Track>
                        /** Spellings found in the files, kept raw so the diagnostic can show them. */
                        val spellings: List<String> = emptyList())
 data class AlbumEdition(val id: String, val name: String, val artist: String, val tracks: List<Track>, val kind: ReleaseKind,
-                        val artistCredits: List<ArtistCredit> = emptyList()) {
+                        val artistCredits: List<ArtistCredit> = emptyList(),
+                        /** Written by hand for this edition; `name` keeps the value from the tags. */
+                        val customName: String? = null) {
+    val displayName: String get() = customName ?: name
     val artwork: String? get() = (tracks.firstOrNull { it.displayCover != null } ?: tracks.firstOrNull())?.artwork
     val releaseGroupId: String get() = tracks.map { it.releaseGroupId.lowercase(Locale.ROOT) }.distinct().singleOrNull()?.takeIf(::validMusicId).orEmpty()
     val year: Int get() = tracks.map { it.originalYear.takeIf { year -> year in 1000..2999 } ?: it.year.takeIf { year -> year in 1000..2999 } ?: 0 }.filter { it > 0 }.minOrNull() ?: 0
@@ -373,7 +385,8 @@ fun albumGroups(tracks: List<Track>, choices: CatalogChoices = CatalogChoices())
         AlbumEdition(id, songs.first().album, artist,
             songs.sortedWith(compareBy<Track> { it.discNumber }.thenBy { it.number }.thenBy { it.title.normalized() }.thenBy { it.id }),
             choices.kinds[id] ?: choices.kinds[songs.first().albumKey] ?: tagged,
-            nativeCredits ?: ArtistCredits.parse(artist))
+            nativeCredits ?: ArtistCredits.parse(artist),
+            choices.names[id]?.takeIf { it.isNotBlank() })
     }
     return AlbumFamilies.group(editions, choices).map { bucket ->
         val versions = bucket.editions
@@ -403,7 +416,10 @@ fun albumGroups(tracks: List<Track>, choices: CatalogChoices = CatalogChoices())
             }
         }
         val kinds = ordered.map { it.kind }.filter { it != ReleaseKind.UNKNOWN }.distinct()
-        AlbumGroup(bucket.id, representative.name, representative.artist, unique, ordered, original.id, representative.id,
+        // The card shows the name of the edition it displays: a title corrected by hand must
+        // appear, and a corrected original must not be hidden behind an uncorrected reissue.
+        AlbumGroup(bucket.id, ordered.firstOrNull { it.customName != null }?.customName ?: representative.name,
+            representative.artist, unique, ordered, original.id, representative.id,
             choices.kinds[bucket.id] ?: AlbumFamilies.requestedKind(ordered)
                 ?: if (kinds.size == 1) kinds.first() else if (ordered.size == 1) representative.kind else ReleaseKind.UNKNOWN,
             family?.id, family == null && (ordered.size > 1 || bucket.id != representative.id), bucket.reason)

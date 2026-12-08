@@ -11,6 +11,8 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ProcessLifecycleOwner
 import com.gagmusic.app.data.*
 import com.gagmusic.app.playback.PlaybackStart
 import com.gagmusic.app.playback.SandboxPlayer
@@ -314,7 +316,56 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun saveLyrics(id: String, lyrics: SavedLyrics) { persist("Paroles sauvegardées dans GagMusic, hors ligne") { repository.mutate { saveLyrics(id, lyrics) } } }
     fun saveCover(id: String, cover: SavedCover?) { persist(if (cover == null) "Pochette du fichier rétablie dans l’affichage" else "Pochette d’affichage sauvegardée dans GagMusic, pas dans le fichier audio") { repository.mutate { saveCover(id, cover) } } }
     fun saveIdentity(id: String, mbid: String?) { persist("") { repository.mutate { saveIdentity(id, mbid) } } }
+    /**
+     * A title corrected by hand for one release.
+     *
+     * Nothing else follows: the edition keeps its identity, so two releases that the tags keep
+     * apart do not merge because they were given the same name, and a corrected release does not
+     * split from its family. Removing the correction shows the tag value again.
+     */
+    fun renameRelease(group: AlbumGroup, name: String?) {
+        val edition = group.representative.id
+        persist(if (name.isNullOrBlank()) "Nom du fichier rétabli dans l’affichage" else "Nom corrigé dans l’affichage, pas dans le fichier") {
+            repository.mutate { saveDisplayName(edition, name) }
+        }
+    }
     fun clearRemotePreviews() { viewModelScope.launch { remoteImages.clearPreviews() } }
+
+    /**
+     * Covers the library in the background, starting with the artist who has the most titles.
+     *
+     * The ranking is the one the Artistes tab uses for "Plus de titres → moins de titres": every
+     * playable track, hidden ones excluded, counted per artist card. The run is announced in
+     * the settings, never silent, and it stops by itself when the app leaves the foreground —
+     * a phone in a pocket has no reason to keep asking.
+     */
+    fun startLibraryPhotos() {
+        val local = repository.data.value
+        val ranked = artistGroups(playableTracks(repository.library.value.tracks, local.hidden), local.catalog)
+            .sortedWith(compareByDescending<ArtistGroup> { it.tracks.size }.thenBy { it.name.normalized() })
+        val settings = artistPreferences.state.value
+        val targets = automaticArtists.plan(ranked.map { group ->
+            val note = artistNote(group, local)
+            val chosen = local.identities["artist:${group.id}"] ?: if (group.inheritLegacy) local.identities["artist:${group.legacyId}"] else null
+            ArtistRequest(group.id, group.name, chosen?.takeIf(::validMusicId) ?: group.mbid.takeIf(::validMusicId).orEmpty(),
+                group.tracks.firstOrNull()?.let { ArtistLocalContext(it.title, it.album, it.durationMs, it.recordingId) }) to note
+        }, settings.biography, settings.portrait)
+        if (targets.isEmpty()) { message("Rien à compléter : biographies choisies et portraits déjà en place."); return }
+        automaticArtists.start(listOf(AutomaticArtists.Mission(targets, settings.biography, settings.portrait)))
+    }
+
+    /** Nothing runs once the app is not in front: the queue stops at the next artist. */
+    fun stopLibraryPhotos() = automaticArtists.cancelQueue()
+
+    init {
+        // The run belongs to the foreground. Leaving the app is a clear enough instruction:
+        // it ends the queue rather than leaving requests going from a pocket.
+        viewModelScope.launch {
+            ProcessLifecycleOwner.get().lifecycle.currentStateFlow.collect { state ->
+                if (state != Lifecycle.State.STARTED) automaticArtists.cancelQueue()
+            }
+        }
+    }
     fun artistNoteFor(id: String): ArtistNote {
         val local = repository.data.value
         val group = artistGroups(playableTracks(repository.library.value.tracks, local.hidden), local.catalog).find { it.id == id }
