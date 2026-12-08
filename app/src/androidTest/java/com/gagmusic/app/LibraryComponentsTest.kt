@@ -48,6 +48,19 @@ class LibraryComponentsTest {
         compose.runOnIdle { assertEquals(1, played); assertEquals(1, shuffled) }
     }
 
+    @Test fun aFixedOrderListOffersNoShuffleAtAll() {
+        // An album or a playlist is played in its own order; a shuffle button there would
+        // offer an action the screen does not support. It must be absent, not disabled:
+        // a greyed-out shuffle on an album is still a promise.
+        compose.setContent {
+            GagTheme(themeCatalog.first(), effects = false) {
+                CompactPlayActions(true, {}, onShuffle = null)
+            }
+        }
+        compose.onNodeWithTag("library_play").assertExists()
+        compose.onNodeWithContentDescription("Aléatoire").assertDoesNotExist()
+    }
+
     @Test fun aDisabledPlayActionCannotStartPlayback() {
         var played = 0
         compose.setContent {
