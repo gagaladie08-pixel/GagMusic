@@ -324,9 +324,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * split from its family. Removing the correction shows the tag value again.
      */
     fun renameRelease(group: AlbumGroup, name: String?) {
-        val edition = group.representative.id
+        // Every edition of the card is stamped, and each one remembers the tag title it replaces:
+        // correcting one row corrects the release, and the correction survives a re-encoding of
+        // the files instead of dying with the edition key.
+        val editions = group.editions.map { it.id to it.name }
         persist(if (name.isNullOrBlank()) "Nom du fichier rétabli dans l’affichage" else "Nom corrigé dans l’affichage, pas dans le fichier") {
-            repository.mutate { saveDisplayName(edition, name) }
+            repository.mutate { editions.forEach { (id, tag) -> saveDisplayName(id, name, tag) } }
         }
     }
     fun clearRemotePreviews() { viewModelScope.launch { remoteImages.clearPreviews() } }

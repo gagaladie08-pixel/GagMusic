@@ -71,8 +71,10 @@ class CatalogTest {
         assertEquals(1, artistGroups(listOf(track("1"), track("1"), track("unknown").copy(durationMs = 0), track("short").copy(durationMs = 59999))).single().tracks.size)
     }
     @Test fun anIncompleteAlbumIsNotGuessedToBeASingleOrAnEp() {
-        // One track is a single: there is no album of one song, and "type à préciser" on twelve
-        // rows was a fact the catalogue already had. The kind menu still overrides it.
+        // An empty title is not a release: nothing is guessed from a track with no album name.
+        // A named file with one track is a single — "type à préciser" on twelve rows was a fact
+        // the catalogue already had — and the kind menu still overrides that in both directions.
+        assertEquals(ReleaseKind.UNKNOWN, albumGroups(listOf(track("1", album = ""))).single().kind)
         assertEquals(ReleaseKind.SINGLE, albumGroups(listOf(track("1"))).single().kind)
         assertEquals(ReleaseKind.EP, albumGroups(listOf(track("1").copy(releaseKind = ReleaseKind.EP))).single().kind)
         assertEquals(ReleaseKind.MIXTAPE, ReleaseKind.fromTag("album;mixtape/street"))
@@ -173,12 +175,14 @@ class CatalogTest {
         val two = one.copy(id = "2", albumId = 2, albumArtist = "Second")
         assertEquals(2, albumGroups(listOf(one, two)).size)
     }
-    @Test fun genericEditionMarkersNeedSharedRecordingEvidenceAndDoNotStripLiveOrRemixAlbumNames() {
+    @Test fun aDeluxeEditionIsTheSameTitleWhileLiveAndRemixesAreNot() {
         val one = track("1").copy(recordingId = mb1)
         val copy = one.copy(id = "2", albumId = 2, album = "${one.album} (Deluxe Edition)")
+        // Same base title, same main artist: one release, and the edition part does not rename it.
         val group = albumGroups(listOf(copy, one)).single()
         assertEquals(one.album, group.name); assertEquals(1, group.tracks.size)
-        assertEquals(2, albumGroups(listOf(one, copy.copy(recordingId = ""))).size)
+        assertEquals(2, group.editions.size)
+        // A live and a remix are different titles, so they stay different releases.
         assertEquals(2, albumGroups(listOf(one, copy.copy(album = "${one.album} (Live)"))).size)
         assertEquals(2, albumGroups(listOf(one, copy.copy(album = "${one.album} (Remixes)"))).size)
     }
@@ -199,8 +203,11 @@ class CatalogTest {
         assertEquals("1:one feat. two", one.albumKey); assertEquals("One feat. Two", one.artist)
     }
     @Test fun unknownAlbumsAreNotAllCombinedIntoOneInventedRelease() {
+        // Two different files that both say "Album inconnu" are two records: the title proves
+        // nothing there, so the new "same title" rule must not touch them.
         val one = track("1", album = "Album inconnu")
         assertEquals(2, albumGroups(listOf(one, one.copy(id = "2"))).size)
+        assertEquals(1, albumGroups(listOf(one, one.copy(id = "2", albumId = 1, number = 2))).size)
     }
 
     @Test fun aSavedRepresentativeChoiceAndANewNativeEditionKeepOneStableGroupId() {

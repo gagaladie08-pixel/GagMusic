@@ -183,8 +183,13 @@ data class CatalogChoices(
      * so no repair can recover the `É`: only the reader knows it. The file itself is never
      * rewritten — GagMusic does not write into your audio — and the key is the edition, so a
      * rename cannot merge two releases that the tags keep apart.
+     *
+     * Each entry is JSON: `shown` is the title to display, `known` the tag title it replaces. The
+     * second half is what lets a correction outlive an edit of the files.
      */
     val names: Map<String, String> = emptyMap(),
+    /** Tag title → correction, so a new edition key still finds the title the reader wrote. */
+    val knownNames: Map<String, String> = emptyMap(),
 )
 /**
  * One card per artist **name**, with every MusicBrainz id seen on the way kept aside.
@@ -201,6 +206,13 @@ data class ArtistGroup(val id: String, val name: String, val tracks: List<Track>
                        val ids: List<String> = emptyList(), val ambiguousMbid: Boolean = false,
                        /** Spellings found in the files, kept raw so the diagnostic can show them. */
                        val spellings: List<String> = emptyList())
+/** The title chosen for an edition, read from the stored JSON, or null when none was written. */
+internal fun CatalogChoices.shownName(edition: String, tagTitle: String): String? {
+    val raw = names[edition] ?: knownNames[tagTitle]?.let { names[it] } ?: return null
+    val shown = runCatching { org.json.JSONObject(raw).optString("shown") }.getOrNull()
+        ?: raw.takeIf { !it.startsWith("{") }
+    return shown?.takeIf { it.isNotBlank() }
+}
 data class AlbumEdition(val id: String, val name: String, val artist: String, val tracks: List<Track>, val kind: ReleaseKind,
                         val artistCredits: List<ArtistCredit> = emptyList(),
                         /** Written by hand for this edition; `name` keeps the value from the tags. */
@@ -399,7 +411,7 @@ fun albumGroups(tracks: List<Track>, choices: CatalogChoices = CatalogChoices())
             songs.sortedWith(compareBy<Track> { it.discNumber }.thenBy { it.number }.thenBy { it.title.normalized() }.thenBy { it.id }),
             choices.kinds[id] ?: choices.kinds[songs.first().albumKey] ?: tagged,
             nativeCredits ?: ArtistCredits.parse(artist),
-            choices.names[id]?.takeIf { it.isNotBlank() })
+            choices.shownName(id, songs.first().album).takeIf { it != songs.first().album })
     }
     return AlbumFamilies.group(editions, choices).map { bucket ->
         val versions = bucket.editions
@@ -431,13 +443,14 @@ fun albumGroups(tracks: List<Track>, choices: CatalogChoices = CatalogChoices())
         val kinds = ordered.map { it.kind }.filter { it != ReleaseKind.UNKNOWN }.distinct()
         // The card shows the name of the edition it displays: a title corrected by hand must
         // appear, and a corrected original must not be hidden behind an uncorrected reissue.
-        AlbumGroup(bucket.id, ordered.firstOrNull { it.customName != null }?.customName ?: representative.name,
+        AlbumGroup(bucket.id, (ordered.firstOrNull { it.customName != null } ?: representative).displayName,
             representative.artist, unique, ordered, original.id, representative.id,
             choices.kinds[bucket.id] ?: AlbumFamilies.requestedKind(ordered)
                 // One track is a single: no album holds one song, and twelve rows saying "type à
                 // préciser" made the row unreadable for a fact the catalogue already has. The kind
                 // menu still overrides this in both directions.
-                ?: if (unique.size == 1 && ordered.all { it.tracks.size == 1 }) ReleaseKind.SINGLE
+                ?: if (unique.size == 1 && ordered.all { it.tracks.size == 1 } && representative.name.isNotBlank() &&
+                    AlbumFamilies.titleKey(representative.name) !in AlbumFamilies.nameless) ReleaseKind.SINGLE
                 else if (kinds.size == 1) kinds.first() else if (ordered.size == 1) representative.kind else ReleaseKind.UNKNOWN,
             family?.id, family == null && (ordered.size > 1 || bucket.id != representative.id), bucket.reason)
     }.sortedBy { it.name.normalized() }

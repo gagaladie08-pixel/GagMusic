@@ -19,11 +19,15 @@ class AlbumDisplayNameTest {
         size = 1, mimeType = "audio/mpeg",
     )
 
+    /** What the database writes: the title to display, and the tag title it replaces. */
+    private fun stored(shown: String, known: String) =
+        org.json.JSONObject().put("shown", shown).put("known", known).toString()
+
     @Test
     fun `a correction is displayed instead of the tag value`() {
         val songs = listOf(track("1", "DestinÃŠe Supremacy"), track("2", "DestinÃŠe Supremacy"))
         val edition = albumGroups(songs).single().editions.single()
-        val corrected = albumGroups(songs, CatalogChoices(names = mapOf(edition.id to "Destinée Supremacy"))).single()
+        val corrected = albumGroups(songs, CatalogChoices(names = mapOf(edition.id to stored("Destinée Supremacy", "DestinÃŠe Supremacy")))).single()
         assertEquals("Destinée Supremacy", corrected.name)
         // The tag value is still there, so "Rétablir" has something to restore.
         assertEquals("DestinÃŠe Supremacy", corrected.representative.name)
@@ -35,20 +39,23 @@ class AlbumDisplayNameTest {
         // Different albums, different ids, no shared release group: two releases, before and after.
         val songs = listOf(track("1", "DestinÃŠe Supremacy", 1), track("2", "Destinee Supremacy", 2))
         assertEquals(2, albumGroups(songs).size)
-        val choices = CatalogChoices(names = albumGroups(songs).flatMap { it.editions }.associate { it.id to "Destinée Supremacy" })
+        val choices = CatalogChoices(
+            names = albumGroups(songs).flatMap { it.editions }.associate { it.id to stored("Destinée Supremacy", it.name) },
+            knownNames = mapOf("DestinÃŠe Supremacy" to "one", "Destinee Supremacy" to "two"),
+        )
         // Naming both releases the same thing, with the same main artist, is a decision the
         // reader took by typing: the two rows become one. Correcting only one merges nothing.
         val renamed = albumGroups(songs, choices)
         assertEquals(1, renamed.size)
-        renamed.forEach { assertEquals("Destinée Supremacy", it.name) }
-        assertEquals(2, renamed.map { it.id }.distinct().size)
+        assertEquals("Destinée Supremacy", renamed.single().name)
+        assertEquals(2, renamed.single().editions.size)
     }
 
     @Test
     fun `correcting only one of two names merges nothing`() {
         val songs = listOf(track("1", "DestinÃŠe Supremacy", 1), track("2", "Destinee Supremacy", 2))
-        val first = albumGroups(songs).first { it.name.startsWith("Destin") }
-        val choices = CatalogChoices(names = mapOf(first.editions.first().id to "Destinée Supremacy"))
+        val first = albumGroups(songs).first { it.editions.first().name.startsWith("Destin") }
+        val choices = CatalogChoices(names = mapOf(first.editions.first().id to stored("Destinée Supremacy", first.editions.first().name)))
         val renamed = albumGroups(songs, choices)
         assertEquals(2, renamed.size)
         assertEquals(listOf("Destinee Supremacy", "Destinée Supremacy"), renamed.map { it.name }.sorted())
@@ -58,7 +65,7 @@ class AlbumDisplayNameTest {
     fun `a blank correction falls back to the file`() {
         val songs = listOf(track("1", "DestinÃŠe Supremacy"))
         val edition = albumGroups(songs).single().editions.single()
-        val group = albumGroups(songs, CatalogChoices(names = mapOf(edition.id to ""))).single()
+        val group = albumGroups(songs, CatalogChoices(names = mapOf(edition.id to stored("", "DestinÃŠe Supremacy")))).single()
         assertEquals("DestinÃŠe Supremacy", group.name)
         assertNotEquals("", group.name)
     }

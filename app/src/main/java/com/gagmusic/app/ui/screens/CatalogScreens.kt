@@ -632,7 +632,9 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
     // A title corrected here changes what is displayed and nothing else: the file keeps its
     // tags, and the same release keeps its identity, so nothing merges behind the change.
     renaming?.let { album ->
-        var value by remember(album.id) { mutableStateOf(album.name) }
+        // The field starts from the tag title, not from the correction: this is where the reader
+        // fixes a title, and seeing their own correction again would hide the mistake.
+        var value by remember(album.id) { mutableStateOf(album.representative.name) }
         AlertDialog(
             onDismissRequest = { renaming = null },
             title = { Text("Nom de la sortie") },

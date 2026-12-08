@@ -11,6 +11,8 @@ internal object AlbumFamilies {
         Requested("the-fame", "lady gaga", "the fame", setOf("the fame", "the fame monster")),
         Requested("future-nostalgia", "dua lipa", "future nostalgia", setOf("future nostalgia", "future nostalgia moonlight edition", "future nostalgia the moonlight edition")),
     )
+    /** Titles that carry no identity: a file saying "album inconnu" is not a release title. */
+    internal val nameless = setOf("album inconnu", "unknown album", "album", "inconnu", "unknown")
     private val editionWords = Regex("(?i)(?:deluxe(?: edition)?|expanded(?: edition)?|special edition|bonus(?: tracks| edition)?|(?:[0-9]+(?:st|nd|rd|th|e|ème)? )?anniversary(?: edition)?|reissue|réédition|(?:[0-9]{4} )?remaster(?:ed)?(?: edition)?)")
     private val trailingGroup = Regex("\\s*(?:\\(|\\[)([^()\\[\\]]+)(?:\\)|\\])\\s*$")
     private val trailingDash = Regex("\\s+[—–-]\\s+([^—–]+)$")
@@ -80,7 +82,11 @@ internal object AlbumFamilies {
             //
             // SINGLE is deliberately not excluded: a single and its album reissue carry the same
             // name and are the same release seen twice, which is exactly what was asked for.
-            versions.indices.filter(::allowed).groupBy { titleKey(versions[it].displayName) }.filterKeys { it.isNotBlank() }.values.forEach { indices ->
+            // A title that names no record — "Album inconnu", "Unknown Album" — is not evidence of
+            // anything, and such files keep their own card. Their `editionKey` already isolates
+            // them; this only says the rule did not need to be told twice.
+            versions.indices.filter(::allowed).groupBy { titleKey(versions[it].displayName) }
+                .filterKeys { it.isNotBlank() && it !in nameless }.values.forEach { indices ->
                 indices.forEachIndexed { at, a -> indices.drop(at + 1).forEach { b ->
                     val one = versions[a]; val two = versions[b]
                     val suitable = one.kind != ReleaseKind.COMPILATION && two.kind != ReleaseKind.COMPILATION
