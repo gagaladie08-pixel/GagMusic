@@ -53,10 +53,9 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
     val preferenceKey = if (artists) "artists_sort" else "albums_sort"
     var query by rememberSaveable(artists) { mutableStateOf("") }
     var searching by rememberSaveable(artists) { mutableStateOf(false) }
-    // The artists index opens as a list. A wall of cards makes 412 artists a scroll through
-    // decoration before the first name is read; rows show twelve names per screen instead of
-    // four, and the switch is one icon away. Remembered like the sort is.
-    var listMode by rememberSaveable(artists) { mutableStateOf(preferences.getBoolean("artists_view_list", true)) }
+    // Both indexes open as a list of rows: names, figures, and twelve entries per screen.
+    // The grid is the dense view, four columns, for finding a face rather than a figure.
+    var listMode by rememberSaveable(artists) { mutableStateOf(preferences.getBoolean("catalog_view_list", true)) }
     var sortName by rememberSaveable(artists) { mutableStateOf(preferences.getString(preferenceKey, CatalogSort.NAME_ASC.name)!!) }
     val sort = runCatching { CatalogSort.valueOf(sortName) }.getOrDefault(CatalogSort.NAME_ASC)
     var sortOpen by remember { mutableStateOf(false) }
@@ -136,8 +135,8 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
                 // a grid means "show me cards", a list means "show me rows".
                 IconButton({
                     listMode = !listMode
-                    preferences.edit().putBoolean("artists_view_list", listMode).apply()
-                }, Modifier.testTag(if (artists) "artists_view_toggle" else "albums_view_toggle")) {
+                    preferences.edit().putBoolean("catalog_view_list", listMode).apply()
+                }, Modifier.testTag("catalog_view_toggle")) {
                     Icon(if (listMode) Icons.Outlined.GridView else Icons.Outlined.ViewList, if (listMode) "Afficher en grille" else "Afficher en liste")
                 }
                 if (!artists) Box {
@@ -196,28 +195,53 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
                 }
             }
         } else {
-            LazyVerticalGrid(
-                GridCells.Fixed(2),
-                Modifier.fillMaxSize().testTag(if (artists) "artist_catalog" else "album_catalog"),
-                contentPadding = PaddingValues(bottom = 24.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                if (artists) items(artistResults.size, key = { index -> artistResults[index].id }) { index ->
-                    val group = artistResults[index]
-                    Box(Modifier.padding(start = if (index % 2 == 0) 20.dp else 0.dp, end = if (index % 2 != 0) 20.dp else 0.dp)) {
-                        EntityCard(group.name, "${plural(group.tracks.size, "titre")} · ${plural(releasesOf(group), "sortie")}", artistNote(group, data).portrait, artist = true, selected = group.id in selected,
-                            onClick = { if (selected.isNotEmpty()) select(group.id) else onArtist(group.id) }, onLongClick = { select(group.id) }, onNext = { vm.next(group.tracks) }, onInfo = { info = "${group.name}\n${group.tracks.size} morceaux locaux\n${totalDurationLabel(group.tracks.sumOf { it.durationMs })}" })
+            // Four columns on a 360 dp phone leaves a 71 dp cell: the circle stays a
+            // comfortable target, the badge keeps its fixed size, and the name borrows the
+            // gutter so that "Michael Jackson" still fits whole.
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val gutter = 10.dp
+                val cell = ((maxWidth - 24.dp - gutter * 3) / 4).coerceAtLeast(56.dp)
+                // The badge answers the sort: titles when titles are sorted, plays when plays are.
+                val badgeCountsPlays = sort == CatalogSort.MOST_PLAYS
+                LazyVerticalGrid(
+                    GridCells.Fixed(4),
+                    Modifier.fillMaxSize().testTag(if (artists) "artist_catalog" else "album_catalog"),
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(gutter),
+                    verticalArrangement = Arrangement.spacedBy(22.dp),
+                ) {
+                    if (artists) items(artistResults.size, key = { index -> artistResults[index].id }) { index ->
+                        val group = artistResults[index]
+                        val plays = playsOf(group)
+                        ArtistGridCard(
+                            name = group.name,
+                            portrait = artistNote(group, data).portrait,
+                            badge = compactCount(if (badgeCountsPlays) plays else group.tracks.size),
+                            badgeLabel = if (badgeCountsPlays) plural(plays, "écoute") else plural(group.tracks.size, "titre"),
+                            circle = cell,
+                            gutter = gutter,
+                            selected = group.id in selected,
+                            onClick = { if (selected.isNotEmpty()) select(group.id) else onArtist(group.id) },
+                            onLongClick = { select(group.id) },
+                        )
+                    } else items(albumResults.size, key = { index -> albumResults[index].id }) { index ->
+                        val group = albumResults[index]
+                        AlbumGridCard(
+                            name = group.name,
+                            artist = group.artist,
+                            artwork = group.artwork,
+                            badge = compactCount(group.tracks.size),
+                            badgeLabel = plural(group.tracks.size, "titre"),
+                            cell = cell,
+                            gutter = gutter,
+                            selected = group.id in selected,
+                            onClick = { if (selected.isNotEmpty()) select(group.id) else onAlbum(group.id) },
+                            onLongClick = { select(group.id) },
+                        )
                     }
-                } else items(albumResults.size, key = { index -> albumResults[index].id }) { index ->
-                    val group = albumResults[index]
-                    Box(Modifier.padding(start = if (index % 2 == 0) 20.dp else 0.dp, end = if (index % 2 != 0) 20.dp else 0.dp)) {
-                        EntityCard(group.name, "${group.artist}\n${group.kind.label} · ${plural(group.tracks.size, "titre")} · ${plural(group.editions.size, "édition")}", group.artwork, selected = group.id in selected,
-                            onClick = { if (selected.isNotEmpty()) select(group.id) else onAlbum(group.id) }, onLongClick = { select(group.id) }, onNext = { vm.next(group.tracks) }, onInfo = { info = albumInformation(group) }, onPlay = { vm.play(group.tracks) })
+                    if ((artists && artistResults.isEmpty()) || (!artists && albumResults.isEmpty())) item(span = { GridItemSpan(4) }) {
+                        EmptyState(if (query.isBlank()) "Aucun ${if (artists) "artiste" else "album"} local" else "Aucun résultat", "Les métadonnées de vos fichiers musicaux apparaîtront ici. Les types inconnus restent à préciser, sans classement inventé.", if (artists) Icons.Outlined.PersonOutline else Icons.Outlined.Album)
                     }
-                }
-                if ((artists && artistResults.isEmpty()) || (!artists && albumResults.isEmpty())) item(span = { GridItemSpan(2) }) {
-                    EmptyState(if (query.isBlank()) "Aucun ${if (artists) "artiste" else "album"} local" else "Aucun résultat", "Les métadonnées de vos fichiers musicaux apparaîtront ici. Les types inconnus restent à préciser, sans classement inventé.", if (artists) Icons.Outlined.PersonOutline else Icons.Outlined.Album)
                 }
             }
         }

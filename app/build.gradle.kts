@@ -24,8 +24,10 @@ android {
         // the selection bar and the compact library header.
         // 0.8.0 — the artists index as rows, a view switch, sorting by plays, and the artist
         // banner that opens on the artwork and folds into one bar under the finger.
-        versionCode = 16
-        versionName = "0.8.0"
+        // 0.8.1 — the dense grid at four columns: a fixed badge that answers the active sort,
+        // a name that borrows the gutter, and initials where a portrait is missing.
+        versionCode = 17
+        versionName = "0.8.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
     }

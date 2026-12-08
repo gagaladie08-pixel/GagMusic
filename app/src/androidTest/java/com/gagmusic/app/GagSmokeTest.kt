@@ -90,17 +90,19 @@ class GagSmokeTest {
         compose.onNodeWithTag("artist_catalog_list").assertExists()
         compose.onNodeWithTag("artist_catalog").assertDoesNotExist()
         compose.onNodeWithTag("catalog_figures").assertExists()
-        compose.onNodeWithTag("artists_view_toggle").performClick()
+        compose.onNodeWithTag("catalog_view_toggle").performClick()
         compose.onNodeWithTag("artist_catalog").assertExists()
         compose.onNodeWithTag("artist_catalog_list").assertDoesNotExist()
-        assertFalse(context.getSharedPreferences("gagmusic_catalog", 0).getBoolean("artists_view_list", true))
+        // Four columns, and a badge that answers the sort: titles here, plays after a switch.
+        compose.onAllNodesWithTag("grid_card_Test local").onFirst().assertExists()
+        assertFalse(context.getSharedPreferences("gagmusic_catalog", 0).getBoolean("catalog_view_list", true))
         compose.activityRule.scenario.recreate()
         compose.waitForIdle()
         compose.onNodeWithTag("navigation").performScrollToNode(hasTestTag("tab_2"))
         compose.onNodeWithTag("tab_2").performClick()
         compose.onNodeWithTag("artist_catalog").assertExists()
         // Put the list back: the rest of the suite expects the default screen.
-        compose.onNodeWithTag("artists_view_toggle").performClick()
+        compose.onNodeWithTag("catalog_view_toggle").performClick()
         compose.onNodeWithTag("artist_catalog_list").assertExists()
     }
 

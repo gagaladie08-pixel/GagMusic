@@ -163,6 +163,15 @@ fun durationLabel(ms: Long): String {
     else "%d:%02d".format(seconds / 60, seconds % 60)
 }
 
+/**
+ * A count as it appears in a badge: one to three digits stay whole, beyond that it is
+ * abbreviated. "1284 titres" would need a badge the size of the picture at four columns.
+ */
+fun compactCount(value: Int, locale: java.util.Locale = java.util.Locale.FRENCH): String {
+    val n = value.coerceAtLeast(0)
+    return if (n < 1000) "$n" else String.format(locale, "%.1f k", n / 1000.0).replace(".0 k", " k")
+}
+
 fun totalDurationLabel(ms: Long): String {
     val minutes = ms.coerceAtLeast(0) / 60_000
     return if (minutes >= 60) "${minutes / 60} h ${minutes % 60} min" else "$minutes min"
