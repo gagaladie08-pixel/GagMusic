@@ -82,6 +82,21 @@ class LibraryComponentsTest {
         assertEquals("Z", picks.last())
     }
 
+    @Test fun theRailKeepsWorkingOnceADragIsCancelled() {
+        val picks = mutableListOf<String>()
+        compose.setContent {
+            GagTheme(themeCatalog.first(), effects = false) {
+                AlphabetRail(buckets = listOf("A", "B", "C"), active = false, onPick = { picks += it })
+            }
+        }
+        // An interrupted gesture (a notification shade pulled down, a call) must not leave
+        // the bubble frozen on screen or swallow the next touch.
+        compose.onNodeWithTag("alphabet_rail").performTouchInput { down(center); cancel() }
+        picks.clear()
+        compose.onNodeWithTag("alphabet_rail").performTouchInput { down(center); up() }
+        assertEquals("B", picks.lastOrNull())
+    }
+
     @Test fun anEmptyRailDrawsNothingInsteadOfAnEmptyDarkStripe() {
         compose.setContent {
             GagTheme(themeCatalog.first(), effects = false) {
