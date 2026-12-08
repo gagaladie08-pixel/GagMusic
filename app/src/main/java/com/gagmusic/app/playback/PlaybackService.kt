@@ -11,6 +11,8 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 import androidx.media3.session.MediaSessionService
 import com.gagmusic.app.MainActivity
 import com.gagmusic.app.GagApplication
@@ -137,6 +139,19 @@ class PlaybackService : MediaSessionService() {
         }
         val intent = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         session = MediaSession.Builder(this, player).setSessionActivity(intent).setCallback(object : MediaSession.Callback {
+            /**
+             * Hand the queue back when the system asks to resume the session.
+             *
+             * A headset reconnecting, Android Auto attaching, a watchdog restarting the media
+             * session: all of them ask the service what was playing. Answering with the queue
+             * and its position means the headset's pause and skip buttons act on the music from
+             * the first press, instead of finding an empty player and doing nothing.
+             */
+            override fun onPlaybackResumption(session: MediaSession, controller: MediaSession.ControllerInfo): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+                val items = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }
+                if (items.isEmpty()) return Futures.immediateFailedFuture(UnsupportedOperationException("Aucune file à reprendre."))
+                return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(items, player.currentMediaItemIndex, player.currentPosition))
+            }
             override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
                 return if (controller.uid == android.os.Process.myUid() || controller.isTrusted) super.onConnect(session, controller)
                 else MediaSession.ConnectionResult.reject()

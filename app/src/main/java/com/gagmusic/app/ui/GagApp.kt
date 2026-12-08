@@ -109,6 +109,11 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
     }
     BackHandler(route.isNotEmpty() || tab != INITIAL_TAB || artistId != null || albumId != null || playlistId != null) { goBack() }
     val actions = TrackActions(menu = { menuTrack = it }, info = { infoTrack = it }, add = { addTracks = it }, delete = { deleteTracks = it })
+    // The mini player can be dropped out of the way by a downward drag. It comes back with the
+    // next track or from the full player; keeping it hidden across a restart would be a state
+    // the user cannot see and would have to hunt for.
+    var miniHidden by rememberSaveable { mutableStateOf(false) }
+    var miniQueue by remember { mutableStateOf(false) }
     val current = playable.firstOrNull { it.id == playback.currentId }
     GagTheme(settings.universe, settings.effects) {
         Box(Modifier.fillMaxSize().testTag("app_window")) {
@@ -131,7 +136,13 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
             }, bottomBar = {
                 Column(Modifier.navigationBarsPadding().background(LocalUniverse.current.background)) {
                     val current = playable.firstOrNull { it.id == playback.currentId }
-                    if (current != null && !playerOpen) MiniPlayer(current, playback, vm) { presentation = presentation.openManually() }
+                    if (current != null && !playerOpen) MiniPlayer(
+                        track = current, playback = playback, vm = vm,
+                        onOpen = { presentation = presentation.openManually() },
+                        onQueue = { miniQueue = true },
+                        collapsed = miniHidden,
+                        onCollapsedChange = { miniHidden = it },
+                    )
                     HorizontalDivider(color = LocalUniverse.current.primary.copy(alpha = .2f))
                     LazyRow(Modifier.fillMaxWidth().testTag("navigation"), contentPadding = PaddingValues(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                         itemsIndexed(mainTabs) { index, item ->
@@ -233,6 +244,19 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                 onDismiss = { presentation = presentation.dismiss() }, onMenu = { menuTrack = current }, onAdd = { addTracks = listOf(current) },
                 onEditLyrics = { editingLyrics = current }, onLyricsInfo = { lyricsInfo = current },
                 blocked = menuTrack != null || addTracks != null || editingLyrics != null || infoTrack != null || lyricsInfo != null || deleteTracks != null || enrichment != null)
+        }
+        // The queue, from the mini player: the same sheet the full player opens, so there is one
+        // list of gestures to learn. A long press on the cover is the smallest possible door.
+        if (miniQueue) ModalBottomSheet(onDismissRequest = { miniQueue = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+            val all = playable.associateBy { it.id }
+            QueueSheet(
+                queue = playback.queue, currentIndex = playback.index, byId = all,
+                positionMs = playback.position, repeatProgress = playback.repeatProgress,
+                onJump = { vm.jumpTo(it) }, onMove = { from, to -> vm.moveInQueue(from, to) },
+                onPlayNext = { index -> playback.queue.getOrNull(index)?.let { id -> all[id]?.let { vm.next(listOf(it)) } } },
+                onRemove = { vm.removeFromQueue(it) }, onCleanDuplicates = { vm.cleanQueueDuplicates() },
+                onDismiss = { miniQueue = false },
+            )
         }
         menuTrack?.let { track -> TrackMenu(track, tab == 4 && playlistId != null, vm, { menuTrack = null }, { infoTrack = track }, { addTracks = listOf(track) }, { val matches = artists.filter { group -> group.tracks.any { it.id == track.id } }; if (matches.size == 1) openArtist(matches.single().id) else artistChoiceTrack = track }, { openAlbum(albums.firstOrNull { it.containsTrack(track.id) }?.id ?: track.albumKey) }, { deleteTracks = listOf(track) }, { playlistId?.let { removeTrack = it to track.id } }, onOnlineLyrics = { enrichment = EnrichmentRequest(EnrichmentMode.LYRICS, track) }, onCatalog = { enrichment = EnrichmentRequest(EnrichmentMode.CATALOG, track) }, onCover = { enrichment = EnrichmentRequest(EnrichmentMode.COVERS, track) },
             hasLyrics = lyricsFor(track.id).original.isNotBlank(), onTranslateLyrics = { enrichment = EnrichmentRequest(EnrichmentMode.TRANSLATE, track) },

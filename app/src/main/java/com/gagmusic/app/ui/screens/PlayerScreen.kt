@@ -4,7 +4,8 @@ package com.gagmusic.app.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -16,7 +17,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -32,6 +35,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
+import com.gagmusic.app.data.durationLabel
 import com.gagmusic.app.MainViewModel
 import com.gagmusic.app.PlaybackUi
 import com.gagmusic.app.data.*
@@ -41,31 +45,157 @@ import com.gagmusic.app.ui.gestures.lyricsPageAfterSwipe
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 
+/**
+ * The mini player, and what it is allowed to promise.
+ *
+ * A strip of eleven hundred pixels of text and three buttons is the least useful part of the
+ * screen, so the cover is used as the surface itself: blurred, darkened, blurred copy of the
+ * artwork as the background, with the same cover at normal size on the left. The row stays
+ * 88 dp tall — a bigger bar steals its height from the list above it forever.
+ *
+ * Gestures a thumb finds without aiming: vertical drag collapses or opens the bar (it comes
+ * back with the next track), horizontal drag skips, a long press on the cover opens the queue,
+ * and the progress bar is scrubbable — seeking never requires opening the full player.
+ *
+ * The time shown is the one people ask for: what is left, plus the place in the queue.
+ */
 @Composable
-fun MiniPlayer(track: Track, playback: PlaybackUi, vm: MainViewModel, onOpen: () -> Unit) {
+fun MiniPlayer(
+    track: Track,
+    playback: PlaybackUi,
+    vm: MainViewModel,
+    onOpen: () -> Unit,
+    onQueue: () -> Unit = {},
+    collapsed: Boolean = false,
+    onCollapsedChange: (Boolean) -> Unit = {},
+) {
     var dx by remember { mutableFloatStateOf(0f) }
     var dy by remember { mutableFloatStateOf(0f) }
-    Surface(color = LocalUniverse.current.surface, tonalElevation = 0.dp, modifier = Modifier.fillMaxWidth().testTag("mini_player").clickable(onClick = onOpen).pointerInput(track.id) {
-        detectDragGestures(onDragEnd = {
-            if (abs(dx) > 60.dp.toPx() && abs(dx) > abs(dy)) { if (dx < 0) vm.forward() else vm.previous() }
-            else if (dy < -45.dp.toPx()) onOpen()
-            dx = 0f; dy = 0f
-        }, onDragCancel = { dx = 0f; dy = 0f }) { change, amount -> change.consume(); dx += amount.x; dy += amount.y }
-    }) {
-        Column {
-            Row(Modifier.fillMaxWidth().heightIn(min = 74.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f).clickable(onClick = onOpen).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Artwork(track.artwork, track.title, Modifier.size(48.dp))
+    var scrubbing by remember { mutableStateOf(false) }
+    var scrubTo by remember { mutableFloatStateOf(0f) }
+    var drag by remember { mutableFloatStateOf(0f) }
+    val universe = LocalUniverse.current
+    val duration = playback.duration
+    val fraction = if (duration > 0) (playback.position.toFloat() / duration).coerceIn(0f, 1f) else 0f
+    // The strip is hidden as soon as the movement is downward. It comes back on the next
+    // track: hiding is a request for quiet, not a permanent setting.
+    LaunchedEffect(track.id) { if (collapsed) onCollapsedChange(false) }
+    // The height is animated rather than switched: a bar that appears and disappears in one
+    // frame makes the whole list jump under the finger.
+    val height by animateDpAsState(if (collapsed) 0.dp else 88.dp, tween(180), label = "mini_player_height")
+
+    Surface(color = Color.Transparent, tonalElevation = 0.dp, modifier = Modifier.fillMaxWidth().height(height)) {
+        Box(
+            Modifier.fillMaxWidth()
+                .testTag("mini_player")
+                .pointerInput(track.id) {
+                    detectDragGestures(
+                        onDragEnd = {
+                            when {
+                                scrubbing -> { vm.seek((scrubTo * duration).toLong()); scrubbing = false }
+                                abs(dx) > 60.dp.toPx() && abs(dx) > abs(dy) -> if (dx < 0) vm.forward() else vm.previous()
+                                // Down collapses, up opens: the two directions a bar can mean.
+                                dy < -45.dp.toPx() -> onOpen()
+                                dy > 45.dp.toPx() -> onCollapsedChange(true)
+                            }
+                            dx = 0f; dy = 0f; drag = 0f
+                        },
+                        onDragCancel = { dx = 0f; dy = 0f; scrubbing = false; drag = 0f },
+                    ) { change, amount ->
+                        change.consume()
+                        if (scrubbing) {
+                            // A scrub is read from the finger's distance from the left edge,
+                            // which is what the bar is; the drag itself carries no fraction.
+                            scrubTo = (change.position.x / size.width).coerceIn(0f, 1f)
+                        } else {
+                            dx += amount.x; dy += amount.y
+                        }
+                    }
+                },
+        ) {
+            // The artwork *is* the surface: a blurred, darkened enlargement of the very cover
+            // that is playing. No new image is fetched — the same source is drawn twice.
+            if (track.artwork.isNotEmpty()) {
+                AsyncImage(
+                    model = track.artwork, contentDescription = null,
+                    modifier = Modifier.matchParentSize().graphicsLayer { scaleX = 1.6f; scaleY = 1.6f; alpha = .55f }
+                        .blur(26.dp),
+                    contentScale = ContentScale.Crop,
+                )
+            }
+            Box(Modifier.matchParentSize().background(universe.background.copy(alpha = .72f)))
+            Column {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // The cover opens the queue on a long press and the player on a tap: two
+                    // gestures where a menu would need a third.
+                    Box(Modifier.pointerInput(track.id) {
+                        detectTapGestures(onTap = { onOpen() }, onLongPress = { onQueue() })
+                    }) {
+                        // A slow turn while the track plays, frozen in place when it stops. The
+                        // corner radius is kept, so it reads as a disc inside its sleeve.
+                        val spin = rememberInfiniteTransition(label = "mini_spin")
+                        val angle by spin.animateFloat(
+                            initialValue = 0f, targetValue = 360f,
+                            animationSpec = infiniteRepeatable(tween(24_000, easing = LinearEasing)),
+                            label = "mini_angle",
+                        )
+                        Artwork(
+                            track.artwork, track.title,
+                            Modifier.size(56.dp).graphicsLayer { rotationZ = if (playback.playing) angle else angle * 0f },
+                        )
+                    }
                     Spacer(Modifier.width(12.dp))
-                    Column {
+                    Column(Modifier.weight(1f).clickable(onClick = onOpen)) {
                         Text(track.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(track.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            if (track.album.isBlank()) track.artist else "${track.artist} · ${track.album}",
+                            style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            color = universe.text.copy(alpha = .78f),
+                        )
+                    }
+                    IconButton(vm::previous, Modifier.size(44.dp)) { Icon(Icons.Outlined.SkipPrevious, "Morceau précédent") }
+                    IconButton(vm::toggle, Modifier.size(48.dp)) { Icon(if (playback.playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, if (playback.playing) "Pause" else "Lecture") }
+                    IconButton(vm::forward, Modifier.size(44.dp)) { Icon(Icons.Outlined.SkipNext, "Morceau suivant") }
+                }
+                // Scrubbable: a drag on the bar seeks, a tap jumps. The hit area is 24 dp tall
+                // around a 3 dp line, because a 3 dp target cannot be hit with a thumb.
+                Box(
+                    Modifier.fillMaxWidth().height(24.dp)
+                        .pointerInput(duration) {
+                            detectTapGestures { offset -> if (duration > 0) vm.seek((offset.x / size.width * duration).toLong()) }
+                        }
+                        .pointerInput(duration) {
+                            detectHorizontalDragGestures(
+                                onDragStart = { scrubbing = true; scrubTo = fraction },
+                                onDragEnd = { vm.seek((scrubTo * duration).toLong()); scrubbing = false },
+                                onDragCancel = { scrubbing = false },
+                            ) { change, _ -> change.consume(); scrubTo = (change.position.x / size.width).coerceIn(0f, 1f) }
+                        },
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Box(Modifier.fillMaxWidth().height(3.dp).background(universe.primary.copy(alpha = .18f)))
+                    Box(
+                        Modifier.fillMaxWidth(if (scrubbing) scrubTo else fraction).height(3.dp)
+                            .background(universe.accent),
+                    )
+                    // The time sits at the right of the bar, in the empty quarter that the
+                    // blurred cover leaves legible; "remaining" is the question a listener asks.
+                    Row(Modifier.fillMaxWidth().padding(end = 12.dp), horizontalArrangement = Arrangement.End) {
+                        Text(
+                            if (duration > 0) {
+                                val left = ((if (scrubbing) scrubTo else fraction) * duration).toLong()
+                                if (playback.queue.size > 1) "${durationLabel(duration - left)} · ${playback.index + 1}/${playback.queue.size}"
+                                else durationLabel(duration - left)
+                            } else "",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = universe.text.copy(alpha = .7f),
+                        )
                     }
                 }
-                IconButton(vm::toggle, Modifier.size(48.dp)) { Icon(if (playback.playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, if (playback.playing) "Pause" else "Lecture") }
-                IconButton(vm::forward, Modifier.size(48.dp)) { Icon(Icons.Outlined.SkipNext, "Morceau suivant") }
             }
-            LinearProgressIndicator(progress = { if (playback.duration > 0) (playback.position.toFloat() / playback.duration).coerceIn(0f, 1f) else 0f }, modifier = Modifier.fillMaxWidth().height(2.dp), color = LocalUniverse.current.accent, trackColor = LocalUniverse.current.primary.copy(alpha = .15f))
         }
     }
 }

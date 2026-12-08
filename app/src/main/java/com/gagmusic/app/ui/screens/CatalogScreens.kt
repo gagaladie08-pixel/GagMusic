@@ -187,7 +187,6 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
             OutlinedButton({ onAdd(selectedTracks); selected = emptySet() }) { Text("Ajouter à une playlist") }
         }
         if (!artists && selectedAlbums.size > 1) TextButton({ grouping = true }, Modifier.testTag("group_editions")) { Text("Regrouper les éditions") }
-        if (!artists) Notice("Une carte par groupe d’éditions identifié ou confirmé. Relations demandées, identifiants locaux et preuves d’enregistrement partagées ; types lus dans les tags ou choisis localement : un album avec un seul fichier ne devient pas un single. Appui long sur plusieurs cartes pour regrouper leurs éditions.")
         if (columns == 0) {
             if (artists) {
                 val list = rememberKeptListState("catalog_artists")
