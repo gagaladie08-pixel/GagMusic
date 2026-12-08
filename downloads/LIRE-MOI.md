@@ -1,4 +1,4 @@
-# GagMusic 0.8.4
+# GagMusic 0.8.5
 
 Le lien direct ne peut pas fonctionner : le dépôt est **privé**, et GitHub répond 404 à
 toute URL de fichier brut sans session. Un dépôt privé n'a pas de téléchargement public,
@@ -6,10 +6,10 @@ c'est une limite de GitHub, pas un bug de cette version.
 
 Deux façons de récupérer l'APK, toutes deux vérifiables :
 
-1. **Depuis l'espace de travail** : le fichier `downloads/GagMusic-0.8.4.zip` est déjà là,
+1. **Depuis l'espace de travail** : le fichier `downloads/GagMusic-0.8.5.zip` est déjà là,
    il n'y a rien à télécharger.
 2. **Depuis GitHub, connecté** : dans l'arborescence du dépôt, ouvrez le dossier
-   `downloads/`, cliquez sur `GagMusic-0.8.4.zip`, puis sur le bouton de téléchargement de
+   `downloads/`, cliquez sur `GagMusic-0.8.5.zip`, puis sur le bouton de téléchargement de
    la page (l'icône « Download raw file »). C'est une session GitHub authentifiée qui sert
    le fichier, donc seul votre compte peut le lire.
 
@@ -18,13 +18,13 @@ répondent 404 sans lui, même connecté dans le navigateur.
 
 | Élément | Valeur |
 |---|---|
-| ZIP | `GagMusic-0.8.4.zip` |
-| APK dedans | `GagMusic-0.8.4-debug.apk` |
-| Taille du ZIP | 53 270 248 octets |
-| SHA-256 du ZIP | `b2cbdc219a3df7b331cd1f281f3f6ce82327cc7af47ce3cb82aa82d21b204083` |
-| Taille de l'APK | 90 147 045 octets |
-| SHA-256 de l'APK | `27bdd7e54667b7dabf398bdbcba2646dbf5bb007499ca0dcda7a9f69105f7ad9` |
-| versionCode / versionName | 20 / 0.8.4 |
+| ZIP | `GagMusic-0.8.5.zip` |
+| APK dedans | `GagMusic-0.8.5-debug.apk` |
+| Taille du ZIP | 53 286 065 octets |
+| SHA-256 du ZIP | `b16ef3ce2d8f5685bbd60ae8af103af06c7d7bd86b7923057f3357396644ccaf` |
+| Taille de l'APK | 90 163 452 octets |
+| SHA-256 de l'APK | `324daf1459211ec2c35cf6697e897b7db8515d9447cb5e412e84e8fed27b69b9` |
+| versionCode / versionName | 21 / 0.8.5 |
 | Signature | clé de test publique `CN=GagMusic Test Key` (empreinte SHA-256 `29:ED:92:05:6F:E6:BB:F5:73:3F:59:D3:74:F0:9F:81:47:29:76:D8:58:25:6B:E6:94:E2:3B:30:9E:CF:D9:D8`) |
 
 ## Ce qui change
@@ -50,6 +50,21 @@ Cette version touche les artistes : l'onglet qui les liste et la fiche qui s'ouv
   « 53 titres · 21 sorties · 2 h 29 min » — le temps qu'il faudrait pour tout écouter.
   Le nom et les chiffres sont mesurés puis réduits pour tenir sur une ligne : ils ne sont
   jamais coupés au milieu d'un mot.
+- **La fiche est une rangée, pas trois blocs** (0.8.5). Albums, singles et participations
+  tiennent dans une seule bande horizontale, la participation marquée sur sa carte. La
+  bibliothèque de l'artiste suit, ouverte en permanence, avec les lignes de la bibliothèque.
+  Le top 10 passe par un bouton et son propre écran.
+- **Participation veut dire « pas l'artiste principal »** (0.8.5). La règle jugeait chaque
+  crédit : une seule édition créditée autrement faisait basculer tout l'album. Un album ou un
+  single reste dans la fiche quand l'artiste de la page en est l'auteur principal.
+- **Même nom et même artiste principal : une seule sortie** (0.8.5). Le suffixe d'édition ne
+  compte plus, « X » et « X (Deluxe Edition) » se rejoignent. Un live ou un remix garde son
+  titre et sa ligne. « Séparer les éditions » reste au-dessus de la règle et l'annule.
+- **Corriger un nom sans chercher page par page** (0.8.5). `TextEncoding.suggestion` propose
+  `DestinÉe` là où la réparation structurelle ne voyait rien : `ÃŠ` est une séquence UTF-8
+  valide qui vaut `Ê`, pas `É`. La correction survit à un réencodage des fichiers.
+- **Un seul titre, aucun type dans les tags : c'est un single** (0.8.5). Le menu garde les
+  deux sens, et un fichier étiqueté EP reste un EP.
 - **Le bandeau ne se déplie plus au geste** (0.8.4). Tirer vers le bas ne ramène plus le
   portrait au milieu d'une lecture : la page défile, et le bandeau ne se rouvre qu'en arrivant
   au sommet — là où « À propos » attend.
@@ -103,8 +118,8 @@ dans l'application, et aucun fichier n'est renommé ni déplacé.
 
 ## Vérifications
 
-- Sources, tests unitaires et lint : verts (CI sur `cdae144`).
-- APK compilé, signé avec la clé de test versionnée et publié par la CI (CI sur `cdae144`).
+- Sources, tests unitaires et lint : verts (CI sur `23f4ecb`).
+- APK compilé, signé avec la clé de test versionnée et publié par la CI (CI sur `23f4ecb`).
 - Tests instrumentés sur émulateur : **non concluants, et ce n'est pas la 0.8.1**. Deux
   exécutions consécutives ont échoué avant toute exécution de test — `Timeout waiting for
   emulator to boot` sur l'une, annulation par une exécution plus récente sur l'autre. Le
