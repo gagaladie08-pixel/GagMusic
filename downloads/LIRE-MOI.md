@@ -20,10 +20,10 @@ répondent 404 sans lui, même connecté dans le navigateur.
 |---|---|
 | ZIP | `GagMusic-0.8.7.zip` |
 | APK dedans | `GagMusic-0.8.7-debug.apk` |
-| Taille du ZIP | À COMPLÉTER |
-| SHA-256 du ZIP | À COMPLÉTER |
-| Taille de l'APK | À COMPLÉTER |
-| SHA-256 de l'APK | À COMPLÉTER |
+| Taille du ZIP | 53 461 158 octets |
+| SHA-256 du ZIP | `81750f9bfbcbac2390578b14ba652afd34dc8e8e30e2d517d4b7789560210b23` |
+| Taille de l'APK | 90 245 367 octets |
+| SHA-256 de l'APK | `900ac7cdc9e5f1669482f375a1c781757ee1f08ffd6b90be4ef295965ee53727` |
 | versionCode / versionName | 23 / 0.8.7 |
 | Signature | clé de test publique `CN=GagMusic Test Key` (empreinte SHA-256 `29:ED:92:05:6F:E6:BB:F5:73:3F:59:D3:74:F0:9F:81:47:29:76:D8:58:25:6B:E6:94:E2:3B:30:9E:CF:D9:D8`) |
 
