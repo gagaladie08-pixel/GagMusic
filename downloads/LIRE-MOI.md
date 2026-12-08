@@ -1,4 +1,4 @@
-# GagMusic 0.8.1
+# GagMusic 0.8.2
 
 Le lien direct ne peut pas fonctionner : le dépôt est **privé**, et GitHub répond 404 à
 toute URL de fichier brut sans session. Un dépôt privé n'a pas de téléchargement public,
@@ -6,10 +6,10 @@ c'est une limite de GitHub, pas un bug de cette version.
 
 Deux façons de récupérer l'APK, toutes deux vérifiables :
 
-1. **Depuis l'espace de travail** : le fichier `downloads/GagMusic-0.8.1.zip` est déjà là,
+1. **Depuis l'espace de travail** : le fichier `downloads/GagMusic-0.8.2.zip` est déjà là,
    il n'y a rien à télécharger.
 2. **Depuis GitHub, connecté** : dans l'arborescence du dépôt, ouvrez le dossier
-   `downloads/`, cliquez sur `GagMusic-0.8.1.zip`, puis sur le bouton de téléchargement de
+   `downloads/`, cliquez sur `GagMusic-0.8.2.zip`, puis sur le bouton de téléchargement de
    la page (l'icône « Download raw file »). C'est une session GitHub authentifiée qui sert
    le fichier, donc seul votre compte peut le lire.
 
@@ -18,13 +18,13 @@ répondent 404 sans lui, même connecté dans le navigateur.
 
 | Élément | Valeur |
 |---|---|
-| ZIP | `GagMusic-0.8.1.zip` |
-| APK dedans | `GagMusic-0.8.1-debug.apk` |
-| Taille du ZIP | 53 233 320 octets |
-| SHA-256 du ZIP | `84f0d0ca66f015d5d2247ce84450ae2f038a8aefe2a8f060fc635bdf69ed8525` |
-| Taille de l'APK | 90 114 291 octets |
-| SHA-256 de l'APK | `eaf4c2a978adab1bbf9ebf05144870c60d80cae5a2c6c0f4e494e911432a3baf` |
-| versionCode / versionName | 17 / 0.8.1 |
+| ZIP | `GagMusic-0.8.2.zip` |
+| APK dedans | `GagMusic-0.8.2-debug.apk` |
+| Taille du ZIP | 53 245 512 octets |
+| SHA-256 du ZIP | `99845235bbcb85a748cfd2be35a2fdaad7b0cbb10e68214cb7d7717baeacae0f` |
+| Taille de l'APK | 90 130 684 octets |
+| SHA-256 de l'APK | `879f8b932860de452d85d3da37a5b83e3672c00912c6a5d2a9cd4f25aeb02d8c` |
+| versionCode / versionName | 18 / 0.8.2 |
 | Signature | clé de test publique `CN=GagMusic Test Key` (empreinte SHA-256 `29:ED:92:05:6F:E6:BB:F5:73:3F:59:D3:74:F0:9F:81:47:29:76:D8:58:25:6B:E6:94:E2:3B:30:9E:CF:D9:D8`) |
 
 ## Ce qui change
@@ -50,6 +50,10 @@ Cette version touche les artistes : l'onglet qui les liste et la fiche qui s'ouv
   « 53 titres · 21 sorties · 2 h 29 min » — le temps qu'il faudrait pour tout écouter.
   Le nom et les chiffres sont mesurés puis réduits pour tenir sur une ligne : ils ne sont
   jamais coupés au milieu d'un mot.
+- **Une seule icône fait le tour des vues** (0.8.2). Chaque appui avance d'un cran :
+  lignes → 2 colonnes → 3 → 4 → lignes. Le cran est retenu séparément pour chaque onglet,
+  et l'icône annonce le suivant. Les albums gagnent au passage la vue en ligne qu'ils
+  n'avaient pas.
 - **La grille passe à quatre colonnes** (0.8.1). Sur un écran de 360 dp, une case
   fait 71 dp : le cercle reste une cible confortable. La pastille ne rétrécit pas avec le
   cercle — c'est ce qui garde « 82 » lisible — et affiche **le chiffre du tri actif** :
@@ -75,8 +79,8 @@ dans l'application, et aucun fichier n'est renommé ni déplacé.
 
 ## Vérifications
 
-- Sources, tests unitaires et lint : verts (CI sur `b32f5ee`).
-- APK compilé, signé avec la clé de test versionnée et publié par la CI (CI sur `b32f5ee`).
+- Sources, tests unitaires et lint : verts (CI sur `59f1c13`).
+- APK compilé, signé avec la clé de test versionnée et publié par la CI (CI sur `59f1c13`).
 - Tests instrumentés sur émulateur : **non concluants, et ce n'est pas la 0.8.1**. Deux
   exécutions consécutives ont échoué avant toute exécution de test — `Timeout waiting for
   emulator to boot` sur l'une, annulation par une exécution plus récente sur l'autre. Le
