@@ -30,7 +30,7 @@ class SmartPlaylistsTest {
 
     private fun library(tracks: List<Track>, events: List<ListenEvent> = emptyList(), favourites: Set<String> = emptySet(),
                         albums: List<AlbumGroup> = emptyList()) =
-        SmartLibrary(tracks, favourites, events, albums, today, zone)
+        SmartLibrary(tracks, favourites, events, albums, today = today, zone = zone)
 
     // ---- Diamants Cachés -----------------------------------------------------------
 
