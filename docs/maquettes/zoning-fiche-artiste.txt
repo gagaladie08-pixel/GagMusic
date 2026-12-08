@@ -24,7 +24,7 @@
 │ │   ╰─────╯                                                │
 │ │   112 dp                                                 │
 │ │                                                          │
-│ │  53 titres · 21 sorties · 2 h 29 min                    │
+│ │  53 titres · 21 sorties · 2 h 29 min                     │
 │ └                                                          │
 │  ▶    ⤨    ⤳                                             ⋮ │
 │  Zone B — actions, posées sur le fond, en bas              │
@@ -49,7 +49,7 @@
 │ │   │pho│  Nakamura        ← le nom se réduit, il n'est    │
 │ │   ╰───╯                    jamais coupé en plein mot     │
 │ │                                                          │
-│ │  53 titres · 21 sorties · 2 h 29 min                    │
+│ │  53 titres · 21 sorties · 2 h 29 min                     │
 │ └                                                          │
 │  ▶    ⤨    ⤳                                             ⋮ │
 ├────────────────────────────────────────────────────────────┤
