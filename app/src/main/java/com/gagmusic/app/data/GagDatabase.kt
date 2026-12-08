@@ -8,10 +8,10 @@ import org.json.JSONObject
 import org.json.JSONArray
 import java.util.UUID
 
-class GagDatabase(context: Context, name: String = "GagMusic.db") : SQLiteOpenHelper(context, name, null, 5) {
+class GagDatabase(context: Context, name: String = "GagMusic.db") : SQLiteOpenHelper(context, name, null, 6) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE flags (track TEXT PRIMARY KEY, favorite INTEGER NOT NULL DEFAULT 0, hidden INTEGER NOT NULL DEFAULT 0)")
-        db.execSQL("CREATE TABLE playlists (id TEXT PRIMARY KEY, name TEXT NOT NULL, tracks TEXT NOT NULL, created INTEGER NOT NULL, pinned INTEGER, cover TEXT)")
+        db.execSQL("CREATE TABLE playlists (id TEXT PRIMARY KEY, name TEXT NOT NULL, tracks TEXT NOT NULL, created INTEGER NOT NULL, pinned INTEGER, cover TEXT, recipe TEXT)")
         db.execSQL("CREATE TABLE listens (id INTEGER PRIMARY KEY AUTOINCREMENT, track TEXT NOT NULL, at INTEGER NOT NULL, zone TEXT NOT NULL, local_date TEXT NOT NULL, local_hour INTEGER NOT NULL)")
         db.execSQL("CREATE INDEX listens_track_at ON listens(track, at)")
         db.execSQL("CREATE TABLE lyrics (track TEXT PRIMARY KEY, original TEXT NOT NULL, french TEXT NOT NULL, original_source TEXT NOT NULL DEFAULT '', french_source TEXT NOT NULL DEFAULT '', original_timing TEXT NOT NULL DEFAULT '')")
@@ -39,6 +39,8 @@ class GagDatabase(context: Context, name: String = "GagMusic.db") : SQLiteOpenHe
         }
         if (oldVersion < 3) db.execSQL("ALTER TABLE lyrics ADD COLUMN original_timing TEXT NOT NULL DEFAULT ''")
         if (oldVersion < 4) createAutomaticLyricsTable(db)
+        // v6: a smart playlist stores its recipe; its tracks list stays empty and is computed.
+        if (oldVersion < 6) db.execSQL("ALTER TABLE playlists ADD COLUMN recipe TEXT")
         if (oldVersion < 5) {
             createCatalogTable(db)
             db.execSQL("ALTER TABLE artists ADD COLUMN bio_locked INTEGER NOT NULL DEFAULT 0")
@@ -59,10 +61,14 @@ class GagDatabase(context: Context, name: String = "GagMusic.db") : SQLiteOpenHe
             }
         }
         val lists = mutableListOf<LocalPlaylist>()
-        readableDatabase.rawQuery("SELECT id,name,tracks,created,pinned,cover FROM playlists ORDER BY name COLLATE NOCASE", null).use { c ->
+        readableDatabase.rawQuery("SELECT id,name,tracks,created,pinned,cover,recipe FROM playlists ORDER BY name COLLATE NOCASE", null).use { c ->
             while (c.moveToNext()) {
                 val ids = JSONArray(c.getString(2))
-                lists += LocalPlaylist(c.getString(0), c.getString(1), List(ids.length()) { ids.getString(it) }, c.getLong(3), if (c.isNull(4)) null else c.getLong(4), c.getString(5))
+                lists += LocalPlaylist(
+                    c.getString(0), c.getString(1), List(ids.length()) { ids.getString(it) },
+                    c.getLong(3), if (c.isNull(4)) null else c.getLong(4), c.getString(5),
+                    decodeRecipe(c.getString(6)),
+                )
             }
         }
         val events = mutableListOf<ListenEvent>()
@@ -127,8 +133,28 @@ class GagDatabase(context: Context, name: String = "GagMusic.db") : SQLiteOpenHe
             put("id", playlist.id); put("name", playlist.name.trim().take(100)); put("tracks", JSONArray(playlist.trackIds).toString()); put("created", playlist.createdAt)
             if (playlist.pinnedAt == null) putNull("pinned") else put("pinned", playlist.pinnedAt)
             put("cover", playlist.cover)
+            if (playlist.smart == null) putNull("recipe") else put("recipe", encodeRecipe(playlist.smart))
         }, SQLiteDatabase.CONFLICT_REPLACE)
     }
+    /**
+     * A recipe is stored as one short JSON object: the recipe's name and the few values it needs.
+     * An unknown name reads back as null rather than as a wrong recipe.
+     */
+    private fun encodeRecipe(spec: SmartSpec): String = JSONObject()
+        .put("recipe", spec.recipe.name)
+        .put("limit", spec.params.limit ?: JSONObject.NULL)
+        .put("seed", spec.params.seed)
+        .put("second", spec.params.second)
+        .toString()
+
+    private fun decodeRecipe(raw: String?): SmartSpec? {
+        if (raw.isNullOrBlank()) return null
+        val item = runCatching { JSONObject(raw) }.getOrNull() ?: return null
+        val recipe = SmartRecipe.fromName(item.optString("recipe")) ?: return null
+        val limit = if (item.isNull("limit")) null else item.optInt("limit").takeIf { it > 0 }
+        return SmartSpec(recipe, SmartParams(limit, item.optString("seed"), item.optString("second")))
+    }
+
     fun createPlaylist(name: String, ids: List<String>): LocalPlaylist = LocalPlaylist(UUID.randomUUID().toString(), name.trim(), ids.distinct(), System.currentTimeMillis()).also(::savePlaylist)
     fun deletePlaylist(id: String) { writableDatabase.delete("playlists", "id=?", arrayOf(id)) }
     fun addEvent(event: ListenEvent) {

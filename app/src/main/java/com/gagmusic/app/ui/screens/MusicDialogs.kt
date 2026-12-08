@@ -30,7 +30,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun TrackMenu(track: Track, inPlaylist: Boolean, vm: MainViewModel, onDismiss: () -> Unit, onInfo: () -> Unit, onAdd: () -> Unit, onArtist: () -> Unit, onAlbum: () -> Unit, onDelete: () -> Unit, onRemove: () -> Unit, onOnlineLyrics: () -> Unit, onCatalog: () -> Unit, onCover: () -> Unit, hasLyrics: Boolean, onTranslateLyrics: () -> Unit, onEditLyrics: () -> Unit, onLyricsInfo: () -> Unit, onCorrectArtists: () -> Unit = {}) {
+fun TrackMenu(track: Track, inPlaylist: Boolean, vm: MainViewModel, onDismiss: () -> Unit, onInfo: () -> Unit, onAdd: () -> Unit, onArtist: () -> Unit, onAlbum: () -> Unit, onDelete: () -> Unit, onRemove: () -> Unit, onOnlineLyrics: () -> Unit, onCatalog: () -> Unit, onCover: () -> Unit, hasLyrics: Boolean, onTranslateLyrics: () -> Unit, onEditLyrics: () -> Unit, onLyricsInfo: () -> Unit, onCorrectArtists: () -> Unit = {}, removable: Boolean = true) {
     val context = LocalContext.current
     ModalBottomSheet(onDismissRequest = onDismiss) {
         LazyColumn(Modifier.fillMaxHeight(.78f).testTag("track_menu"), contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -49,7 +49,9 @@ fun TrackMenu(track: Track, inPlaylist: Boolean, vm: MainViewModel, onDismiss: (
                 item { MenuItem("Aller dans l’artiste", Icons.Outlined.PersonOutline) { onDismiss(); onArtist() } }
                 item { MenuItem("Corriger les artistes de ce morceau", Icons.Outlined.PeopleOutline, tag = "menu_artist_credits") { onDismiss(); onCorrectArtists() } }
                 item { MenuItem("Cacher dans toute l’application", Icons.Outlined.VisibilityOff) { vm.hide(listOf(track)); onDismiss() } }
-                if (inPlaylist) item { MenuItem("Retirer de cette playlist", Icons.Outlined.PlaylistRemove) { onDismiss(); onRemove() } }
+                // Removing a title by hand only exists where the list holds its own ids. On a smart
+                // list the titles are computed, so the entry would promise an action with no effect.
+                if (inPlaylist && removable) item { MenuItem("Retirer de cette playlist", Icons.Outlined.PlaylistRemove) { onDismiss(); onRemove() } }
                 item { MenuItem("Partager le fichier audio", Icons.Outlined.Share) {
                     runCatching { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType(track.mimeType.ifBlank { "audio/*" }).putExtra(Intent.EXTRA_STREAM, Uri.parse(track.id)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Partager le morceau")) }.onFailure { vm.message("Aucune application de partage compatible.") }
                     onDismiss()

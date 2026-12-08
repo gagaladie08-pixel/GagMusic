@@ -51,7 +51,17 @@ data class LocalPlaylist(
     val createdAt: Long,
     val pinnedAt: Long? = null,
     val cover: String? = null,
-)
+    /**
+     * The recipe of a smart playlist, or null for a classic one.
+     *
+     * A smart list stores no track ids: its content is recomputed from the library, the
+     * favourites, the listening history, every time it is asked for. That is why editing or
+     * recalculating it cannot damage a file, and why `trackIds` on such a list stays empty.
+     */
+    val smart: SmartSpec? = null,
+) {
+    val isSmart: Boolean get() = smart != null
+}
 
 data class ListenEvent(
     val id: Long,

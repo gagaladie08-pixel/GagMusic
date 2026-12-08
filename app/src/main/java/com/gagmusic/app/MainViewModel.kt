@@ -34,6 +34,8 @@ private const val SOURCE_PLAYLIST = "source_playlist"
 
 data class PlaybackUi(
     val connected: Boolean = false,
+    /** The queue was built from a smart playlist: shuffle must not be offered for it. */
+    val fromSmart: Boolean = false,
     val currentId: String? = null,
     val playing: Boolean = false,
     val position: Long = 0,
@@ -103,7 +105,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Mirrors the sandbox player into the same UI state the real player produces. */
     private fun updateSandbox() {
         val s = sandbox.snapshot()
-        _playback.value = PlaybackUi(true, s.items.getOrNull(s.index), s.playing, s.positionMs, s.durationMs, s.items, s.index,
+        _playback.value = PlaybackUi(true, false, s.items.getOrNull(s.index), s.playing, s.positionMs, s.durationMs, s.items, s.index,
             storedRepeat(), storedTimes(), null, null)
     }
 
@@ -137,7 +139,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun updatePlayer() {
         val c = controller ?: return
         val currentId = c.currentMediaItem?.mediaId
-        _playback.value = PlaybackUi(true, currentId, c.isPlaying, c.currentPosition.coerceAtLeast(0), c.duration.coerceAtLeast(0), (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId }, c.currentMediaItemIndex.coerceAtLeast(0), storedRepeat(), storedTimes(),
+        _playback.value = PlaybackUi(true, _smartQueue.value, currentId, c.isPlaying, c.currentPosition.coerceAtLeast(0), c.duration.coerceAtLeast(0), (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId }, c.currentMediaItemIndex.coerceAtLeast(0), storedRepeat(), storedTimes(),
             RepeatProgress.label(repeatPreferences, currentId), c.currentMediaItem?.mediaMetadata?.extras?.getString(SOURCE_PLAYLIST))
     }
     private fun item(track: Track, source: String?): MediaItem = MediaItem.Builder().setMediaId(track.id).setUri(track.id)
@@ -166,7 +168,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         c.setMediaItems(list.map { item(it, sourcePlaylist) }, index, 0)
         // Shuffle is a mode, not a one-shot list copy: the original order stays
         // recoverable and the transport button can show that shuffle is on.
-        if (shuffled) storeRepeat(RepeatMode.SHUFFLE)
+        // A smart playlist's order is the order its rules produced. Shuffle is refused there,
+        // and a shuffle inherited from a previous queue is dropped rather than applied silently.
+        val fromSmartList = sourcePlaylist?.let { id -> repository.data.value.playlists.firstOrNull { it.id == id } }?.isSmart == true
+        _smartQueue.value = fromSmartList
+        val smartSource = fromSmartList
+        if (shuffled && !smartSource) storeRepeat(RepeatMode.SHUFFLE)
+        else if (smartSource && storedRepeat() == RepeatMode.SHUFFLE) storeRepeat(RepeatMode.OFF)
         val state = RepeatCycle.toPlayer(storedRepeat())
         c.repeatMode = state.mediaRepeatMode
         c.shuffleModeEnabled = state.shuffle
@@ -276,11 +284,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun storedRepeat(): RepeatMode =
         runCatching { RepeatMode.valueOf(repeatPreferences.getString("repeat_mode", RepeatMode.OFF.name)!!) }.getOrDefault(RepeatMode.OFF)
     private fun storeRepeat(value: RepeatMode) { repeatPreferences.edit().putString("repeat_mode", value.name).apply() }
+
+    // True while the queue was built from a smart playlist: the mode panel must not offer
+    // Aléatoire there, and no other screen may smuggle it in.
+    private val _smartQueue = MutableStateFlow(false)
+    val smartQueueState = _smartQueue.asStateFlow()
     private fun storedTimes(): Int = repeatPreferences.getInt("repeat_times", 3).coerceIn(2, 99)
     private fun storeTimes(value: Int) { repeatPreferences.edit().putInt("repeat_times", value.coerceIn(2, 99)).apply() }
 
     /** Applies a mode to the controller and remembers it across sessions. */
     fun setRepeat(mode: RepeatMode) {
+        if (_smartQueue.value && mode == RepeatMode.SHUFFLE) return
         storeRepeat(mode)
         val state = RepeatCycle.toPlayer(mode)
         controller?.let { it.repeatMode = state.mediaRepeatMode; it.shuffleModeEnabled = state.shuffle }
@@ -290,7 +304,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Five-state cycle: off → all → shuffle → one → N times → off. */
-    fun cycleRepeat() = setRepeat(storedRepeat().next())
+    /**
+     * The queue currently playing was built from a smart playlist, where shuffle has no meaning:
+     * the order is the recipe's and its titles are recomputed from the library. Going forward
+     * from here skips the shuffle state instead of offering a mode that would contradict it.
+     */
+    val shuffleAllowed: Boolean get() = !_smartQueue.value
+
+    fun cycleRepeat() {
+        var next = storedRepeat().next()
+        if (!shuffleAllowed && next == RepeatMode.SHUFFLE) next = next.next()
+        setRepeat(next)
+    }
 
     /** Sets how many plays [RepeatMode.TIMES] allows, then selects that mode. */
     fun setRepeatTimes(times: Int) {
@@ -369,6 +394,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
+    /**
+     * What a smart playlist holds right now.
+     *
+     * Recomputed from the library, the hearts and the validated listening history every time it
+     * is asked for — a recipe stores rules, not files, so nothing can go stale and nothing on
+     * disk is touched. Hidden tracks never appear: `playableTracks` excludes them.
+     */
+    fun smartResult(playlist: LocalPlaylist): SmartResult? {
+        val spec = playlist.smart ?: return null
+        val local = repository.data.value
+        val tracks = playableTracks(repository.library.value.tracks, local.hidden)
+        return SmartPlaylists.compute(
+            spec,
+            SmartLibrary(
+                tracks = tracks,
+                favourites = local.favorites,
+                events = local.events,
+                albums = albumGroups(tracks, local.catalog),
+                hidden = local.hidden,
+            ),
+        )
+    }
+
+    fun smartTracks(playlist: LocalPlaylist): List<Track> = smartResult(playlist)?.tracks.orEmpty()
+
+    /** The tracks of a list, classic or smart: one entry point for every caller. */
+    fun contentsOf(playlist: LocalPlaylist): List<Track> =
+        if (playlist.isSmart) smartTracks(playlist) else {
+            // The counters on a card must describe what the list can actually play: a hidden
+            // file stays referenced but is never counted nor offered.
+            val local = repository.data.value
+            val byId = playableTracks(repository.library.value.tracks, local.hidden).associateBy { it.id }
+            playlist.trackIds.mapNotNull { byId[it] }
+        }
+
     fun artistNoteFor(id: String): ArtistNote {
         val local = repository.data.value
         val group = artistGroups(playableTracks(repository.library.value.tracks, local.hidden), local.catalog).find { it.id == id }
