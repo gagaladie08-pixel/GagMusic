@@ -4,6 +4,7 @@ package com.gagmusic.app.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -141,7 +142,7 @@ fun MiniPlayer(
                         detectTapGestures(onTap = { onOpen() }, onLongPress = { onQueue() })
                     }) {
                         // A slow turn while the track plays, frozen in place when it stops. The
-                        // corner radius is kept, so it reads as a disc inside its sleeve.
+                        // radius is kept, so it reads as a disc inside its sleeve.
                         val spin = rememberInfiniteTransition(label = "mini_spin")
                         val angle by spin.animateFloat(
                             initialValue = 0f, targetValue = 360f,
