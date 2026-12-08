@@ -24,7 +24,7 @@
 │ │   ╰─────╯                                                │
 │ │   112 dp                                                 │
 │ │                                                          │
-│ │  53 titres · 21 sorties · 2017—2026                      │
+│ │  53 titres · 21 sorties · 2 h 29 min                    │
 │ └                                                          │
 │  ▶    ⤨    ⤳                                             ⋮ │
 │  Zone B — actions, posées sur le fond, en bas              │
@@ -49,7 +49,7 @@
 │ │   │pho│  Nakamura        ← le nom se réduit, il n'est    │
 │ │   ╰───╯                    jamais coupé en plein mot     │
 │ │                                                          │
-│ │  53 titres · 21 sorties · 2017—2026                      │
+│ │  53 titres · 21 sorties · 2 h 29 min                    │
 │ └                                                          │
 │  ▶    ⤨    ⤳                                             ⋮ │
 ├────────────────────────────────────────────────────────────┤
@@ -132,20 +132,19 @@
 
 
 ========================================================================
- CE QUE JE NE PEUX PAS DESSINER SANS VOTRE ACCORD
+ CE QUI EST RÉSOLU, ET CE QUI RESTE À TRANCHER
 ========================================================================
 
- 1. « temps d'écoute »
-    L'historique de GagMusic enregistre, pour chaque écoute, la date et
-    l'heure — pas la durée écoutée. Le temps affiché par les autres
-    applications vient d'un compteur qu'elles tiennent pendant la
-    lecture. Trois règles possibles, à trancher :
+ 1. la durée — RÉSOLU
+    Ce n'est pas un temps d'écoute, c'est le temps qu'il faudrait pour
+    tout écouter : la somme des durées des titres de l'artiste. Elle se
+    calcule déjà sans rien stocker — totalDurationLabel() existe depuis
+    la bibliothèque (931 morceaux · 52 h 25 min).
 
-      a) durée entière du morceau × nombre d'écoutes  (facile, mais
-         compte 3 min même si vous avez écouté 10 secondes)
-      b) temps réellement joué, compté par le lecteur  (juste, mais
-         demande d'écrire un nouveau compteur dans la base)
-      c) pas de temps, seulement le nombre d'écoutes  (rien à changer)
+      « 53 titres · 21 sorties · 2 h 29 min »
+
+    Les durées inconnues (fichiers « en attente ») comptent pour zéro :
+    le total est donc un minimum honnête, jamais un chiffre inventé.
 
  2. la taille de l'image de fond
     « 90 % lisible » se traduit par un seul voile, en bas, qui ne
@@ -154,5 +153,16 @@
  3. ce qui reste figé
     À l'état 2, seul le bandeau se fige. Le menu ⋮ reste visible, sinon
     on ne peut plus remplacer la photo ni la biographie sans remonter.
+
+ 4. ce que devient l'année
+    La ligne affichait « 2017—2026 ». Avec la durée, elle afficherait
+    trois chiffres et perdrait l'année. Deux choix :
+
+      a) « 53 titres · 21 sorties · 2 h 29 min »      (année retirée)
+      b) « 53 titres · 21 sorties · 2 h 29 min »
+         l'année passe dans « À propos » avec la biographie
+
+    Mesure : les deux lignes font 154 dp à 12 dp, elles ne tiennent pas
+    ensemble sur 360 dp à côté d'un portrait de 40 dp.
 
  Aucun code n'est écrit tant que vous n'avez pas répondu.
