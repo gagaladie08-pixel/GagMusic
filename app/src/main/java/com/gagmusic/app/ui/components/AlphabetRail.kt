@@ -3,6 +3,7 @@ package com.gagmusic.app.ui.components
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,6 +26,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gagmusic.app.ui.theme.LocalUniverse
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * The alphabet rail, on the right edge of a long list.
@@ -52,6 +56,8 @@ fun AlphabetRail(
     val layoutDirection = LocalLayoutDirection.current
     var picked by remember { mutableStateOf<String?>(null) }
     var height by remember { mutableFloatStateOf(0f) }
+    val scope = rememberCoroutineScope()
+    var tapJob by remember { mutableStateOf<Job?>(null) }
     val bubbleAlpha by animateFloatAsState(if (picked != null) 1f else 0f, tween(120), label = "bubble")
 
     /** Letter at a vertical position, or null when the finger is outside the rail. */
@@ -85,7 +91,21 @@ fun AlphabetRail(
                         onDragCancel = { picked = null },
                     )
                 }
-                .onSizeChanged { height = it.height.toFloat() },
+                .onSizeChanged { height = it.height.toFloat() }
+                // A rail that answers only to a drag looks broken: tapping a letter is the
+                // obvious gesture, and it must land on the same letter a drag would.
+                .pointerInput(buckets, height) {
+                    detectTapGestures { offset ->
+                        val letter = letterAt(offset.y) ?: return@detectTapGestures
+                        picked = letter
+                        onPick(letter)
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        // The bubble has to disappear on its own: a tap leaves no finger to
+                        // tell us when the selection is over.
+                        tapJob?.cancel()
+                        tapJob = scope.launch { delay(700); if (picked == letter) picked = null }
+                    }
+                },
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {

@@ -181,8 +181,11 @@ class PlayerLayoutTest {
     // -- Immersive layout: no duplicated title, a real three-line lyric window --
 
     @Test fun immersiveModeShowsTheTitleOnceAndAThreeLineLyricWindow() {
+        // fillMaxSize, not a fixed 360×640 box: that box is taller than a small phone's
+        // window, so the bottom lyric row was placed outside the screen and "not displayed"
+        // was asserted about a layout that could never fit. The fixture must be the screen.
         compose.setContent { GagTheme(themeCatalog.first(), effects = false) {
-            Box(Modifier.size(360.dp, 640.dp)) {
+            Box(Modifier.fillMaxSize()) {
                 PlayerCoverPage(playerTestTrack(), false, false,
                     com.gagmusic.app.ui.components.LyricWindow("La précédente", "La courante", "La suivante"), false, false, {}, {}, {}, {}, {})
             }
