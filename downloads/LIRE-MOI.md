@@ -1,4 +1,4 @@
-# GagMusic 0.8.3
+# GagMusic 0.8.4
 
 Le lien direct ne peut pas fonctionner : le dépôt est **privé**, et GitHub répond 404 à
 toute URL de fichier brut sans session. Un dépôt privé n'a pas de téléchargement public,
@@ -6,10 +6,10 @@ c'est une limite de GitHub, pas un bug de cette version.
 
 Deux façons de récupérer l'APK, toutes deux vérifiables :
 
-1. **Depuis l'espace de travail** : le fichier `downloads/GagMusic-0.8.3.zip` est déjà là,
+1. **Depuis l'espace de travail** : le fichier `downloads/GagMusic-0.8.4.zip` est déjà là,
    il n'y a rien à télécharger.
 2. **Depuis GitHub, connecté** : dans l'arborescence du dépôt, ouvrez le dossier
-   `downloads/`, cliquez sur `GagMusic-0.8.3.zip`, puis sur le bouton de téléchargement de
+   `downloads/`, cliquez sur `GagMusic-0.8.4.zip`, puis sur le bouton de téléchargement de
    la page (l'icône « Download raw file »). C'est une session GitHub authentifiée qui sert
    le fichier, donc seul votre compte peut le lire.
 
@@ -18,13 +18,13 @@ répondent 404 sans lui, même connecté dans le navigateur.
 
 | Élément | Valeur |
 |---|---|
-| ZIP | `GagMusic-0.8.3.zip` |
-| APK dedans | `GagMusic-0.8.3-debug.apk` |
-| Taille du ZIP | 53 237 741 octets |
-| SHA-256 du ZIP | `79ae9fdd49b2d0b020feed7d22fc09662a66c21376f55d08573a95ed6115262b` |
-| Taille de l'APK | 90 114 287 octets |
-| SHA-256 de l'APK | `044845c155459ffe8ee0a2bf069f5906298caa5c9a41ea068374b16fa49cdd07` |
-| versionCode / versionName | 19 / 0.8.3 |
+| ZIP | `GagMusic-0.8.4.zip` |
+| APK dedans | `GagMusic-0.8.4-debug.apk` |
+| Taille du ZIP | 53 270 248 octets |
+| SHA-256 du ZIP | `b2cbdc219a3df7b331cd1f281f3f6ce82327cc7af47ce3cb82aa82d21b204083` |
+| Taille de l'APK | 90 147 045 octets |
+| SHA-256 de l'APK | `27bdd7e54667b7dabf398bdbcba2646dbf5bb007499ca0dcda7a9f69105f7ad9` |
+| versionCode / versionName | 20 / 0.8.4 |
 | Signature | clé de test publique `CN=GagMusic Test Key` (empreinte SHA-256 `29:ED:92:05:6F:E6:BB:F5:73:3F:59:D3:74:F0:9F:81:47:29:76:D8:58:25:6B:E6:94:E2:3B:30:9E:CF:D9:D8`) |
 
 ## Ce qui change
@@ -50,6 +50,19 @@ Cette version touche les artistes : l'onglet qui les liste et la fiche qui s'ouv
   « 53 titres · 21 sorties · 2 h 29 min » — le temps qu'il faudrait pour tout écouter.
   Le nom et les chiffres sont mesurés puis réduits pour tenir sur une ligne : ils ne sont
   jamais coupés au milieu d'un mot.
+- **Le bandeau ne se déplie plus au geste** (0.8.4). Tirer vers le bas ne ramène plus le
+  portrait au milieu d'une lecture : la page défile, et le bandeau ne se rouvre qu'en arrivant
+  au sommet — là où « À propos » attend.
+- **Une sortie peut être renommée** (0.8.4). Menu de la rangée → « Corriger le nom de cette
+  sortie ». `DestinÃŠe` ne peut pas être réparé automatiquement (la paire `ÃŠ` n'est pas une
+  séquence UTF-8 valide), donc la correction est la seule voie. Elle ne change que l'affichage :
+  le fichier n'est jamais touché et la sortie garde son identité.
+- **Regrouper depuis la fiche** (0.8.4). Appui long sur une rangée, on choisit les autres,
+  « Regrouper les éditions » — le même geste que l'onglet Albums.
+- **Toute la bibliothèque en photos** (0.8.4). Réglages → « Parcourir les photos de tous les
+  artistes ». Traitement du plus grand au plus petit au nombre de titres, uniquement pour les
+  artistes auxquels il manque quelque chose, jamais sur un champ verrouillé, arrêté quand
+  l'application quitte le premier plan.
 - **Le bandeau garde son image et s'épingle** (0.8.3). Le voile ne descend plus à
   74 % que dans le dernier quart ; la photo n'est plus atténuée du tout, et c'est une ombre
   sur le texte — pas un voile sur l'image — qui rend le blanc lisible sur une pochette
@@ -90,8 +103,8 @@ dans l'application, et aucun fichier n'est renommé ni déplacé.
 
 ## Vérifications
 
-- Sources, tests unitaires et lint : verts (CI sur `46a9c76`).
-- APK compilé, signé avec la clé de test versionnée et publié par la CI (CI sur `46a9c76`).
+- Sources, tests unitaires et lint : verts (CI sur `cdae144`).
+- APK compilé, signé avec la clé de test versionnée et publié par la CI (CI sur `cdae144`).
 - Tests instrumentés sur émulateur : **non concluants, et ce n'est pas la 0.8.1**. Deux
   exécutions consécutives ont échoué avant toute exécution de test — `Timeout waiting for
   emulator to boot` sur l'une, annulation par une exécution plus récente sur l'autre. Le
