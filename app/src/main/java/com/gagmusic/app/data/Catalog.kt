@@ -348,16 +348,6 @@ fun artistCatalog(group: ArtistGroup, allAlbums: List<AlbumGroup>): ArtistCatalo
     val ids = group.tracks.map { it.id }.toSet()
     val mine = allAlbums.filter { album -> album.editions.any { edition -> edition.tracks.any { it.id in ids } } }
     /**
-     * A release belongs to the page when this artist is its **main** artist.
-     *
-     * The old rule required *every* edition to carry this artist among its credits: one reissue
-     * credited differently pushed the whole album into "Participations", out of the block where
-     * its siblings were listed — which is why the releases the reader wanted to group were no
-     * longer on screen together. Asking about the main artist answers the real question ("is this
-     * record mine?"), and lets one edition of a family be the one that proves it.
-     */
-    fun participates(album: AlbumGroup): Boolean = !album.editions.any { edition -> mainArtistIs(edition) }
-    /**
      * The main artist is the one the album file names first: on `A/B`, the record is `A`'s.
      *
      * The page's own names (the card id and the display name) are compared too, so an artist whose
@@ -368,6 +358,16 @@ fun artistCatalog(group: ArtistGroup, allAlbums: List<AlbumGroup>): ArtistCatalo
         val first = ArtistCredits.parse(edition.artist).firstOrNull()?.name?.artistNameKey() ?: return false
         return first == group.legacyId || first == group.name.artistNameKey()
     }
+    /**
+     * A release belongs to the page when this artist is the main artist of **one** of its editions.
+     *
+     * The old rule required *every* edition to carry this artist among its credits: one reissue
+     * credited differently pushed the whole album into "Participations", out of the block where
+     * its siblings were listed — which is why the releases the reader wanted to group were no
+     * longer on screen together. Asking about the main artist answers the real question ("is this
+     * record mine?"), and lets one edition of a family be the one that proves it.
+     */
+    fun participates(album: AlbumGroup): Boolean = !album.editions.any { edition -> mainArtistIs(edition) }
     val (parts, releases) = mine.partition(::participates)
     return ArtistCatalog(
         albums = releases.filter { it.kind !in setOf(ReleaseKind.SINGLE, ReleaseKind.MIXTAPE) }.sortedBy { it.name.normalized() },
