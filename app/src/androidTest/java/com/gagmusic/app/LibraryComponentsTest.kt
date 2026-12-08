@@ -48,6 +48,22 @@ class LibraryComponentsTest {
         compose.runOnIdle { assertEquals(1, played); assertEquals(1, shuffled) }
     }
 
+    @Test fun bothIconsKeepAFortyFourDpTouchTarget() {
+        // An icon drawn at 24 dp inside a 32 dp button is a button people miss. The header
+        // is the one place where four actions sit side by side, so the target matters more
+        // here than anywhere else in the app.
+        compose.setContent {
+            GagTheme(themeCatalog.first(), effects = false) {
+                CompactPlayActions(true, {}, {})
+            }
+        }
+        for (tag in listOf("library_play", "library_shuffle")) {
+            val bounds = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot()
+            assertTrue("$tag is at least 44 dp wide", (bounds.right - bounds.left).value >= 43f)
+            assertTrue("$tag is at least 44 dp tall", (bounds.bottom - bounds.top).value >= 43f)
+        }
+    }
+
     @Test fun aFixedOrderListOffersNoShuffleAtAll() {
         // An album or a playlist is played in its own order; a shuffle button there would
         // offer an action the screen does not support. It must be absent, not disabled:
