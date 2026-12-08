@@ -1,3 +1,4 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package com.gagmusic.app.ui
 
 import androidx.activity.compose.BackHandler
@@ -254,7 +255,7 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                 positionMs = playback.position, repeatProgress = playback.repeatProgress,
                 onJump = { vm.jumpTo(it) }, onMove = { from, to -> vm.moveInQueue(from, to) },
                 onPlayNext = { index -> playback.queue.getOrNull(index)?.let { id -> all[id]?.let { vm.next(listOf(it)) } } },
-                onRemove = { vm.removeFromQueue(it) }, onCleanDuplicates = { vm.cleanQueueDuplicates() },
+                onRemove = { vm.removeFromQueue(it) }, onCleanDuplicates = { vm.removeQueueDuplicates() },
                 onDismiss = { miniQueue = false },
             )
         }
