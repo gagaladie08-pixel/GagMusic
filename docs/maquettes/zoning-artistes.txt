@@ -1,0 +1,118 @@
+========================================================================
+ ONGLET ARTISTES — zoning
+========================================================================
+
+┌──────────────────────────────────────────────────────┐
+│ GagMusic · LOCAL/CYBER NOVA                   ◉   ⚙  │
+├──────────────────────────────────────────────────────┤
+│ Artistes                                  ▶  ⤨  ⌕  ≡ │
+│ 412 artistes · 931 morceaux                          │
+├──────────────────────────────────────────────────────┤
+│ 01  (AN)  Aya Nakamura                             › │
+│            63 titres · 9 sorties                     │
+├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┤
+│ 02  (BB)  Burna Boy                                › │
+│            41 titres · 6 sorties                     │
+├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┤
+│ 03  (CD)  Céline Dion                              › │
+│            112 titres · 18 sorties                   │
+├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┤
+│ 04  (D)   Dadju                                    › │
+│            28 titres · 4 sorties                     │
+│ ⋮                                                    │
+└──────────────────────────────────────────────────────┘
+
+ Légende des zones
+ ────────────────────────────────────────────────────────
+  GagMusic · LOCAL/CYBER NOVA   barre de marque partagée
+                                par les 7 onglets
+  ◉  ⚙                         thème · réglages
+  ─────────────────────────   filet plein
+  Artistes                      titre de page
+  ▶  ⤨  ⌕  ≡                   lecture, aléatoire,
+                                recherche, tri
+  412 artistes · 931 morceaux   sous-titre, seul sur
+                                sa ligne
+  ─────────────────────────   filet plein
+  01, 02, 03, 04                numéro de rang
+  (AN)                          pastille d'initiales
+                                (portrait si trouvé)
+  Aya Nakamura                  nom
+  63 titres · 9 sorties         deux chiffres
+  ›                             ouvre la fiche
+  ⋮                             la liste continue
+  ├╌╌╌╌┤                        séparateur de ligne,
+                                plus léger que les filets
+
+ La lecture (▶) de l'en-tête porte sur tout l'index : 931 morceaux.
+
+
+========================================================================
+ PAGE DÉTAIL ARTISTE — zoning
+========================================================================
+
+┌──────────────────────────────────────────────────────┐
+│ GagMusic · LOCAL/CYBER NOVA                   ◉   ⚙  │
+├──────────────────────────────────────────────────────┤
+│ ‹  Aya Nakamura                              ▶  ⤨  ⋮ │
+│ 63 titres · 9 sorties · 2016—2024                    │
+├──────────────────────────────────────────────────────┤
+│ 01  ▸  Djadja                                      › │
+│         Nakamura · 2018 · 3:51                       │
+├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┤
+│ 02  ▸  Copines                                     › │
+│         Nakamura · 2018 · 3:18                       │
+├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┤
+│ 03  ▸  Pookie                                      › │
+│         Nakamura · 2018 · 3:02                       │
+├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┤
+│ 04  ▸  Oumou Sangaré                               › │
+│         Aya · 2020 · 3:44                            │
+│ ⋮                                                    │
+└──────────────────────────────────────────────────────┘
+
+ Légende des zones
+ ────────────────────────────────────────────────────────
+  ‹                             retour à l'index
+  Aya Nakamura                  nom de l'artiste
+  ▶  ⤨  ⋮                      lecture, aléatoire,
+                                menu des actions
+  63 titres · 9 sorties ·       trois chiffres, seul
+  2016—2024                     sur leur ligne
+  01, 02…                       numéro du morceau
+  ▸                             lit ce morceau
+  Djadja                        titre
+  Nakamura · 2018 · 3:51        album · année · durée
+  ›                             ouvrir les détails
+  ⋮                             la liste continue
+
+
+========================================================================
+ PAGE DÉTAIL ARTISTE — les blocs sous la liste
+========================================================================
+
+┌──────────────────────────────────────────────────────┐
+│ ALBUMS                                         9   ▾ │
+├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┤
+│ SINGLES ET EP                                  14  ▸ │
+├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┤
+│ PARTICIPATIONS                                 6   ▸ │
+├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┤
+│ VOS ÉCOUTES                                        ▾ │
+│ 01  (▣)  Djadja                                41 ♪  │
+│ 02  (▣)  Copines                               28 ♪  │
+│ 03  (▣)  Pookie                                12 ♪  │
+├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┤
+│ Bibliothèque de l’artiste                          → │
+└──────────────────────────────────────────────────────┘
+
+ Légende des zones
+ ────────────────────────────────────────────────────────
+  ▾                             bloc ouvert
+  ▸                             bloc fermé
+  9 / 14 / 6                    compteur, visible même
+                                fermé
+  VOS ÉCOUTES                   classement personnel,
+                                41 ♪ = 41 écoutes
+  Bibliothèque de l'artiste →   tous ses morceaux,
+                                avec recherche et tri
