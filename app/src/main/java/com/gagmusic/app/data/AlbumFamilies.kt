@@ -85,7 +85,10 @@ internal object AlbumFamilies {
             // A title that names no record — "Album inconnu", "Unknown Album" — is not evidence of
             // anything, and such files keep their own card. Their `editionKey` already isolates
             // them; this only says the rule did not need to be told twice.
-            versions.indices.filter(::allowed).groupBy { titleKey(versions[it].displayName) }
+            // The key is the *base* title, so "X" and "X (Deluxe Edition)" are one record: the
+            // suffix is a packaging detail, not a different album. "X (Live)" and "X (Remixes)"
+            // keep their own key, because those really are other records.
+            versions.indices.filter(::allowed).groupBy { baseTitle(versions[it].displayName) }
                 .filterKeys { it.isNotBlank() && it !in nameless }.values.forEach { indices ->
                 indices.forEachIndexed { at, a -> indices.drop(at + 1).forEach { b ->
                     val one = versions[a]; val two = versions[b]
