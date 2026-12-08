@@ -123,8 +123,10 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
                         Icon(Icons.Outlined.Sort, if (artists) "Trier par nom, titres ou écoutes" else "Trier par nom ou nombre de titres")
                     }
                     DropdownMenu(sortOpen, { sortOpen = false }) {
-                        val options = if (artists) listOf(CatalogSort.NAME_ASC, CatalogSort.NAME_DESC, CatalogSort.MOST_PLAYS, CatalogSort.MOST_TRACKS)
-                                      else listOf(CatalogSort.NAME_ASC, CatalogSort.NAME_DESC, CatalogSort.MOST_TRACKS, CatalogSort.FEWEST_TRACKS)
+                        // Both indexes keep the two track-count orders; "plays" is offered on
+                        // the artists tab only, where a history can actually rank the entries.
+                        val options = if (artists) CatalogSort.entries
+                                      else CatalogSort.entries.filter { it != CatalogSort.MOST_PLAYS }
                         options.forEach { value -> DropdownMenuItem({ Text((if (sort == value) "✓ " else "") + value.label) }, {
                             sortName = value.name; preferences.edit().putString(preferenceKey, value.name).apply(); sortOpen = false
                         }, modifier = Modifier.testTag("catalog_sort_${value.name}")) }
