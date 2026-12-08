@@ -1,7 +1,10 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package com.gagmusic.app.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -18,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -26,6 +30,7 @@ import com.gagmusic.app.PlaybackUi
 import com.gagmusic.app.data.*
 import com.gagmusic.app.ui.ListScreenKeys
 import com.gagmusic.app.ui.components.*
+import com.gagmusic.app.ui.theme.LocalUniverse
 
 @Composable
 fun PlaylistIndex(tracks: List<Track>, data: LocalData, vm: MainViewModel, onOpen: (String) -> Unit, onCreate: () -> Unit) {
@@ -40,7 +45,7 @@ fun PlaylistIndex(tracks: List<Track>, data: LocalData, vm: MainViewModel, onOpe
     val contents = remember(data.playlists, tracks, data.favorites, data.events, data.hidden, data.catalog) {
         data.playlists.associate { it.id to vm.contentsOf(it) }
     }
-    val kindFilter by remember { mutableIntStateOf(prefs.getInt("playlist_filter", 0)) }
+    var kindFilter by rememberSaveable { mutableIntStateOf(prefs.getInt("playlist_filter", 0)) }
     val bothKinds = data.playlists.any { it.isSmart } && data.playlists.any { !it.isSmart }
     val filteredByKind = data.playlists.filter { playlist ->
         when (kindFilter) { 1 -> !playlist.isSmart; 2 -> playlist.isSmart; else -> true }

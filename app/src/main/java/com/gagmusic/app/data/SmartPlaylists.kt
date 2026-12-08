@@ -121,7 +121,7 @@ object SmartPlaylists {
     /** Distinct tracks, never the same file twice, in the order the groups were given. */
     private fun unique(vararg groups: List<Track>): List<Track> {
         val seen = mutableSetOf<String>()
-        return groups.flatten().filter { seen.add(it.id) }
+        return groups.flatten().filter { track -> seen.add(track.id) }
     }
 
     private fun playsOf(library: SmartLibrary): Map<String, Int> =
