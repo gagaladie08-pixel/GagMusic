@@ -86,6 +86,13 @@ fun ArtistHero(
         val measurer = rememberTextMeasurer()
         val titleStyle = MaterialTheme.typography.displaySmall
         val bodyStyle = MaterialTheme.typography.labelLarge
+        // A white name on a pale cover has no contrast; the shadow gives it one without
+        // darkening the photograph behind it.
+        val typeShadow = androidx.compose.ui.graphics.Shadow(
+            color = Color.Black.copy(alpha = .62f),
+            offset = androidx.compose.ui.geometry.Offset(0f, 2f),
+            blurRadius = 10f,
+        )
         val nameRoomPx = with(density) { nameRoom.toPx() }.roundToInt()
         val nameLines = if (step > .6f) 1 else 2
 
@@ -123,24 +130,27 @@ fun ArtistHero(
         ) {
             if (portrait != null) AsyncArtwork(
                 uri = portrait,
-                modifier = Modifier.matchParentSize().alpha(.94f),
+                modifier = Modifier.matchParentSize(),
                 contentScale = ContentScale.Crop,
             )
-            // One veil, from the middle down. Transparent at the top: the artwork is the point.
+            // One veil, and a light one: it exists so the text stays readable, not so the
+            // picture disappears. The photograph keeps its own colours; only the last quarter
+            // is dimmed enough for white type, and the type carries its own shadow for the
+            // bright covers that would otherwise swallow it.
             Box(
                 Modifier.matchParentSize().background(
                     Brush.verticalGradient(
                         0f to Color.Transparent,
-                        .34f to universe.background.copy(alpha = .06f),
-                        .62f to universe.background.copy(alpha = .44f),
-                        .84f to universe.background.copy(alpha = .88f),
-                        1f to universe.background,
+                        .45f to universe.background.copy(alpha = .04f),
+                        .70f to universe.background.copy(alpha = .30f),
+                        .88f to universe.background.copy(alpha = .58f),
+                        1f to universe.background.copy(alpha = .74f),
                     ),
                 ),
             )
             // The dominant colour of the artwork, at a strength that colours the picture
             // instead of replacing it.
-            Box(Modifier.matchParentSize().background(tint.copy(alpha = .08f)))
+            Box(Modifier.matchParentSize().background(tint.copy(alpha = .06f)))
         }
 
         Row(
@@ -171,15 +181,23 @@ fun ArtistHero(
                 Column(Modifier.weight(1f)) {
                     Text(
                         name,
-                        style = titleStyle.copy(fontSize = nameSize.sp, lineHeight = (nameSize * 1.18f).sp),
+                        style = titleStyle.copy(
+                            fontSize = nameSize.sp,
+                            lineHeight = (nameSize * 1.18f).sp,
+                            shadow = typeShadow,
+                        ),
                         maxLines = nameLines,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.testTag("artist_hero_name"),
                     )
                     Text(
                         statsText,
-                        style = bodyStyle.copy(fontSize = statsSize.sp, lineHeight = (statsSize * 1.3f).sp),
-                        color = universe.text.copy(alpha = .88f),
+                        style = bodyStyle.copy(
+                            fontSize = statsSize.sp,
+                            lineHeight = (statsSize * 1.3f).sp,
+                            shadow = typeShadow,
+                        ),
+                        color = universe.text.copy(alpha = .95f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.testTag("artist_facts"),

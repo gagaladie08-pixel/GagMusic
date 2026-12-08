@@ -27,8 +27,10 @@ android {
         // 0.8.1 — the dense grid at four columns: a fixed badge that answers the active sort,
         // a name that borrows the gutter, and initials where a portrait is missing.
         // 0.8.2 — one view switch that loops rows, 2, 3, 4 columns, then rows, in both indexes.
-        versionCode = 18
-        versionName = "0.8.2"
+        // 0.8.3 — the banner keeps its picture and pins once folded; releases sharing a name
+        // lead with the year and the title count; the private note block is gone.
+        versionCode = 19
+        versionName = "0.8.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
     }

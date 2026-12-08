@@ -302,10 +302,16 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
     var biographyOpen by rememberSaveable { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
-    var noteEditing by remember { mutableStateOf(false) }
     var legacyOpen by remember { mutableStateOf(false) }
 
     val catalog = remember(group, allAlbums) { artistCatalog(group, allAlbums) }
+    // Five releases can legitimately share one title (a single, an EP, a deluxe edition). When
+    // they do, the year and the number of titles are what tells them apart, so those rows put
+    // them first and in full strength instead of leaving them grey at the end of the line.
+    val repeatedNames = remember(catalog) {
+        (catalog.albums + catalog.singles + catalog.participations)
+            .groupingBy { it.name.normalized() }.eachCount().filterValues { it > 1 }.keys
+    }
     val counts = remember(data.events) { data.events.groupingBy { it.trackId }.eachCount() }
     val top = remember(group, counts) { group.tracks.filter { counts.getOrDefault(it.id, 0) > 0 }.sortedByDescending { counts[it.id] }.take(10) }
     val topSince = remember(data.events) { data.events.minByOrNull { it.at }?.localDate }
@@ -318,7 +324,6 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
     val mergedKeys = remember(group) { (group.ids + group.id + group.legacyId).toSet() }
     val oldProfiles = remember(group, data) { group.tracks.map { it.artistKey }.distinct().filter { it !in mergedKeys && it in data.artists } }
     val hasBiography = note.biography.isNotBlank()
-    val personalNote = note.source == "Note personnelle"
     val sourceLines = remember(note) { note.source.lineSequence().map { it.trim() }.filter { it.isNotBlank() }.toList() }
     val link = remember(note) { sourceLines.firstOrNull { it.startsWith("https://") && runCatching { com.gagmusic.app.enrichment.RemoteSafety.https(it) }.isSuccess } }
 
@@ -346,7 +351,10 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
             Modifier.fillMaxSize().nestedScroll(heroScroll).testTag("artist_page"),
             state = list,
         ) {
-            item(key = "hero") {
+            // The banner sticks to the top once it is folded. Open, it scrolls with the page
+            // and folds; folded, it stops at the top edge and the page slides underneath it,
+            // so the portrait and the name never leave the screen.
+            stickyHeader(key = "hero") {
                 ArtistHero(
                     name = group.name, portrait = note.portrait, stats = facts, collapse = collapse,
                     onBack = onBack, onMenu = { menu = true },
@@ -443,35 +451,20 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
                     if (biographyOpen && note.portraitSource.isNotBlank()) CreditChip("Portrait", note.portraitSource)
                 }
             }
-            // A private note: no lock is taken, so an automatic research can still fill the
-            // real biography later without erasing what the user wrote.
-            item(key = "notes") {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("Mes notes", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    TextButton({ noteEditing = true }, Modifier.testTag("artist_note_edit")) {
-                        Icon(Icons.Outlined.Notes, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (personalNote) "Modifier" else "Écrire une note")
-                    }
-                }
-            }
             item(key = "albums_header") { ExpandableBlockHeader("Albums", catalog.albums.size, openBlocks.value[0]) { toggleBlock(0) } }
             if (openBlocks.value[0]) items(catalog.albums, key = { "album:${it.id}" }) { album ->
-                ReleaseRow(album, onAlbum, { vm.play(album.tracks) }, { vm.next(album.tracks) })
+                ReleaseRow(album, onAlbum, { vm.play(album.tracks) }, { vm.next(album.tracks) }, repeated = album.name.normalized() in repeatedNames)
             }
             if (catalog.singles.isNotEmpty()) {
                 item(key = "singles_header") { ExpandableBlockHeader("Singles et EP", catalog.singles.size, openBlocks.value[1]) { toggleBlock(1) } }
                 if (openBlocks.value[1]) items(catalog.singles, key = { "single:${it.id}" }) { album ->
-                    ReleaseRow(album, onAlbum, { vm.play(album.tracks) }, { vm.next(album.tracks) })
+                    ReleaseRow(album, onAlbum, { vm.play(album.tracks) }, { vm.next(album.tracks) }, repeated = album.name.normalized() in repeatedNames)
                 }
             }
             if (catalog.participations.isNotEmpty()) {
                 item(key = "participations_header") { ExpandableBlockHeader("Participations", catalog.participations.size, openBlocks.value[2]) { toggleBlock(2) } }
                 if (openBlocks.value[2]) items(catalog.participations, key = { "part:${it.id}" }) { album ->
-                    ReleaseRow(album, onAlbum, { vm.play(album.tracks) }, { vm.next(album.tracks) }, compact = true)
+                    ReleaseRow(album, onAlbum, { vm.play(album.tracks) }, { vm.next(album.tracks) }, compact = true, repeated = album.name.normalized() in repeatedNames)
                 }
             }
             if (catalog.releases.isEmpty()) item(key = "no_releases") {
@@ -535,7 +528,6 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
 
     if (menu) ArtistActionsSheet(
         hasBiography = hasBiography,
-        hasNote = personalNote,
         onDismiss = { menu = false },
         onPlayNext = { menu = false; vm.next(group.tracks) },
         onAdd = { menu = false; actions.add(group.tracks) },
@@ -543,7 +535,6 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
         onPhotos = { menu = false; onPhotos() },
         onPortrait = { menu = false; onPortrait() },
         onEditBiography = { menu = false; editing = true },
-        onNote = { menu = false; noteEditing = true },
         onLibrary = { menu = false; onLibrary() },
         onAllowMissing = if ((note.biographyLocked && note.biography.isBlank()) || (note.portraitLocked && note.portrait == null)) {
             { menu = false; vm.allowMissingArtistFields(group.id) }
@@ -551,8 +542,8 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
     )
     if (legacyOpen) LegacyArtistProfilesDialog(group, oldProfiles, data, vm) { legacyOpen = false }
     if (editing) {
-        var bio by remember(group.id, note) { mutableStateOf(note.biography.takeIf { !personalNote }.orEmpty()) }
-        var source by remember(group.id, note) { mutableStateOf(note.source.takeIf { !personalNote }.orEmpty()) }
+        var bio by remember(group.id, note) { mutableStateOf(note.biography) }
+        var source by remember(group.id, note) { mutableStateOf(note.source) }
         AlertDialog(
             onDismissRequest = { editing = false },
             title = { Text("Biographie locale") },
@@ -571,22 +562,6 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
                 }) { Text("Sauvegarder") }
             },
             dismissButton = { TextButton({ editing = false }) { Text("Annuler") } },
-        )
-    }
-    if (noteEditing) {
-        var text by remember(group.id, note) { mutableStateOf(note.biography.takeIf { personalNote }.orEmpty()) }
-        AlertDialog(
-            onDismissRequest = { noteEditing = false },
-            title = { Text("Note personnelle") },
-            text = {
-                Column {
-                    OutlinedTextField(text, { text = it.take(30_000) }, label = { Text("Ce que vous voulez retenir") }, modifier = Modifier.heightIn(max = 240.dp))
-                    Spacer(Modifier.height(8.dp))
-                    Text("Restée sur ce téléphone. Une recherche automatique ne la remplacera pas.", style = MaterialTheme.typography.bodySmall)
-                }
-            },
-            confirmButton = { TextButton({ vm.saveArtistNote(group.id, text); noteEditing = false }) { Text("Enregistrer") } },
-            dismissButton = { TextButton({ noteEditing = false }) { Text("Annuler") } },
         )
     }
 }
@@ -726,7 +701,15 @@ private fun ExpandableBlockHeader(title: String, count: Int, open: Boolean, onTo
 
 /** One release: artwork, title, and only the facts that matter on this screen. */
 @Composable
-private fun ReleaseRow(group: AlbumGroup, onAlbum: (String) -> Unit, onPlay: () -> Unit, onNext: () -> Unit, compact: Boolean = false) {
+private fun ReleaseRow(
+    group: AlbumGroup,
+    onAlbum: (String) -> Unit,
+    onPlay: () -> Unit,
+    onNext: () -> Unit,
+    compact: Boolean = false,
+    /** Another release of this artist carries the same name; the figures have to lead. */
+    repeated: Boolean = false,
+) {
     val universe = LocalUniverse.current
     Row(
         Modifier.fillMaxWidth().clickable { onAlbum(group.id) }.padding(horizontal = 20.dp, vertical = 6.dp),
@@ -736,17 +719,35 @@ private fun ReleaseRow(group: AlbumGroup, onAlbum: (String) -> Unit, onPlay: () 
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(group.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                listOfNotNull(
-                    if (group.year > 0) "${group.year}" else null,
-                    group.kind.label,
-                    "${group.tracks.size} ${if (group.tracks.size == 1) "titre" else "titres"}",
-                ).joinToString(" · "),
-                style = MaterialTheme.typography.labelSmall,
-                color = universe.text.copy(alpha = .68f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            val year = if (group.year > 0) "${group.year}" else null
+            val count = "${group.tracks.size} ${if (group.tracks.size == 1) "titre" else "titres"}"
+            if (repeated) {
+                // The distinguishing facts first, in the reading colour: a name alone would
+                // not say which of the five "Destinée Supremacy" this row is.
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        listOfNotNull(year, count).joinToString(" · "),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = universe.text.copy(alpha = .92f),
+                        maxLines = 1,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        group.kind.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = universe.text.copy(alpha = .55f),
+                        maxLines = 1,
+                    )
+                }
+            } else {
+                Text(
+                    listOfNotNull(year, group.kind.label, count).joinToString(" · "),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = universe.text.copy(alpha = .68f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         IconButton(onNext, Modifier.size(40.dp)) { Icon(Icons.Outlined.QueueMusic, "Lire ${group.name} ensuite", Modifier.size(20.dp)) }
         IconButton(onPlay, Modifier.size(40.dp)) { Icon(Icons.Outlined.PlayArrow, "Lire ${group.name}", Modifier.size(22.dp)) }
@@ -771,7 +772,6 @@ private fun CreditChip(label: String, source: String) {
 @Composable
 private fun ArtistActionsSheet(
     hasBiography: Boolean,
-    hasNote: Boolean,
     onDismiss: () -> Unit,
     onPlayNext: () -> Unit,
     onAdd: () -> Unit,
@@ -779,7 +779,6 @@ private fun ArtistActionsSheet(
     onPhotos: () -> Unit,
     onPortrait: () -> Unit,
     onEditBiography: () -> Unit,
-    onNote: () -> Unit,
     onLibrary: () -> Unit,
     onAllowMissing: (() -> Unit)?,
 ) {
@@ -794,7 +793,6 @@ private fun ArtistActionsSheet(
             ArtistActionRow(Icons.Outlined.PhotoLibrary, "Choisir une photo locale", onPortrait)
             HorizontalDivider(Modifier.padding(vertical = 6.dp))
             ArtistActionRow(Icons.Outlined.EditNote, if (hasBiography) "Modifier la biographie" else "Écrire la biographie", onEditBiography)
-            ArtistActionRow(Icons.Outlined.Notes, if (hasNote) "Modifier la note personnelle" else "Écrire une note personnelle", onNote)
             if (onAllowMissing != null) ArtistActionRow(Icons.Outlined.LockOpen, "Autoriser le remplissage des champs vides", onAllowMissing)
             Spacer(Modifier.height(12.dp))
         }
