@@ -66,13 +66,25 @@ internal object AlbumFamilies {
             // Strong local release-group links and the user's explicitly accepted families.
             versions.indices.filter(::allowed).groupBy { versions[it].releaseGroupId }.filterKeys(::validMusicId).values.forEach { indices -> indices.drop(1).forEach { join(indices.first(), it) } }
             versions.indices.filter(::allowed).filter { requestedByIndex[it] != null }.groupBy { requestedByIndex[it]!!.key }.values.forEach { indices -> indices.drop(1).forEach { join(indices.first(), it) } }
-            // An edition suffix is only a hint. Require an actual shared recording identity as well.
-            versions.indices.filter(::allowed).groupBy { baseTitle(versions[it].name) }.filterKeys { it.isNotBlank() }.values.forEach { indices ->
+            // Same title, same main artist: one release.
+            //
+            // This replaces the older rule, which needed an edition suffix AND a shared recording
+            // before two files could be one album. It was careful, and it failed on the ordinary
+            // case: five copies of one release whose tags never said "deluxe". The cost is the
+            // reader's to pay — an album and a compilation that genuinely share a title now merge —
+            // but "Séparer les éditions" records the opposite, and `allowed` puts that decision
+            // above every automatic rule.
+            //
+            // The comparison uses the name as displayed, correction included: writing the same
+            // title on two releases is the reader saying they are one record.
+            //
+            // SINGLE is deliberately not excluded: a single and its album reissue carry the same
+            // name and are the same release seen twice, which is exactly what was asked for.
+            versions.indices.filter(::allowed).groupBy { titleKey(versions[it].displayName) }.filterKeys { it.isNotBlank() }.values.forEach { indices ->
                 indices.forEachIndexed { at, a -> indices.drop(at + 1).forEach { b ->
                     val one = versions[a]; val two = versions[b]
-                    val marked = baseTitle(one.name) != titleKey(one.name) || baseTitle(two.name) != titleKey(two.name)
-                    val suitable = one.kind !in setOf(ReleaseKind.SINGLE, ReleaseKind.COMPILATION) && two.kind !in setOf(ReleaseKind.SINGLE, ReleaseKind.COMPILATION)
-                    if (marked && suitable && one.tracks.any { first -> two.tracks.any { second -> sameRecording(first, second, choices) } }) join(a, b)
+                    val suitable = one.kind != ReleaseKind.COMPILATION && two.kind != ReleaseKind.COMPILATION
+                    if (suitable && one.artist.artistNameKey() == two.artist.artistNameKey()) join(a, b)
                 } }
             }
             versions.indices.groupBy(::root).values.forEach { indices ->

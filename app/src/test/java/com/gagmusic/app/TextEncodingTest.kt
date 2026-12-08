@@ -3,6 +3,8 @@ package com.gagmusic.app
 import com.gagmusic.app.data.TextEncoding
 import java.nio.charset.Charset
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TextEncodingTest {
@@ -46,6 +48,22 @@ class TextEncodingTest {
     @Test fun doesNotMangleEmojiCyrillicOrJapanese() {
         listOf("Titre 🎵", "Кино", "日本語", "مرحبا").forEach { value ->
             assertEquals(value, TextEncoding.repair(value))
+        }
+    }
+
+    @Test fun proposesALetterForAPairTheStructuralRepairCannotRead() {
+        // "DestinÃŠe": the writer's É became C3 8A, read as Â + Š here. `repair` cannot be used on
+        // it, because C3 8A *is* valid UTF-8 and would come back as Ê — a wrong accent that looks
+        // like an answer. The table knows the pair had one reading, and says É.
+        val broken = String("Destinée".toByteArray(Charsets.UTF_8), Charsets.ISO_8859_1)
+        assertTrue(TextEncoding.suspect(broken))
+        assertEquals("Destinée", TextEncoding.suggestion(broken))
+    }
+
+    @Test fun aSoundTextIsNeverSuspected() {
+        listOf("Destinée Supremacy", "Beyoncé", "J’ai vu", "Свет", "日本語", "Plain ASCII").forEach {
+            assertFalse(it, TextEncoding.suspect(it))
+            assertEquals(it, TextEncoding.suggestion(it))
         }
     }
 

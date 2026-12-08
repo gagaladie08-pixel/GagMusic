@@ -31,15 +31,27 @@ class AlbumDisplayNameTest {
     }
 
     @Test
-    fun `a correction never merges two releases the tags keep apart`() {
+    fun `correcting both names to the same title is the reader's own fusion`() {
         // Different albums, different ids, no shared release group: two releases, before and after.
         val songs = listOf(track("1", "DestinÃŠe Supremacy", 1), track("2", "Destinee Supremacy", 2))
         assertEquals(2, albumGroups(songs).size)
         val choices = CatalogChoices(names = albumGroups(songs).flatMap { it.editions }.associate { it.id to "Destinée Supremacy" })
+        // Naming both releases the same thing, with the same main artist, is a decision the
+        // reader took by typing: the two rows become one. Correcting only one merges nothing.
         val renamed = albumGroups(songs, choices)
-        assertEquals(2, renamed.size)
+        assertEquals(1, renamed.size)
         renamed.forEach { assertEquals("Destinée Supremacy", it.name) }
         assertEquals(2, renamed.map { it.id }.distinct().size)
+    }
+
+    @Test
+    fun `correcting only one of two names merges nothing`() {
+        val songs = listOf(track("1", "DestinÃŠe Supremacy", 1), track("2", "Destinee Supremacy", 2))
+        val first = albumGroups(songs).first { it.name.startsWith("Destin") }
+        val choices = CatalogChoices(names = mapOf(first.editions.first().id to "Destinée Supremacy"))
+        val renamed = albumGroups(songs, choices)
+        assertEquals(2, renamed.size)
+        assertEquals(listOf("Destinee Supremacy", "Destinée Supremacy"), renamed.map { it.name }.sorted())
     }
 
     @Test

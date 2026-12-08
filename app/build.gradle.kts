@@ -31,8 +31,11 @@ android {
         // lead with the year and the title count; the private note block is gone.
         // 0.8.4 — the banner no longer opens on a downward gesture; a release can be renamed
         // and grouped from the fiche; and the library run covers every artist, largest first.
-        versionCode = 20
-        versionName = "0.8.4"
+        // 0.8.5 — the fiche is a row of releases and the artist's whole library below it; the
+        // participation rule asks who is the main artist; same title and same main artist now
+        // merge; and a mis-decoded title can be corrected in bulk.
+        versionCode = 21
+        versionName = "0.8.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
     }

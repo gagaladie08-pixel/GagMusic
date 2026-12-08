@@ -347,13 +347,26 @@ data class ArtistCatalog(
 fun artistCatalog(group: ArtistGroup, allAlbums: List<AlbumGroup>): ArtistCatalog {
     val ids = group.tracks.map { it.id }.toSet()
     val mine = allAlbums.filter { album -> album.editions.any { edition -> edition.tracks.any { it.id in ids } } }
-    fun participates(album: AlbumGroup): Boolean {
-        // A participation is a release whose credited artist is not this artist: a feature
-        // on someone else's album, a compilation of several artists. The credit is compared
-        // on the normalised name, so an invisible character cannot change the answer.
-        return album.editions.none { edition ->
-            ArtistCredits.parse(edition.artist).any { it.name.artistNameKey() == group.legacyId }
-        }
+    /**
+     * A release belongs to the page when this artist is its **main** artist.
+     *
+     * The old rule required *every* edition to carry this artist among its credits: one reissue
+     * credited differently pushed the whole album into "Participations", out of the block where
+     * its siblings were listed — which is why the releases the reader wanted to group were no
+     * longer on screen together. Asking about the main artist answers the real question ("is this
+     * record mine?"), and lets one edition of a family be the one that proves it.
+     */
+    fun participates(album: AlbumGroup): Boolean = !album.editions.any { edition -> mainArtistIs(edition) }
+    /**
+     * The main artist is the one the album file names first: on `A/B`, the record is `A`'s.
+     *
+     * The page's own names (the card id and the display name) are compared too, so an artist whose
+     * main credit is written slightly differently — an invisible character, a doubled space — is
+     * still recognised as the owner of the record.
+     */
+    fun mainArtistIs(edition: AlbumEdition): Boolean {
+        val first = ArtistCredits.parse(edition.artist).firstOrNull()?.name?.artistNameKey() ?: return false
+        return first == group.legacyId || first == group.name.artistNameKey()
     }
     val (parts, releases) = mine.partition(::participates)
     return ArtistCatalog(
@@ -421,7 +434,11 @@ fun albumGroups(tracks: List<Track>, choices: CatalogChoices = CatalogChoices())
         AlbumGroup(bucket.id, ordered.firstOrNull { it.customName != null }?.customName ?: representative.name,
             representative.artist, unique, ordered, original.id, representative.id,
             choices.kinds[bucket.id] ?: AlbumFamilies.requestedKind(ordered)
-                ?: if (kinds.size == 1) kinds.first() else if (ordered.size == 1) representative.kind else ReleaseKind.UNKNOWN,
+                // One track is a single: no album holds one song, and twelve rows saying "type à
+                // préciser" made the row unreadable for a fact the catalogue already has. The kind
+                // menu still overrides this in both directions.
+                ?: if (unique.size == 1 && ordered.all { it.tracks.size == 1 }) ReleaseKind.SINGLE
+                else if (kinds.size == 1) kinds.first() else if (ordered.size == 1) representative.kind else ReleaseKind.UNKNOWN,
             family?.id, family == null && (ordered.size > 1 || bucket.id != representative.id), bucket.reason)
     }.sortedBy { it.name.normalized() }
 }

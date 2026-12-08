@@ -71,13 +71,18 @@ class CatalogTest {
         assertEquals(1, artistGroups(listOf(track("1"), track("1"), track("unknown").copy(durationMs = 0), track("short").copy(durationMs = 59999))).single().tracks.size)
     }
     @Test fun anIncompleteAlbumIsNotGuessedToBeASingleOrAnEp() {
-        assertEquals(ReleaseKind.UNKNOWN, albumGroups(listOf(track("1"))).single().kind)
+        // One track is a single: there is no album of one song, and "type à préciser" on twelve
+        // rows was a fact the catalogue already had. The kind menu still overrides it.
+        assertEquals(ReleaseKind.SINGLE, albumGroups(listOf(track("1"))).single().kind)
         assertEquals(ReleaseKind.EP, albumGroups(listOf(track("1").copy(releaseKind = ReleaseKind.EP))).single().kind)
         assertEquals(ReleaseKind.MIXTAPE, ReleaseKind.fromTag("album;mixtape/street"))
     }
-    @Test fun albumNamesAndDeluxeSuffixesAloneNeverCauseAnUnrequestedMerge() {
+    @Test fun sameNameAndSameMainArtistNowMergeWhileADifferentTitleStillDoesNot() {
+        // Two different titles stay two releases, deluxe suffix or not.
         assertEquals(2, albumGroups(listOf(track("1"), track("2", album = "Édition originale (Deluxe)", albumId = 2))).size)
-        assertEquals(2, albumGroups(listOf(track("1"), track("2", albumId = 2))).size)
+        // Same title, same main artist, two album ids: one release. This is the rule the reader
+        // asked for, and it is what "Séparer les éditions" exists to undo.
+        assertEquals(1, albumGroups(listOf(track("1"), track("2", albumId = 2))).size)
     }
     @Test fun nativeReleaseGroupIdsIdentifyEditionsWithoutNetworkAndManualSeparationIsRespected() {
         val songs = listOf(track("1").copy(releaseGroupId = mb1), track("2", albumId = 2).copy(releaseGroupId = mb1))
