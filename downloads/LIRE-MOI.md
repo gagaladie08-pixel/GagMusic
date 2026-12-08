@@ -1,4 +1,4 @@
-# GagMusic 0.8.5
+# GagMusic 0.8.6
 
 Le lien direct ne peut pas fonctionner : le dépôt est **privé**, et GitHub répond 404 à
 toute URL de fichier brut sans session. Un dépôt privé n'a pas de téléchargement public,
@@ -6,10 +6,10 @@ c'est une limite de GitHub, pas un bug de cette version.
 
 Deux façons de récupérer l'APK, toutes deux vérifiables :
 
-1. **Depuis l'espace de travail** : le fichier `downloads/GagMusic-0.8.5.zip` est déjà là,
+1. **Depuis l'espace de travail** : le fichier `downloads/GagMusic-0.8.6.zip` est déjà là,
    il n'y a rien à télécharger.
 2. **Depuis GitHub, connecté** : dans l'arborescence du dépôt, ouvrez le dossier
-   `downloads/`, cliquez sur `GagMusic-0.8.5.zip`, puis sur le bouton de téléchargement de
+   `downloads/`, cliquez sur `GagMusic-0.8.6.zip`, puis sur le bouton de téléchargement de
    la page (l'icône « Download raw file »). C'est une session GitHub authentifiée qui sert
    le fichier, donc seul votre compte peut le lire.
 
@@ -18,13 +18,13 @@ répondent 404 sans lui, même connecté dans le navigateur.
 
 | Élément | Valeur |
 |---|---|
-| ZIP | `GagMusic-0.8.5.zip` |
-| APK dedans | `GagMusic-0.8.5-debug.apk` |
-| Taille du ZIP | 53 286 065 octets |
-| SHA-256 du ZIP | `b16ef3ce2d8f5685bbd60ae8af103af06c7d7bd86b7923057f3357396644ccaf` |
-| Taille de l'APK | 90 163 452 octets |
-| SHA-256 de l'APK | `324daf1459211ec2c35cf6697e897b7db8515d9447cb5e412e84e8fed27b69b9` |
-| versionCode / versionName | 21 / 0.8.5 |
+| ZIP | `GagMusic-0.8.6.zip` |
+| APK dedans | `GagMusic-0.8.6-debug.apk` |
+| Taille du ZIP | 53 309 455 octets |
+| SHA-256 du ZIP | `601fc5b3bc54e9acd0041066d48f057fec330fd2fcc0994e473fd3bfc55a9976` |
+| Taille de l'APK | 90 179 817 octets |
+| SHA-256 de l'APK | `6cff31ee7a3acb1d69c1bae3ad340b714f20288651a49a665e146d31d67671a7` |
+| versionCode / versionName | 22 / 0.8.6 |
 | Signature | clé de test publique `CN=GagMusic Test Key` (empreinte SHA-256 `29:ED:92:05:6F:E6:BB:F5:73:3F:59:D3:74:F0:9F:81:47:29:76:D8:58:25:6B:E6:94:E2:3B:30:9E:CF:D9:D8`) |
 
 ## Ce qui change
@@ -50,6 +50,17 @@ Cette version touche les artistes : l'onglet qui les liste et la fiche qui s'ouv
   « 53 titres · 21 sorties · 2 h 29 min » — le temps qu'il faudrait pour tout écouter.
   Le nom et les chiffres sont mesurés puis réduits pour tenir sur une ligne : ils ne sont
   jamais coupés au milieu d'un mot.
+- **Le mini player prend la pochette pour surface** (0.8.6). La même image, agrandie, floutée et
+  voilée, avec la vignette nette à gauche. Aucune requête en plus : c'est l'image déjà chargée
+  dessinée deux fois. Le bandeau garde 88 dp, animés — un saut d'un cadre faisait danser la liste.
+- **Ce qui manquait au geste du mini player** (0.8.6). Bouton précédent ; tirer vers le bas range
+  le bandeau, il revient au morceau suivant ; appui long sur la pochette pour la file d'attente ;
+  et la barre de progression se glisse ou se tape directement. Le temps restant et la place dans
+  la file s'affichent à droite. La pochette tourne doucement pendant la lecture.
+- **Le casque trouve de la musique** (0.8.6). La session média rend sa file au système quand il la
+  demande, au lieu d'un lecteur vide.
+- **L'encart de l'onglet Albums est supprimé** (0.8.6). Il était devenu faux : il affirmait qu'un
+  album d'un seul fichier ne devient pas un single, ce qui n'est plus la règle depuis 0.8.5.
 - **La fiche est une rangée, pas trois blocs** (0.8.5). Albums, singles et participations
   tiennent dans une seule bande horizontale, la participation marquée sur sa carte. La
   bibliothèque de l'artiste suit, ouverte en permanence, avec les lignes de la bibliothèque.
@@ -118,8 +129,8 @@ dans l'application, et aucun fichier n'est renommé ni déplacé.
 
 ## Vérifications
 
-- Sources, tests unitaires et lint : verts (CI sur `23f4ecb`).
-- APK compilé, signé avec la clé de test versionnée et publié par la CI (CI sur `23f4ecb`).
+- Sources, tests unitaires et lint : verts (CI sur `9cc234e`).
+- APK compilé, signé avec la clé de test versionnée et publié par la CI (CI sur `9cc234e`).
 - Tests instrumentés sur émulateur : **non concluants, et ce n'est pas la 0.8.1**. Deux
   exécutions consécutives ont échoué avant toute exécution de test — `Timeout waiting for
   emulator to boot` sur l'une, annulation par une exécution plus récente sur l'autre. Le
