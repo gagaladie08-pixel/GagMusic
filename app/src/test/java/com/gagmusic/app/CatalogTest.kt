@@ -80,8 +80,10 @@ class CatalogTest {
         assertEquals(ReleaseKind.MIXTAPE, ReleaseKind.fromTag("album;mixtape/street"))
     }
     @Test fun sameNameAndSameMainArtistNowMergeWhileADifferentTitleStillDoesNot() {
-        // Two different titles stay two releases, deluxe suffix or not.
-        assertEquals(2, albumGroups(listOf(track("1"), track("2", album = "Édition originale (Deluxe)", albumId = 2))).size)
+        // A deluxe suffix is packaging, not a title: it is the same release.
+        assertEquals(1, albumGroups(listOf(track("1"), track("2", album = "Édition originale (Deluxe)", albumId = 2))).size)
+        // A live is another record and keeps its own row.
+        assertEquals(2, albumGroups(listOf(track("1"), track("2", album = "Édition originale (Live)", albumId = 2))).size)
         // Same title, same main artist, two album ids: one release. This is the rule the reader
         // asked for, and it is what "Séparer les éditions" exists to undo.
         assertEquals(1, albumGroups(listOf(track("1"), track("2", albumId = 2))).size)
