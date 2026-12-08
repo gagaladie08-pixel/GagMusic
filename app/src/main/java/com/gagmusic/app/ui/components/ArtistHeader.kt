@@ -79,7 +79,10 @@ fun ArtistHero(
     BoxWithConstraints(Modifier.fillMaxWidth().height(height).testTag("artist_header")) {
         val portraitSize = lerp(104.dp, 36.dp, step)
         val gap = lerp(16.dp, 10.dp, step)
-        val nameRoom = (maxWidth - 20.dp - portraitSize - gap - 12.dp).coerceAtLeast(80.dp)
+        // Folded, the portrait has to clear the back button: the zoning puts it after the
+        // chevron, not underneath it. Open, it starts at the page margin like the rows do.
+        val start = lerp(20.dp, 56.dp, step)
+        val nameRoom = (maxWidth - start - portraitSize - gap - 12.dp).coerceAtLeast(80.dp)
         val measurer = rememberTextMeasurer()
         val titleStyle = MaterialTheme.typography.displaySmall
         val bodyStyle = MaterialTheme.typography.labelLarge
@@ -153,7 +156,7 @@ fun ArtistHero(
             Modifier
                 .align(Alignment.BottomStart)
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 12.dp, bottom = lerp(14.dp, 3.dp, step)),
+                .padding(start = start, end = 12.dp, bottom = lerp(14.dp, 3.dp, step)),
         ) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Box(
