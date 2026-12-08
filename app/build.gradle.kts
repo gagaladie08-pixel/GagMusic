@@ -26,8 +26,9 @@ android {
         // banner that opens on the artwork and folds into one bar under the finger.
         // 0.8.1 — the dense grid at four columns: a fixed badge that answers the active sort,
         // a name that borrows the gutter, and initials where a portrait is missing.
-        versionCode = 17
-        versionName = "0.8.1"
+        // 0.8.2 — one view switch that loops rows, 2, 3, 4 columns, then rows, in both indexes.
+        versionCode = 18
+        versionName = "0.8.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
     }

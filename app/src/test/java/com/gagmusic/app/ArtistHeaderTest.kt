@@ -86,4 +86,23 @@ class ArtistHeaderTest {
         // Without any history, the order is the alphabetical one rather than an arbitrary one.
         assertEquals(listOf("Aya", "Bea", "Zoé"), sortArtists(groups, CatalogSort.MOST_PLAYS, emptyMap()).map { it.name })
     }
+
+    @Test fun theViewSwitchLoopsRowsTwoThreeFourAndBack() {
+        var columns = 0
+        val seen = mutableListOf(columns)
+        repeat(4) { columns = com.gagmusic.app.data.GridView.next(columns); seen += columns }
+        assertEquals(listOf(0, 2, 3, 4, 0), seen)
+        // A stored value that is not a step (an old preference, a hand-edited file) restarts
+        // the loop at the first grid instead of crashing or freezing the button.
+        assertEquals(2, com.gagmusic.app.data.GridView.next(7))
+        assertEquals(0, com.gagmusic.app.data.GridView.next(0))
+    }
+
+    @Test fun aBadgeAbbreviatesOnlyWhenItWouldNotFit() {
+        assertEquals("0", com.gagmusic.app.data.compactCount(0))
+        assertEquals("82", com.gagmusic.app.data.compactCount(82))
+        assertEquals("999", com.gagmusic.app.data.compactCount(999))
+        assertEquals("1 k", com.gagmusic.app.data.compactCount(1000))
+        assertEquals("1,3 k", com.gagmusic.app.data.compactCount(1284))
+    }
 }

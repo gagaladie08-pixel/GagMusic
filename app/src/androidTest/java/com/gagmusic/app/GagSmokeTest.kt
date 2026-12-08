@@ -82,28 +82,34 @@ class GagSmokeTest {
         compose.onNodeWithTag("full_player").assertIsDisplayed()
     }
 
-    @Test fun theArtistsIndexOpensAsRowsAndRemembersTheViewSwitch() {
-        compose.onNodeWithTag("navigation").performScrollToNode(hasTestTag("tab_2"))
-        compose.onNodeWithTag("tab_2").performClick()
-        // The index is a list of names, not a wall of cards: the rows carry their own tag,
-        // and the figures sit on their own line under the title.
-        compose.onNodeWithTag("artist_catalog_list").assertExists()
-        compose.onNodeWithTag("artist_catalog").assertDoesNotExist()
-        compose.onNodeWithTag("catalog_figures").assertExists()
-        compose.onNodeWithTag("catalog_view_toggle").performClick()
-        compose.onNodeWithTag("artist_catalog").assertExists()
-        compose.onNodeWithTag("artist_catalog_list").assertDoesNotExist()
-        // Four columns. The cards themselves are asserted by the empty state below: on a
-        // clean emulator the library can be empty, and a test that pretends otherwise would
-        // fail for the wrong reason.
-        assertFalse(context.getSharedPreferences("gagmusic_catalog", 0).getBoolean("catalog_view_list", true))
+    @Test fun theGridViewCyclesRowsTwoThreeFourAndBackInBothIndexes() {
+        for (tab in listOf(2, 3)) {
+            compose.onNodeWithTag("navigation").performScrollToNode(hasTestTag("tab_$tab"))
+            compose.onNodeWithTag("tab_$tab").performClick()
+            val listTag = if (tab == 2) "artist_catalog_list" else "album_catalog_list"
+            val gridTag = if (tab == 2) "artist_catalog" else "album_catalog"
+            // Rows first: names and figures, twelve entries per screen.
+            compose.onNodeWithTag(listTag).assertExists()
+            compose.onNodeWithTag(gridTag).assertDoesNotExist()
+            compose.onNodeWithTag("catalog_view_toggle").performClick()
+            compose.onNodeWithTag(gridTag).assertExists()
+            compose.onNodeWithTag(listTag).assertDoesNotExist()
+            // Four steps in the loop, so three more taps come back to the rows.
+            repeat(3) { compose.onNodeWithTag("catalog_view_toggle").performClick() }
+            compose.onNodeWithTag(listTag).assertExists()
+            compose.onNodeWithTag(gridTag).assertDoesNotExist()
+            // And the step is remembered per index, across a recreation.
+            compose.onNodeWithTag("catalog_view_toggle").performClick()
+        }
         compose.activityRule.scenario.recreate()
         compose.waitForIdle()
         compose.onNodeWithTag("navigation").performScrollToNode(hasTestTag("tab_2"))
         compose.onNodeWithTag("tab_2").performClick()
         compose.onNodeWithTag("artist_catalog").assertExists()
-        // Put the list back: the rest of the suite expects the default screen.
-        compose.onNodeWithTag("catalog_view_toggle").performClick()
+        // Two columns were the last step taken before the recreation: the loop resumed there.
+        assertEquals(2, context.getSharedPreferences("gagmusic_catalog", 0).getInt("catalog_columns_artists_sort", 0))
+        // Put the rows back for the rest of the suite.
+        repeat(3) { compose.onNodeWithTag("catalog_view_toggle").performClick() }
         compose.onNodeWithTag("artist_catalog_list").assertExists()
     }
 

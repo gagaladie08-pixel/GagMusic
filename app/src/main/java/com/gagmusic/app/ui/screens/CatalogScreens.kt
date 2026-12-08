@@ -53,9 +53,11 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
     val preferenceKey = if (artists) "artists_sort" else "albums_sort"
     var query by rememberSaveable(artists) { mutableStateOf("") }
     var searching by rememberSaveable(artists) { mutableStateOf(false) }
-    // Both indexes open as a list of rows: names, figures, and twelve entries per screen.
-    // The grid is the dense view, four columns, for finding a face rather than a figure.
-    var listMode by rememberSaveable(artists) { mutableStateOf(preferences.getBoolean("catalog_view_list", true)) }
+    // One control, one loop: rows, then two, three and four columns, then rows again — in
+    // both indexes, remembered separately. A grid shows figures; twice as many columns shows
+    // faces. Asking for four directly and asking for it by stepping through two and three
+    // are the same request.
+    var columns by rememberSaveable(artists) { mutableIntStateOf(preferences.getInt("catalog_columns_$preferenceKey", 0)) }
     var sortName by rememberSaveable(artists) { mutableStateOf(preferences.getString(preferenceKey, CatalogSort.NAME_ASC.name)!!) }
     val sort = runCatching { CatalogSort.valueOf(sortName) }.getOrDefault(CatalogSort.NAME_ASC)
     var sortOpen by remember { mutableStateOf(false) }
@@ -134,10 +136,24 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
                 // One icon, showing what it will give rather than what the screen is now:
                 // a grid means "show me cards", a list means "show me rows".
                 IconButton({
-                    listMode = !listMode
-                    preferences.edit().putBoolean("catalog_view_list", listMode).apply()
+                    columns = GridView.next(columns)
+                    preferences.edit().putInt("catalog_columns_$preferenceKey", columns).apply()
                 }, Modifier.testTag("catalog_view_toggle")) {
-                    Icon(if (listMode) Icons.Outlined.GridView else Icons.Outlined.ViewList, if (listMode) "Afficher en grille" else "Afficher en liste")
+                    // The icon says what comes next, not what is on screen: a grid for the
+                    // first step, a list once the last column count is reached.
+                    Icon(
+                        when (columns) {
+                            0 -> Icons.Outlined.GridView
+                            4 -> Icons.Outlined.ViewList
+                            else -> Icons.Outlined.GridView
+                        },
+                        when (columns) {
+                            0 -> "Afficher en 2 colonnes"
+                            2 -> "Afficher en 3 colonnes"
+                            3 -> "Afficher en 4 colonnes"
+                            else -> "Afficher en liste"
+                        },
+                    )
                 }
                 if (!artists) Box {
                     IconButton({ kindOpen = true }) { Icon(Icons.Outlined.FilterList, "Filtrer les types de sorties") }
@@ -171,40 +187,57 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
         }
         if (!artists && selectedAlbums.size > 1) TextButton({ grouping = true }, Modifier.testTag("group_editions")) { Text("Regrouper les éditions") }
         if (!artists) Notice("Une carte par groupe d’éditions identifié ou confirmé. Relations demandées, identifiants locaux et preuves d’enregistrement partagées ; types lus dans les tags ou choisis localement : un album avec un seul fichier ne devient pas un single. Appui long sur plusieurs cartes pour regrouper leurs éditions.")
-        if (artists && listMode) {
-            val list = rememberKeptListState("catalog_artists")
-            LazyColumn(Modifier.fillMaxSize().testTag("artist_catalog_list"), contentPadding = PaddingValues(bottom = 24.dp), state = list) {
-                itemsIndexed(artistResults, key = { _, group -> group.id }) { number, group ->
-                    val portrait = artistNote(group, data).portrait
-                    val releases = releasesOf(group)
-                    ArtistIndexRow(
-                        number = number + 1,
-                        group = group,
-                        portrait = portrait,
-                        releases = releases,
-                        plays = playsOf(group),
-                        selected = group.id in selected,
-                        onClick = { if (selected.isNotEmpty()) select(group.id) else onArtist(group.id) },
-                        onLongClick = { select(group.id) },
-                        onPlay = { vm.play(group.tracks) },
-                        onNext = { vm.next(group.tracks) },
-                    )
+        if (columns == 0) {
+            if (artists) {
+                val list = rememberKeptListState("catalog_artists")
+                LazyColumn(Modifier.fillMaxSize().testTag("artist_catalog_list"), contentPadding = PaddingValues(bottom = 24.dp), state = list) {
+                    itemsIndexed(artistResults, key = { _, group -> group.id }) { number, group ->
+                        ArtistIndexRow(
+                            number = number + 1,
+                            group = group,
+                            portrait = artistNote(group, data).portrait,
+                            releases = releasesOf(group),
+                            plays = playsOf(group),
+                            selected = group.id in selected,
+                            onClick = { if (selected.isNotEmpty()) select(group.id) else onArtist(group.id) },
+                            onLongClick = { select(group.id) },
+                            onPlay = { vm.play(group.tracks) },
+                            onNext = { vm.next(group.tracks) },
+                        )
+                    }
+                    if (artistResults.isEmpty()) item(key = "empty") {
+                        EmptyState(if (query.isBlank()) "Aucun artiste local" else "Aucun résultat", "Les métadonnées de vos fichiers musicaux apparaîtront ici. Les types inconnus restent à préciser, sans classement inventé.", Icons.Outlined.PersonOutline)
+                    }
                 }
-                if (artistResults.isEmpty()) item(key = "empty") {
-                    EmptyState(if (query.isBlank()) "Aucun artiste local" else "Aucun résultat", "Les métadonnées de vos fichiers musicaux apparaîtront ici. Les types inconnus restent à préciser, sans classement inventé.", Icons.Outlined.PersonOutline)
+            } else {
+                val list = rememberKeptListState("catalog_albums")
+                LazyColumn(Modifier.fillMaxSize().testTag("album_catalog_list"), contentPadding = PaddingValues(bottom = 24.dp), state = list) {
+                    itemsIndexed(albumResults, key = { _, group -> group.id }) { _, group ->
+                        AlbumIndexRow(
+                            group = group,
+                            selected = group.id in selected,
+                            onClick = { if (selected.isNotEmpty()) select(group.id) else onAlbum(group.id) },
+                            onLongClick = { select(group.id) },
+                            onPlay = { vm.play(group.tracks) },
+                            onNext = { vm.next(group.tracks) },
+                        )
+                    }
+                    if (albumResults.isEmpty()) item(key = "empty") {
+                        EmptyState(if (query.isBlank()) "Aucun album local" else "Aucun résultat", "Les métadonnées de vos fichiers musicaux apparaîtront ici. Les types inconnus restent à préciser, sans classement inventé.", Icons.Outlined.Album)
+                    }
                 }
             }
         } else {
-            // Four columns on a 360 dp phone leaves a 71 dp cell: the circle stays a
-            // comfortable target, the badge keeps its fixed size, and the name borrows the
-            // gutter so that "Michael Jackson" still fits whole.
+            // The cell is measured from the column count, not guessed: two columns leave a
+            // wide card with the two figures, four leave a 71 dp picture where only the face
+            // and one number fit. The badge keeps its size whatever the count.
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val gutter = 10.dp
-                val cell = ((maxWidth - 24.dp - gutter * 3) / 4).coerceAtLeast(56.dp)
+                val cell = ((maxWidth - 24.dp - gutter * (columns - 1)) / columns).coerceAtLeast(48.dp)
                 // The badge answers the sort: titles when titles are sorted, plays when plays are.
                 val badgeCountsPlays = sort == CatalogSort.MOST_PLAYS
                 LazyVerticalGrid(
-                    GridCells.Fixed(4),
+                    GridCells.Fixed(columns),
                     Modifier.fillMaxSize().testTag(if (artists) "artist_catalog" else "album_catalog"),
                     contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp),
                     horizontalArrangement = Arrangement.spacedBy(gutter),
@@ -239,7 +272,7 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
                             onLongClick = { select(group.id) },
                         )
                     }
-                    if ((artists && artistResults.isEmpty()) || (!artists && albumResults.isEmpty())) item(span = { GridItemSpan(4) }) {
+                    if ((artists && artistResults.isEmpty()) || (!artists && albumResults.isEmpty())) item(span = { GridItemSpan(columns) }) {
                         EmptyState(if (query.isBlank()) "Aucun ${if (artists) "artiste" else "album"} local" else "Aucun résultat", "Les métadonnées de vos fichiers musicaux apparaîtront ici. Les types inconnus restent à préciser, sans classement inventé.", if (artists) Icons.Outlined.PersonOutline else Icons.Outlined.Album)
                     }
                 }
