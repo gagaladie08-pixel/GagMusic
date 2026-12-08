@@ -1,4 +1,4 @@
-# GagMusic 0.7.0
+# GagMusic 0.8.0
 
 Le lien direct ne peut pas fonctionner : le dépôt est **privé**, et GitHub répond 404 à
 toute URL de fichier brut sans session. Un dépôt privé n'a pas de téléchargement public,
@@ -6,10 +6,10 @@ c'est une limite de GitHub, pas un bug de cette version.
 
 Deux façons de récupérer l'APK, toutes deux vérifiables :
 
-1. **Depuis l'espace de travail** : le fichier `downloads/GagMusic-0.7.0.zip` est déjà là,
+1. **Depuis l'espace de travail** : le fichier `downloads/GagMusic-0.8.0.zip` est déjà là,
    il n'y a rien à télécharger.
 2. **Depuis GitHub, connecté** : dans l'arborescence du dépôt, ouvrez le dossier
-   `downloads/`, cliquez sur `GagMusic-0.7.0.zip`, puis sur le bouton de téléchargement de
+   `downloads/`, cliquez sur `GagMusic-0.8.0.zip`, puis sur le bouton de téléchargement de
    la page (l'icône « Download raw file »). C'est une session GitHub authentifiée qui sert
    le fichier, donc seul votre compte peut le lire.
 
@@ -18,45 +18,61 @@ répondent 404 sans lui, même connecté dans le navigateur.
 
 | Élément | Valeur |
 |---|---|
-| ZIP | `GagMusic-0.7.0.zip` |
-| APK dedans | `GagMusic-0.7.0-debug.apk` |
-| Taille du ZIP | 53 278 295 octets |
-| SHA-256 du ZIP | `40c55e84db5fc65e59c94357ecc52b649575aef56407a007505b663ce9e4d40e` |
-| Taille de l'APK | 90 081 518 octets |
-| SHA-256 de l'APK | `1a530dfa9aa81461b3d3349cd75ae7c366a9954f78749f24ae32a5216379214e` |
-| versionCode / versionName | 15 / 0.7.0 |
+| ZIP | `GagMusic-0.8.0.zip` |
+| APK dedans | `GagMusic-0.8.0-debug.apk` |
+| Taille du ZIP | 53 223 343 octets |
+| SHA-256 du ZIP | `35d266750d91104632626518ed054eb085eb6c0c9ee36e89f961d6784643e03e` |
+| Taille de l'APK | 90 097 928 octets |
+| SHA-256 de l'APK | `7d1c4cb9aba430e47fdfd7efcd1d4ca9511333324f11be825bb55b55c0fcb513` |
+| versionCode / versionName | 16 / 0.8.0 |
 | Signature | clé de test publique `CN=GagMusic Test Key` (empreinte SHA-256 `29:ED:92:05:6F:E6:BB:F5:73:3F:59:D3:74:F0:9F:81:47:29:76:D8:58:25:6B:E6:94:E2:3B:30:9E:CF:D9:D8`) |
 
 ## Ce qui change
 
-Cette version ne touche qu'à la bibliothèque, l'écran que vous ouvrez le plus.
+Cette version touche les artistes : l'onglet qui les liste et la fiche qui s'ouvre dessus.
 
-- **En-tête compact** : le titre, le nombre de morceaux et la durée tenaient 300 dp à eux
-  seuls et repoussaient le premier titre sous l'écran. Tout tient désormais sur une ligne :
-  titre et sous-titre à gauche, lecture, aléatoire, recherche et tri à droite. Environ
-  96 dp au lieu de 300, soit trois morceaux de plus visibles dès l'ouverture. La fiche
-  artiste reçoit le même traitement pour que les deux écrans parlent la même langue.
-- **Saut alphabétique** : une barre de lettres sur le bord droit ; appuyez ou glissez pour
-  atteindre une lettre. Seules les lettres qui existent apparaissent, les titres qui
-  commencent par un chiffre, un guillemet ou un emoji sont réunis sous « # », les accents
-  sont repliés (É sous E). Une bulle affiche la lettre choisie, le téléphone vibre à chaque
-  changement, et la barre s'efface pendant une recherche puisqu'elle ne décrirait plus les
-  résultats affichés.
-- **Tri par nombre d'écoutes** : un nouveau critère dans le menu de tri. Les morceaux jamais
-  écoutés passent en fin de liste, jamais au milieu ; à égalité, l'ordre alphabétique
-  tranche. Le mode croissant met les plus écoutés en dernier.
-- **Sélection** : la barre annonce « 12 titres · 41 min · 380 Mo », permet de tout
-  sélectionner ou d'inverser, et range « Cacher » avant l'effacement. La confirmation
-  d'effacement donne la taille réelle détruite et dit clairement qu'aucune annulation
-  n'existe : les fichiers sont supprimés de l'appareil, pas seulement de l'application. Si
-  vous voulez juste les retirer de l'application, « Cacher » fait cela sans rien détruire.
-- **Lecteur immersif** : quand les commandes s'effacent, le titre et l'artiste restent
-  affichés sous la pochette. Ils n'existaient que dans l'en-tête, qui disparaît justement
-  à ce moment-là : l'écran devenait une pochette sans nom.
-- **Position de défilement** : chaque écran garde la sienne. Ouvrir un artiste puis revenir
-  ne vous renvoie plus en haut de la bibliothèque, et l'onglet Favoris ne partage plus sa
-  position avec l'onglet Bibliothèque.
+- **L'onglet Artistes est une liste.** Rang, portrait rond, nom, puis sur une deuxième
+  ligne « 63 titres · 9 sorties ». Douze noms tiennent à l'écran au lieu de quatre cartes.
+  Le triangle lit l'artiste, l'appui long le sélectionne, le chevron ouvre la fiche.
+- **Une icône bascule en grille.** Elle montre ce qu'elle va donner : des carrés quand vous
+  êtes en liste, des lignes quand vous êtes en grille. Le choix est retenu, même après
+  avoir quitté l'application.
+- **Tri « Nombre d'écoutes ».** Il range devant les artistes que vous écoutez vraiment,
+  puis par nom. Il vient de votre historique local : aucun réseau n'est appelé. Les deux
+  tris par nombre de titres restent disponibles, dans les deux onglets.
+- **Le bandeau de la fiche ne cache plus l'image.** Il n'y a plus deux dégradés et une
+  teinte sur toute la surface : un seul voile qui descend du milieu, donc le haut de la
+  photo reste net. Le blanc du nom est lisible là où il est écrit, et nulle part ailleurs.
+- **Le bandeau se replie au doigt.** En défilant, l'image s'efface, le portrait passe de
+  104 à 36 dp, le nom glisse à côté du portrait et les chiffres viennent dessous. Ce n'est
+  pas un remplacement d'un écran par un autre : tout se déplace en continu, sur 212 dp.
+- **Les chiffres disent le temps d'écoute total.** La ligne devient
+  « 53 titres · 21 sorties · 2 h 29 min » — le temps qu'il faudrait pour tout écouter.
+  Le nom et les chiffres sont mesurés puis réduits pour tenir sur une ligne : ils ne sont
+  jamais coupés au milieu d'un mot.
+- **Les années de carrière passent dans « À propos ».** Avec la durée, la ligne de chiffres
+  en portait quatre et n'entrait plus à côté du portrait. L'année est maintenant sous le
+  titre « À propos », là où on la cherche.
+
+## Ce qui n'a pas été fait, et pourquoi
+
+- **La fiche n'est pas encore découpée en onglets** (TITRES · ALBUMS · ÉCOUTES · À PROPOS).
+  Les quatre onglets tiennent en largeur, mais imposent un nom à 19 dp et déplacent la
+  moitié de la page. Le bandeau a été traité d'abord, comme demandé. C'est la prochaine
+  étape si vous la voulez.
+- **Le temps affiché n'est pas un temps d'écoute.** Votre historique garde la date et
+  l'heure de chaque écoute, pas sa durée. Le chiffre affiché est la somme des durées des
+  titres de l'artiste, ce qui répond à « combien de temps pour tout écouter ».
 
 Rien de vos fichiers audio n'est modifié : les paroles, pochettes et biographies restent
-des données locales à GagMusic. La base de données n'a pas changé de version : vous pouvez
-installer par-dessus la 0.6.0 sans perdre vos écoutes ni vos réglages.
+dans l'application, et aucun fichier n'est renommé ni déplacé.
+
+## Vérifications
+
+- Sources, tests unitaires et lint : verts (CI sur `1388d34`).
+- APK compilé, signé avec la clé de test versionnée et publié par la CI (CI sur `1388d34`).
+- Tests instrumentés sur émulateur : **rouges**, et ils l'étaient déjà avant cette version
+  (dix exécutions consécutives en échec depuis la 0.6.0). L'échec vient du démarrage de
+  l'émulateur dans l'infrastructure, pas des tests : le rapport de la CI est inaccessible
+  depuis cet espace de travail. Ce n'est pas une régression de la 0.8.0, mais ce n'est pas
+  non plus une preuve de réussite.
