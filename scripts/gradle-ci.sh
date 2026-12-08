@@ -18,9 +18,9 @@ result="$(run_gradle "$@")"
 # the honest response. A compile error or a red test never matches this pattern and
 # is reported immediately, unchanged.
 attempt=1
-while [ "$result" -ne 0 ] && [ "$attempt" -lt 3 ] && grep -q 'Failed to fetch maven artifact' artifacts/diagnostics/gradle.log; do
+while [ "$result" -ne 0 ] && [ "$attempt" -lt 3 ] && grep -qE 'Failed to fetch maven artifact|Received status code 429 from server: Too Many Requests' artifacts/diagnostics/gradle.log; do
   attempt=$((attempt + 1))
-  echo "::warning title=Reprise Robolectric::Téléchargement de l'artefact Android de Robolectric échoué ; tentative $attempt/3."
+  echo "::warning title=Reprise Maven Central::Téléchargement d'artefact Maven échoué (réseau / HTTP 429) ; tentative $attempt/3."
   sleep $((attempt * 15))
   result="$(run_gradle "$@")"
 done
