@@ -75,10 +75,11 @@ dans l'application, et aucun fichier n'est renommé ni déplacé.
 
 ## Vérifications
 
-- Sources, tests unitaires et lint : verts (CI sur `d017923`).
-- APK compilé, signé avec la clé de test versionnée et publié par la CI (CI sur `d017923`).
-- Tests instrumentés sur émulateur : **rouges**, et ils l'étaient déjà avant cette version
-  (dix exécutions consécutives en échec depuis la 0.6.0). L'échec vient du démarrage de
-  l'émulateur dans l'infrastructure, pas des tests : le rapport de la CI est inaccessible
-  depuis cet espace de travail. Ce n'est pas une régression de la 0.8.0, mais ce n'est pas
-  non plus une preuve de réussite.
+- Sources, tests unitaires et lint : verts (CI sur `b32f5ee`).
+- APK compilé, signé avec la clé de test versionnée et publié par la CI (CI sur `b32f5ee`).
+- Tests instrumentés sur émulateur : **non concluants, et ce n'est pas la 0.8.1**. Deux
+  exécutions consécutives ont échoué avant toute exécution de test — `Timeout waiting for
+  emulator to boot` sur l'une, annulation par une exécution plus récente sur l'autre. Le
+  démarrage de l'émulateur en infrastructure est le point de panne : il n'a jamais été
+  atteint par cette version. Ce n'est donc pas une preuve de réussite, et je ne la
+  présenterai pas comme telle.
