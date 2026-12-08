@@ -1,6 +1,10 @@
 package com.gagmusic.app
 
 import androidx.compose.ui.graphics.toArgb
+import com.gagmusic.app.data.ArtistGroup
+import com.gagmusic.app.data.CatalogSort
+import com.gagmusic.app.data.Track
+import com.gagmusic.app.data.sortArtists
 import com.gagmusic.app.ui.components.artistStats
 import com.gagmusic.app.ui.components.artistYears
 import com.gagmusic.app.ui.components.fitFontSize
@@ -63,5 +67,23 @@ class ArtistHeaderTest {
         val pixels = IntArray(10) { 0x00000000 }
         assertEquals(0xFF888888.toInt(), dominantColors(pixels).toArgb())
         assertEquals(0xFF888888.toInt(), dominantColors(IntArray(0)).toArgb())
+    }
+
+    @Test fun thePlaysSortPutsListenedArtistsFirstAndkeepsTheRestAlphabetical() {
+        fun track(id: String, artist: String) = Track(
+            id = id, title = "Titre $id", artist = artist, album = "Album", albumId = 1,
+            albumArtist = artist, durationMs = 180_000, dateAdded = 0, year = 2020, number = 1,
+            fileName = "$id.flac", size = 1_000, mimeType = "audio/flac",
+        )
+        val groups = listOf(
+            ArtistGroup("zoe", "Zoé", listOf(track("z1", "Zoé"))),
+            ArtistGroup("aya", "Aya", listOf(track("a1", "Aya"), track("a2", "Aya"))),
+            ArtistGroup("bea", "Bea", listOf(track("b1", "Bea"))),
+        )
+        val counts = mapOf("a1" to 4, "a2" to 1, "z1" to 9)
+        // Zoé has the most plays, Aya is next, Bea has none: played artists before unplayed ones.
+        assertEquals(listOf("Zoé", "Aya", "Bea"), sortArtists(groups, CatalogSort.MOST_PLAYS, counts).map { it.name })
+        // Without any history, the order is the alphabetical one rather than an arbitrary one.
+        assertEquals(listOf("Aya", "Bea", "Zoé"), sortArtists(groups, CatalogSort.MOST_PLAYS, emptyMap()).map { it.name })
     }
 }

@@ -82,6 +82,28 @@ class GagSmokeTest {
         compose.onNodeWithTag("full_player").assertIsDisplayed()
     }
 
+    @Test fun theArtistsIndexOpensAsRowsAndRemembersTheViewSwitch() {
+        compose.onNodeWithTag("navigation").performScrollToNode(hasTestTag("tab_2"))
+        compose.onNodeWithTag("tab_2").performClick()
+        // The index is a list of names, not a wall of cards: the rows carry their own tag,
+        // and the figures sit on their own line under the title.
+        compose.onNodeWithTag("artist_catalog_list").assertExists()
+        compose.onNodeWithTag("artist_catalog").assertDoesNotExist()
+        compose.onNodeWithTag("catalog_figures").assertExists()
+        compose.onNodeWithTag("artists_view_toggle").performClick()
+        compose.onNodeWithTag("artist_catalog").assertExists()
+        compose.onNodeWithTag("artist_catalog_list").assertDoesNotExist()
+        assertFalse(context.getSharedPreferences("gagmusic_catalog", 0).getBoolean("artists_view_list", true))
+        compose.activityRule.scenario.recreate()
+        compose.waitForIdle()
+        compose.onNodeWithTag("navigation").performScrollToNode(hasTestTag("tab_2"))
+        compose.onNodeWithTag("tab_2").performClick()
+        compose.onNodeWithTag("artist_catalog").assertExists()
+        // Put the list back: the rest of the suite expects the default screen.
+        compose.onNodeWithTag("artists_view_toggle").performClick()
+        compose.onNodeWithTag("artist_catalog_list").assertExists()
+    }
+
     @Test fun bothCatalogsExposeAndRememberBothTrackCountSortDirections() {
         for ((tab, key) in listOf(2 to "artists_sort", 3 to "albums_sort")) {
             compose.onNodeWithTag("tab_$tab").performClick()
