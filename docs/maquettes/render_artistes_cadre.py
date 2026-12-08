@@ -169,7 +169,7 @@ for i, (name, sub, _) in enumerate(rows, 1):
     number_row(d, y, i, name, sub, avatar=name)
     y += 62
 t(d, (20, y + 16), "En haut : lecture de tout l'index (931 titres) et aléatoire.", f(BODY, 11.5), ACC)
-t(d, (20, y + 32), "Chaque ligne : le triangle lit cet artiste, l'appui sur la ligne ouvre sa fiche et le chevron.", f(BODY, 11.5), TXT2)
+t(d, (20, y + 32), "Chaque ligne : le triangle lit, l'appui sur la ligne ouvre la fiche.", f(BODY, 11.5), TXT2)
 
 # ================================================================== 2 · Artistes, grille
 img2, d = screen("2 · onglet Artistes — grille validée, même cadre")
@@ -235,7 +235,7 @@ def cap(i, title, lines):
         yy += int(14.5 * S)
 
 
-cap(0, "1  LISTE NUMÉROTÉE", ["Exactement le cadre demandé : barre de", "marque, filet, titre + quatre icônes,", "sous-titre seul, filet, lignes 01, 02…"])
+cap(0, "1  LISTE NUMÉROTÉE", ["Le cadre demandé, à la lettre : barre", "de marque, filet, titre + quatre icônes", "collées à droite, filet, lignes 01, 02…"])
 cap(1, "2  GRILLE (déjà validée)", ["Même cadre, contenu en deux colonnes :", "vos portraits ronds restent.", "Le bouton de lecture est facultatif."])
 cap(2, "3  FICHE ARTISTE", ["Même cadre, retour + nom + trois icônes,", "chiffres sur leur ligne, puis les titres", "numérotés de l'artiste."])
 sheet.save("/home/user/GagMusic/docs/maquettes/artistes-cadre.png")
