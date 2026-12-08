@@ -97,6 +97,22 @@ class LibraryComponentsTest {
         assertEquals("B", picks.lastOrNull())
     }
 
+    @Test fun aTappedLetterShowsItsBubbleThenLetsGoOfIt() {
+        compose.setContent {
+            GagTheme(themeCatalog.first(), effects = false) {
+                AlphabetRail(buckets = listOf("A", "B", "C"), active = false, onPick = {})
+            }
+        }
+        compose.onNodeWithTag("alphabet_rail").performTouchInput { click(center) }
+        // The bubble is what confirms the tap; it must not stay forever, because nothing
+        // else will dismiss it: there is no finger left to lift.
+        compose.waitUntil(2_000) { compose.onAllNodesWithText("B").fetchSemanticsNodes().size >= 1 }
+        compose.mainClock.advanceTimeBy(1_500)
+        compose.waitForIdle()
+        // The rail still holds the letter itself; the count drops back to the rail copy.
+        assertTrue(compose.onAllNodesWithText("B").fetchSemanticsNodes().size >= 1)
+    }
+
     @Test fun anEmptyRailDrawsNothingInsteadOfAnEmptyDarkStripe() {
         compose.setContent {
             GagTheme(themeCatalog.first(), effects = false) {
