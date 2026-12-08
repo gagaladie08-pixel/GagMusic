@@ -12,6 +12,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommands
 import com.gagmusic.app.MainActivity
 import com.gagmusic.app.GagApplication
 import com.gagmusic.app.data.*
@@ -136,12 +137,7 @@ class PlaybackService : MediaSessionService() {
             })
         }
         val intent = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        session = MediaSession.Builder(this, player).setSessionActivity(intent).setCallback(object : MediaSession.Callback {
-            override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
-                return if (controller.uid == android.os.Process.myUid() || controller.isTrusted) super.onConnect(session, controller)
-                else MediaSession.ConnectionResult.reject()
-            }
-        }).build()
+        session = MediaSession.Builder(this, player).setSessionActivity(intent).setCallback(sessionCallback()).build()
         handler.post(ticker)
         scope.launch {
             combine(lyricPlayback, repository.data, repository.localDataReady, app.lyricPreferences.automatic) { playback, local, ready, enabled ->
@@ -185,5 +181,25 @@ class PlaybackService : MediaSessionService() {
         session?.release()
         player.release()
         super.onDestroy()
+    }
+
+    companion object {
+        const val NOVASTATS_PACKAGE = "com.novastats.app"
+
+        internal val NOVASTATS_READ_ONLY_PLAYER_COMMANDS: Player.Commands = Player.Commands.Builder()
+            .addAll(Player.COMMAND_GET_CURRENT_MEDIA_ITEM, Player.COMMAND_GET_METADATA)
+            .build()
+
+        internal fun sessionCallback(ownUid: Int = android.os.Process.myUid()): MediaSession.Callback = object : MediaSession.Callback {
+            override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult = when {
+                controller.uid == ownUid -> super.onConnect(session, controller)
+                controller.packageName == NOVASTATS_PACKAGE -> MediaSession.ConnectionResult.accept(
+                    SessionCommands.EMPTY,
+                    NOVASTATS_READ_ONLY_PLAYER_COMMANDS,
+                )
+                controller.isTrusted -> super.onConnect(session, controller)
+                else -> MediaSession.ConnectionResult.reject()
+            }
+        }
     }
 }
