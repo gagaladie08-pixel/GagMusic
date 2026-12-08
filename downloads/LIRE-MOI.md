@@ -1,4 +1,4 @@
-# GagMusic 0.8.0
+# GagMusic 0.8.1
 
 Le lien direct ne peut pas fonctionner : le dépôt est **privé**, et GitHub répond 404 à
 toute URL de fichier brut sans session. Un dépôt privé n'a pas de téléchargement public,
@@ -6,10 +6,10 @@ c'est une limite de GitHub, pas un bug de cette version.
 
 Deux façons de récupérer l'APK, toutes deux vérifiables :
 
-1. **Depuis l'espace de travail** : le fichier `downloads/GagMusic-0.8.0.zip` est déjà là,
+1. **Depuis l'espace de travail** : le fichier `downloads/GagMusic-0.8.1.zip` est déjà là,
    il n'y a rien à télécharger.
 2. **Depuis GitHub, connecté** : dans l'arborescence du dépôt, ouvrez le dossier
-   `downloads/`, cliquez sur `GagMusic-0.8.0.zip`, puis sur le bouton de téléchargement de
+   `downloads/`, cliquez sur `GagMusic-0.8.1.zip`, puis sur le bouton de téléchargement de
    la page (l'icône « Download raw file »). C'est une session GitHub authentifiée qui sert
    le fichier, donc seul votre compte peut le lire.
 
@@ -18,13 +18,13 @@ répondent 404 sans lui, même connecté dans le navigateur.
 
 | Élément | Valeur |
 |---|---|
-| ZIP | `GagMusic-0.8.0.zip` |
-| APK dedans | `GagMusic-0.8.0-debug.apk` |
-| Taille du ZIP | 53 223 343 octets |
-| SHA-256 du ZIP | `35d266750d91104632626518ed054eb085eb6c0c9ee36e89f961d6784643e03e` |
-| Taille de l'APK | 90 097 928 octets |
-| SHA-256 de l'APK | `7d1c4cb9aba430e47fdfd7efcd1d4ca9511333324f11be825bb55b55c0fcb513` |
-| versionCode / versionName | 16 / 0.8.0 |
+| ZIP | `GagMusic-0.8.1.zip` |
+| APK dedans | `GagMusic-0.8.1-debug.apk` |
+| Taille du ZIP | 53 233 320 octets |
+| SHA-256 du ZIP | `84f0d0ca66f015d5d2247ce84450ae2f038a8aefe2a8f060fc635bdf69ed8525` |
+| Taille de l'APK | 90 114 291 octets |
+| SHA-256 de l'APK | `eaf4c2a978adab1bbf9ebf05144870c60d80cae5a2c6c0f4e494e911432a3baf` |
+| versionCode / versionName | 17 / 0.8.1 |
 | Signature | clé de test publique `CN=GagMusic Test Key` (empreinte SHA-256 `29:ED:92:05:6F:E6:BB:F5:73:3F:59:D3:74:F0:9F:81:47:29:76:D8:58:25:6B:E6:94:E2:3B:30:9E:CF:D9:D8`) |
 
 ## Ce qui change
@@ -50,6 +50,12 @@ Cette version touche les artistes : l'onglet qui les liste et la fiche qui s'ouv
   « 53 titres · 21 sorties · 2 h 29 min » — le temps qu'il faudrait pour tout écouter.
   Le nom et les chiffres sont mesurés puis réduits pour tenir sur une ligne : ils ne sont
   jamais coupés au milieu d'un mot.
+- **La grille passe à quatre colonnes** (0.8.1). Sur un écran de 360 dp, une case
+  fait 71 dp : le cercle reste une cible confortable. La pastille ne rétrécit pas avec le
+  cercle — c'est ce qui garde « 82 » lisible — et affiche **le chiffre du tri actif** :
+  les titres quand vous triez par titre, les écoutes quand vous triez par écoutes. Le nom
+  tient sur une ligne en empruntant la gouttière, et se réduit plutôt que de se couper.
+  Sans photo, les initiales restent : une silhouette grise rendrait deux artistes identiques.
 - **Les années de carrière passent dans « À propos ».** Avec la durée, la ligne de chiffres
   en portait quatre et n'entrait plus à côté du portrait. L'année est maintenant sous le
   titre « À propos », là où on la cherche.
@@ -69,8 +75,8 @@ dans l'application, et aucun fichier n'est renommé ni déplacé.
 
 ## Vérifications
 
-- Sources, tests unitaires et lint : verts (CI sur `1388d34`).
-- APK compilé, signé avec la clé de test versionnée et publié par la CI (CI sur `1388d34`).
+- Sources, tests unitaires et lint : verts (CI sur `d017923`).
+- APK compilé, signé avec la clé de test versionnée et publié par la CI (CI sur `d017923`).
 - Tests instrumentés sur émulateur : **rouges**, et ils l'étaient déjà avant cette version
   (dix exécutions consécutives en échec depuis la 0.6.0). L'échec vient du démarrage de
   l'émulateur dans l'infrastructure, pas des tests : le rapport de la CI est inaccessible
