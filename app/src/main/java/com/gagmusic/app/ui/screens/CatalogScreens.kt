@@ -592,6 +592,55 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
 }
 
 /**
+ * One release in the list view: sleeve, title, then the facts that decide — kind, year,
+ * number of titles. The same row shape as an artist keeps the two indexes readable together,
+ * and the grid becomes the other way of looking, not another screen.
+ */
+@Composable
+private fun AlbumIndexRow(
+    group: AlbumGroup,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onPlay: () -> Unit,
+    onNext: () -> Unit,
+) {
+    val universe = LocalUniverse.current
+    Box(Modifier.background(if (selected) universe.primary.copy(alpha = .10f) else Color.Transparent)) {
+        Row(
+            Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp).testTag("album_row_${group.id}"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Artwork(group.artwork, group.name, Modifier.size(46.dp))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(group.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    listOfNotNull(
+                        group.artist.takeIf { it.isNotBlank() },
+                        group.kind.label,
+                        if (group.year > 0) "${group.year}" else null,
+                        plural(group.tracks.size, "titre"),
+                    ).joinToString(" · "),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = universe.text.copy(alpha = .7f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            IconButton(onNext, Modifier.size(38.dp)) { Icon(Icons.Outlined.QueueMusic, "Lire ${group.name} ensuite", Modifier.size(18.dp)) }
+            IconButton(onPlay, Modifier.size(38.dp)) { Icon(Icons.Outlined.PlayArrow, "Lire ${group.name}", Modifier.size(21.dp)) }
+            Icon(Icons.Outlined.ChevronRight, null, Modifier.size(18.dp), tint = universe.text.copy(alpha = .45f))
+        }
+        HorizontalDivider(
+            modifier = Modifier.align(Alignment.BottomStart).padding(start = 74.dp),
+            color = universe.primary.copy(alpha = .18f),
+        )
+    }
+}
+
+/**
  * One artist in the index, drawn as the zoning draws it: rank, portrait, name, the two figures
  * that decide whether it is worth opening, and a chevron. The triangle reads the artist now;
  * a long press selects.
