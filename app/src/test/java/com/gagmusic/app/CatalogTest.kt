@@ -207,7 +207,9 @@ class CatalogTest {
         // nothing there, so the new "same title" rule must not touch them.
         val one = track("1", album = "Album inconnu")
         assertEquals(2, albumGroups(listOf(one, one.copy(id = "2"))).size)
-        assertEquals(1, albumGroups(listOf(one, one.copy(id = "2", albumId = 1, number = 2))).size)
+        // Both files share one Android album id, so they are one release already; the rule must
+        // simply not add a second one through their common title.
+        assertEquals(1, albumGroups(listOf(one, one.copy(id = "2", number = 2))).size)
     }
 
     @Test fun aSavedRepresentativeChoiceAndANewNativeEditionKeepOneStableGroupId() {

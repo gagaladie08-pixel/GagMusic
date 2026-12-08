@@ -54,8 +54,10 @@ class AlbumDisplayNameTest {
     @Test
     fun `correcting only one of two names merges nothing`() {
         val songs = listOf(track("1", "DestinÃŠe Supremacy", 1), track("2", "Destinee Supremacy", 2))
-        val first = albumGroups(songs).first { it.editions.first().name.startsWith("Destin") }
-        val choices = CatalogChoices(names = mapOf(first.editions.first().id to stored("Destinée Supremacy", first.editions.first().name)))
+        val first = albumGroups(songs).first { it.representative.name.startsWith("Destin") }
+        // The tag title is what the database records as `known`, and the edition is the one the
+        // card shows: correcting that one must leave the other row alone.
+        val choices = CatalogChoices(names = mapOf(first.representative.id to stored("Destinée Supremacy", first.representative.name)))
         val renamed = albumGroups(songs, choices)
         assertEquals(2, renamed.size)
         assertEquals(listOf("Destinee Supremacy", "Destinée Supremacy"), renamed.map { it.name }.sorted())
