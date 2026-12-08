@@ -12,19 +12,29 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
+import androidx.compose.ui.unit.sp
 import coil.request.ImageRequest
+import com.gagmusic.app.data.totalDurationLabel
 import com.gagmusic.app.ui.theme.LocalUniverse
 import com.gagmusic.app.ui.theme.ThemeSpec
+import kotlin.math.roundToInt
 
 /** Height of the banner while it is fully open, inset excluded. */
 val ArtistHeroHeight = 268.dp
@@ -32,115 +42,171 @@ val ArtistHeroHeight = 268.dp
 val ArtistPinnedHeight = 56.dp
 
 /**
- * The artist banner: the artist's own artwork, blurred and veiled, with the round portrait
- * overlapping its bottom edge.
+ * The artist banner: the artist's artwork, whole and legible, with the portrait, the name and
+ * the figures on top of it.
  *
- * Everything fades and lifts as [collapse] goes from 0 to 1, so the page changes shape
- * while the finger scrolls instead of swapping one layout for another. The name shrinks
- * rather than disappearing: that continuous movement is what separates a considered page
- * from a stack of widgets.
+ * The artwork is not something to hide. An earlier version laid two full-surface gradients and
+ * a tint over it, so the image the tag carried was never actually seen; here a single veil
+ * reaches down from the middle, the top of the photograph keeps its contrast, and the only
+ * thing the veil has to do is make white text readable where the text sits.
+ *
+ * Everything moves with [collapse] rather than jumping: the picture fades to nothing, the
+ * portrait shrinks from 104 to 36 dp, the name slides from under the portrait to beside it and
+ * the figures come to rest under the name. The name is measured, not truncated: it is set as
+ * large as the remaining room allows, down to a readable floor.
  */
 @Composable
 fun ArtistHero(
     name: String,
     portrait: String?,
-    facts: List<String>,
+    stats: List<String>,
     collapse: Float,
     onBack: () -> Unit,
     onMenu: () -> Unit,
     caption: String? = null,
     /** Height already scrolled away; the banner gives it back so the collapse is seamless. */
-    heightTrim: androidx.compose.ui.unit.Dp = 0.dp,
+    heightTrim: Dp = 0.dp,
 ) {
     val universe = LocalUniverse.current
     val tint = rememberArtworkTint(portrait)
-    val density = androidx.compose.ui.platform.LocalDensity.current
+    val density = LocalDensity.current
     val inset = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
-    val open = 1f - collapse
-    Box(Modifier.fillMaxWidth().height((ArtistHeroHeight + inset - heightTrim).coerceAtLeast(ArtistPinnedHeight + inset)).testTag("artist_header")) {
+    val open = (1f - collapse).coerceIn(0f, 1f)
+    // Twenty steps over the scroll: the text is re-measured twenty times, not every frame.
+    val step = (collapse * 20f).roundToInt() / 20f
+    val height = (ArtistHeroHeight + inset - heightTrim).coerceAtLeast(ArtistPinnedHeight + inset)
+
+    BoxWithConstraints(Modifier.fillMaxWidth().height(height).testTag("artist_header")) {
+        val portraitSize = lerp(104.dp, 36.dp, step)
+        val gap = lerp(16.dp, 10.dp, step)
+        val nameRoom = (maxWidth - 20.dp - portraitSize - gap - 12.dp).coerceAtLeast(80.dp)
+        val measurer = rememberTextMeasurer()
+        val titleStyle = MaterialTheme.typography.displaySmall
+        val bodyStyle = MaterialTheme.typography.labelLarge
+        val nameRoomPx = with(density) { nameRoom.toPx() }.roundToInt()
+        val nameLines = if (step > .6f) 1 else 2
+
+        // Measured, then shrunk until it fits. A name is never cut in the middle of a word.
+        val nameSize = remember(name, nameRoomPx, nameLines, step) {
+            fitFontSize(start = 23f - 6f * step, floor = 12f) { size ->
+                !measurer.measure(
+                    AnnotatedString(name),
+                    TextStyle(fontSize = size.sp, lineHeight = (size * 1.18f).sp),
+                    maxLines = nameLines,
+                    constraints = Constraints(maxWidth = nameRoomPx),
+                ).hasVisualOverflow
+            }
+        }
+        val statsRoomPx = with(density) { (maxWidth - 44.dp).toPx() }.roundToInt()
+        val statsText = stats.joinToString("  ·  ")
+        val statsSize = remember(statsText, statsRoomPx, step) {
+            fitFontSize(start = 13f - 2.5f * step, floor = 9.5f) { size ->
+                !measurer.measure(
+                    AnnotatedString(statsText),
+                    TextStyle(fontSize = size.sp, lineHeight = (size * 1.3f).sp),
+                    maxLines = 1,
+                    constraints = Constraints(maxWidth = statsRoomPx),
+                ).hasVisualOverflow
+            }
+        }
+
+        // The picture itself. `drawWithContent` keeps the fade in the draw phase, so the
+        // photograph disappears with the finger without re-laying anything out.
         Box(
-            Modifier
-                .fillMaxWidth()
-                .height((212.dp + inset - heightTrim).coerceAtLeast(ArtistPinnedHeight + inset)),
+            Modifier.matchParentSize().drawWithContent {
+                drawContent()
+                drawRect(universe.background, alpha = collapse)
+            },
         ) {
             if (portrait != null) AsyncArtwork(
                 uri = portrait,
-                modifier = Modifier.fillMaxSize().blur(30.dp),
+                modifier = Modifier.matchParentSize().alpha(.94f),
                 contentScale = ContentScale.Crop,
             )
+            // One veil, from the middle down. Transparent at the top: the artwork is the point.
             Box(
-                Modifier.fillMaxSize().background(
+                Modifier.matchParentSize().background(
                     Brush.verticalGradient(
-                        listOf(
-                            universe.background.copy(alpha = .30f),
-                            tint.copy(alpha = .26f),
-                            universe.background.copy(alpha = .93f),
-                            universe.background,
-                        ),
+                        0f to Color.Transparent,
+                        .34f to universe.background.copy(alpha = .06f),
+                        .62f to universe.background.copy(alpha = .44f),
+                        .84f to universe.background.copy(alpha = .88f),
+                        1f to universe.background,
                     ),
                 ),
             )
+            // The dominant colour of the artwork, at a strength that colours the picture
+            // instead of replacing it.
+            Box(Modifier.matchParentSize().background(tint.copy(alpha = .08f)))
         }
+
         Row(
             Modifier.fillMaxWidth().padding(top = inset).height(ArtistPinnedHeight),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onBack) { GagIcon(Icons.Outlined.ArrowBack, "Retour") }
-            if (collapse > .55f) {
-                Artwork(portrait, name, Modifier.size(32.dp), round = true, artist = true)
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    name,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-            } else Spacer(Modifier.weight(1f))
+            Spacer(Modifier.weight(1f))
             IconButton(onMenu) { GagIcon(Icons.Outlined.MoreVert, "Actions de l’artiste") }
         }
+
         Column(
             Modifier
                 .align(Alignment.BottomStart)
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .alpha(open)
-                .offset(y = 14.dp * collapse),
+                .padding(start = 20.dp, end = 12.dp, bottom = lerp(14.dp, 3.dp, step)),
         ) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Box(
                     Modifier
-                        .size(112.dp)
+                        .size(portraitSize)
                         .clip(CircleShape)
                         .background(tint.copy(alpha = .22f)),
                 ) {
                     Artwork(portrait, name, Modifier.fillMaxSize(), round = true, artist = true)
                 }
-                Spacer(Modifier.width(16.dp))
+                Spacer(Modifier.width(gap))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        name,
+                        style = titleStyle.copy(fontSize = nameSize.sp, lineHeight = (nameSize * 1.18f).sp),
+                        maxLines = nameLines,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("artist_hero_name"),
+                    )
+                    Text(
+                        statsText,
+                        style = bodyStyle.copy(fontSize = statsSize.sp, lineHeight = (statsSize * 1.3f).sp),
+                        color = universe.text.copy(alpha = .88f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("artist_facts"),
+                    )
+                }
+            }
+            if (!caption.isNullOrBlank() && open > .05f) {
+                Spacer(Modifier.height(6.dp * open))
                 Text(
-                    name,
-                    style = MaterialTheme.typography.displaySmall,
-                    maxLines = 2,
+                    caption,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = universe.accent,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).padding(bottom = 6.dp),
+                    modifier = Modifier.alpha(open),
                 )
             }
-            Spacer(Modifier.height(12.dp))
-            Text(
-                facts.joinToString("  ·  "),
-                style = MaterialTheme.typography.labelLarge,
-                color = universe.text.copy(alpha = .85f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.testTag("artist_facts"),
-            )
-            if (!caption.isNullOrBlank()) {
-                Spacer(Modifier.height(4.dp))
-                Text(caption, style = MaterialTheme.typography.labelSmall, color = universe.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Spacer(Modifier.height(10.dp))
         }
     }
+}
+
+/**
+ * The largest size between [start] and [floor], stepping down by half a point, for which [fits]
+ * answers true. Pure on purpose: the measurement is passed in, so the rule can be tested
+ * without a text renderer or a device.
+ */
+internal fun fitFontSize(start: Float, floor: Float, fits: (Float) -> Boolean): Float {
+    var size = start
+    while (size > floor && !fits(size)) size -= .5f
+    return size.coerceAtLeast(floor)
 }
 
 /** A small avatar that prefers a real image and never leaves a hole when there is none. */
@@ -239,25 +305,39 @@ internal fun dominantColors(pixels: IntArray): Color {
 }
 
 /**
- * The stat line of an artist page: "63 titres  ·  9 sorties  ·  2016—2024".
+ * The stat line of an artist page: "53 titres  ·  21 sorties  ·  2 h 29 min".
  *
- * A pure function, because the plural and the date range have to be right: a header
- * reading "1 albums" would undo the effect of the whole redesign.
+ * The last figure is the time it would take to hear everything the artist has here — the sum
+ * of the durations of their tracks, which the library already computes for its own header. It
+ * is not a listening time: the history stores when a track was played, never how long it was.
+ *
+ * A pure function, because the plural and the total have to be right: a header reading
+ * "1 albums" would undo the effect of the whole redesign.
  */
-fun artistFacts(tracks: Int, releases: Int, firstYear: Int?, lastYear: Int?): List<String> {
+fun artistStats(tracks: Int, releases: Int, totalMs: Long = 0L): List<String> {
     val list = mutableListOf(
         "$tracks ${if (tracks == 1) "titre" else "titres"}",
         "$releases ${if (releases == 1) "sortie" else "sorties"}",
     )
+    if (totalMs > 0L) list += totalDurationLabel(totalMs)
+    return list
+}
+
+/**
+ * The years of activity, kept for the "À propos" block rather than the header line: with the
+ * total duration the header already carries three figures, and a fourth would not fit beside
+ * the portrait. Pure, like the stats, and silent about bad tags.
+ */
+fun artistYears(firstYear: Int?, lastYear: Int?): String? {
     val start = firstYear?.takeIf { it in 1000..2999 }
     val end = lastYear?.takeIf { it in 1000..2999 }
-    when {
-        start != null && end != null && end > start -> list += "$start—$end"
-        start != null && end != null -> list += "$start"
-        start != null -> list += "depuis $start"
-        end != null -> list += "jusqu’en $end"
+    return when {
+        start != null && end != null && end > start -> "$start—$end"
+        start != null && end != null -> "$start"
+        start != null -> "depuis $start"
+        end != null -> "jusqu’en $end"
+        else -> null
     }
-    return list
 }
 
 /**

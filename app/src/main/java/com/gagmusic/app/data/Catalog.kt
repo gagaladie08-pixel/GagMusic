@@ -207,11 +207,20 @@ data class AlbumGroup(val id: String, val name: String, val artist: String, val 
     fun containsTrack(id: String): Boolean = editions.any { edition -> edition.tracks.any { it.id == id } }
     val year: Int get() = editions.first { it.id == originalId }.year
 }
-enum class CatalogSort(val label: String) { NAME_ASC("Nom A → Z"), NAME_DESC("Nom Z → A"), MOST_TRACKS("Plus de titres → moins de titres"), FEWEST_TRACKS("Moins de titres → plus de titres") }
+enum class CatalogSort(val label: String) {
+    NAME_ASC("Nom A → Z"),
+    NAME_DESC("Nom Z → A"),
+    MOST_PLAYS("Nombre d’écoutes → moins d’écoutes"),
+    MOST_TRACKS("Plus de titres → moins de titres"),
+    FEWEST_TRACKS("Moins de titres → plus de titres"),
+}
 fun <T> sortCatalog(values: List<T>, sort: CatalogSort, name: (T) -> String, count: (T) -> Int): List<T> {
     val alpha = compareBy<T> { name(it).normalized() }.thenBy { name(it) }
     val order = when (sort) {
         CatalogSort.NAME_ASC -> alpha
+        // Plays are an artist-index idea: a release has no history of its own, so the option
+        // never appears there and, if a stored preference asks for it, falls back to the name.
+        CatalogSort.MOST_PLAYS -> alpha
         CatalogSort.NAME_DESC -> alpha.reversed()
         CatalogSort.MOST_TRACKS -> compareByDescending(count).then(alpha)
         CatalogSort.FEWEST_TRACKS -> compareBy(count).then(alpha)
@@ -459,4 +468,23 @@ data class CatalogIndex(
                split: ArtistSplit = ArtistSplit.SMART): CatalogIndex =
             CatalogIndex(artistGroups(tracks, choices, split), albumGroups(tracks, choices))
     }
+}
+
+/**
+ * The artists index, sorted. "Nombre d'écoutes" is the one order that is this app's own: the
+ * history is already on the device, so the artists actually listened to come first. A track
+ * counts its plays; an artist counts the plays of all their tracks. Unplayed artists keep
+ * their alphabetical order after the played ones rather than a random one.
+ */
+fun sortArtists(values: List<ArtistGroup>, sort: CatalogSort, counts: Map<String, Int>): List<ArtistGroup> {
+    val alpha = compareBy<ArtistGroup> { it.name.normalized() }.thenBy { it.name }
+    fun plays(group: ArtistGroup) = group.tracks.sumOf { counts.getOrDefault(it.id, 0) }
+    val order = when (sort) {
+        CatalogSort.NAME_ASC -> alpha
+        CatalogSort.NAME_DESC -> alpha.reversed()
+        CatalogSort.MOST_PLAYS -> compareByDescending<ArtistGroup> { plays(it) > 0 }.thenByDescending { plays(it) }.thenBy(alpha)
+        CatalogSort.MOST_TRACKS -> compareByDescending<ArtistGroup> { it.tracks.size }.thenBy(alpha)
+        CatalogSort.FEWEST_TRACKS -> compareBy<ArtistGroup> { it.tracks.size }.thenBy(alpha)
+    }
+    return values.sortedWith(order)
 }

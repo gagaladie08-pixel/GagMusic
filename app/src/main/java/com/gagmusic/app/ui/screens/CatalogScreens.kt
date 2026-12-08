@@ -1,18 +1,21 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 package com.gagmusic.app.ui.screens
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -22,8 +25,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.gagmusic.app.ui.rememberKeptListState
 import com.gagmusic.app.MainViewModel
@@ -47,6 +53,10 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
     val preferenceKey = if (artists) "artists_sort" else "albums_sort"
     var query by rememberSaveable(artists) { mutableStateOf("") }
     var searching by rememberSaveable(artists) { mutableStateOf(false) }
+    // The artists index opens as a list. A wall of cards makes 412 artists a scroll through
+    // decoration before the first name is read; rows show twelve names per screen instead of
+    // four, and the switch is one icon away. Remembered like the sort is.
+    var listMode by rememberSaveable(artists) { mutableStateOf(preferences.getBoolean("artists_view_list", true)) }
     var sortName by rememberSaveable(artists) { mutableStateOf(preferences.getString(preferenceKey, CatalogSort.NAME_ASC.name)!!) }
     val sort = runCatching { CatalogSort.valueOf(sortName) }.getOrDefault(CatalogSort.NAME_ASC)
     var sortOpen by remember { mutableStateOf(false) }
@@ -55,7 +65,12 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
     var selected by remember(artists) { mutableStateOf(emptySet<String>()) }
     var info by remember { mutableStateOf<String?>(null) }
     var grouping by remember { mutableStateOf(false) }
-    val artistResults = sortCatalog(artistList.filter { query.normalized() in it.name.normalized() }, sort, { it.name }, { it.tracks.size })
+    // "Nombre d'écoutes" is this app's own order: the history is already on the phone, so the
+    // artists actually listened to come first, without a single network call.
+    val counts = remember(data.events) { data.events.groupingBy { it.trackId }.eachCount() }
+    val artistResults = remember(artistList, sort, query, counts) {
+        sortArtists(artistList.filter { query.normalized() in it.name.normalized() }, sort, counts)
+    }
     val albumResults = sortCatalog(albumList.filter { group ->
         group.kind !in setOf(ReleaseKind.SINGLE, ReleaseKind.COMPILATION) && (kindName == "ALL" || group.kind.name == kindName) &&
             group.editions.any { query.normalized() in (it.name + " " + it.artist).normalized() }
@@ -63,56 +78,146 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
     val selectedAlbums = albumResults.filter { it.id in selected }
     val selectedTracks = (if (artists) artistResults.filter { it.id in selected }.flatMap { it.tracks } else selectedAlbums.flatMap { it.tracks }).distinctBy { it.id }
     fun select(id: String) { selected = if (id in selected) selected - id else selected + id }
-    LazyVerticalGrid(GridCells.Fixed(2), Modifier.fillMaxSize().testTag(if (artists) "artist_catalog" else "album_catalog"), contentPadding = PaddingValues(bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        item(span = { GridItemSpan(2) }) {
-            Column {
-                PageTitle(if (selected.isEmpty()) if (artists) "Artistes" else "Albums" else "${selected.size} sélectionné(s)", "${if (artists) artistResults.size else albumResults.size} ${if (artists) "artistes" else "sorties locales"}") {
-                    if (selected.isNotEmpty()) IconButton({ selected = emptySet() }) { Icon(Icons.Outlined.Close, "Quitter la sélection") }
-                    else {
-                        IconButton({ searching = !searching }) { Icon(Icons.Outlined.Search, "Rechercher") }
-                        Box {
-                            IconButton({ sortOpen = true }, Modifier.testTag("catalog_sort")) { Icon(Icons.Outlined.Sort, "Trier par nom ou nombre de titres") }
-                            DropdownMenu(sortOpen, { sortOpen = false }) {
-                                CatalogSort.entries.forEach { value -> DropdownMenuItem({ Text((if (sort == value) "✓ " else "") + value.label) }, {
-                                    sortName = value.name; preferences.edit().putString(preferenceKey, value.name).apply(); sortOpen = false
-                                }, modifier = Modifier.testTag("catalog_sort_${value.name}")) }
-                            }
-                        }
-                        if (!artists) Box {
-                            IconButton({ kindOpen = true }) { Icon(Icons.Outlined.FilterList, "Filtrer les types de sorties") }
-                            DropdownMenu(kindOpen, { kindOpen = false }) {
-                                DropdownMenuItem({ Text("Tous les types de cet index") }, { kindName = "ALL"; kindOpen = false; selected = emptySet() })
-                                listOf(ReleaseKind.ALBUM, ReleaseKind.EP, ReleaseKind.MIXTAPE, ReleaseKind.UNKNOWN).forEach { value -> DropdownMenuItem({ Text(value.label) }, { kindName = value.name; kindOpen = false; selected = emptySet() }) }
-                            }
-                        }
-                    }
-                }
-                if (searching) SearchField(query, { query = it; selected = emptySet() }, if (artists) "Nom de l’artiste" else "Album, édition ou artiste")
-                if (!artists) Notice("Une carte par groupe d’éditions identifié ou confirmé. Relations demandées, identifiants locaux et preuves d’enregistrement partagées ; types lus dans les tags ou choisis localement : un album avec un seul fichier ne devient pas un single. Appui long sur plusieurs cartes pour regrouper leurs éditions.")
-                if (selected.isNotEmpty()) Column(Modifier.padding(horizontal = 20.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton({ vm.next(selectedTracks); selected = emptySet() }) { Text("Lire ensuite") }
-                        OutlinedButton({ onAdd(selectedTracks); selected = emptySet() }) { Text("Ajouter à une playlist") }
-                    }
-                    if (!artists && selectedAlbums.size > 1) TextButton({ grouping = true }, Modifier.testTag("group_editions")) { Text("Regrouper les éditions") }
-                }
-            }
-        }
-        if (artists) items(artistResults, key = { it.id }) { group ->
-            Box(Modifier.padding(start = if (artistResults.indexOf(group) % 2 == 0) 20.dp else 0.dp, end = if (artistResults.indexOf(group) % 2 != 0) 20.dp else 0.dp)) {
-                EntityCard(group.name, "${plural(group.tracks.size, "titre")} · ${plural(albumList.count { album -> album.editions.any { edition -> edition.tracks.any { song -> group.tracks.any { it.id == song.id } } } }, "sortie")}", artistNote(group, data).portrait, artist = true, selected = group.id in selected,
-                    onClick = { if (selected.isNotEmpty()) select(group.id) else onArtist(group.id) }, onLongClick = { select(group.id) }, onNext = { vm.next(group.tracks) }, onInfo = { info = "${group.name}\n${group.tracks.size} morceaux locaux\n${totalDurationLabel(group.tracks.sumOf { it.durationMs })}" })
-            }
-        } else items(albumResults, key = { it.id }) { group ->
-            Box(Modifier.padding(start = if (albumResults.indexOf(group) % 2 == 0) 20.dp else 0.dp, end = if (albumResults.indexOf(group) % 2 != 0) 20.dp else 0.dp)) {
-                EntityCard(group.name, "${group.artist}\n${group.kind.label} · ${plural(group.tracks.size, "titre")} · ${plural(group.editions.size, "édition")}", group.artwork, selected = group.id in selected,
-                    onClick = { if (selected.isNotEmpty()) select(group.id) else onAlbum(group.id) }, onLongClick = { select(group.id) }, onNext = { vm.next(group.tracks) }, onInfo = { info = albumInformation(group) }, onPlay = { vm.play(group.tracks) })
-            }
-        }
-        if ((artists && artistResults.isEmpty()) || (!artists && albumResults.isEmpty())) item(span = { GridItemSpan(2) }) {
-            EmptyState(if (query.isBlank()) "Aucun ${if (artists) "artiste" else "album"} local" else "Aucun résultat", "Les métadonnées de vos fichiers musicaux apparaîtront ici. Les types inconnus restent à préciser, sans classement inventé.", if (artists) Icons.Outlined.PersonOutline else Icons.Outlined.Album)
+    // The artists' releases, computed once for the whole index instead of once per row.
+    val releasesOf = remember(artistList, albumList) {
+        albumList.associate { album ->
+            album.id to album.editions.flatMap { it.tracks }.map { it.id }.toSet()
         }
     }
+    fun releasesOf(group: ArtistGroup): Int {
+        val mine = group.tracks.map { it.id }.toSet()
+        return releasesOf.count { (_, ids) -> ids.any { it in mine } }
+    }
+    fun playsOf(group: ArtistGroup) = group.tracks.sumOf { counts.getOrDefault(it.id, 0) }
+
+    Column(Modifier.fillMaxSize().testTag("catalog_page")) {
+        // The frame the zoning draws: the title on its own line, the figures on the next one,
+        // a full-width rule, then the rows. The play and shuffle icons act on the whole index.
+        Row(
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                if (selected.isEmpty()) if (artists) "Artistes" else "Albums" else "${selected.size} sélectionné(s)",
+                modifier = Modifier.weight(1f).testTag("page_title"),
+                style = MaterialTheme.typography.headlineMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (selected.isEmpty()) {
+                CompactPlayActions(
+                    enabled = (if (artists) artistResults else albumResults).isNotEmpty(),
+                    onPlay = { vm.play((if (artists) artistResults else albumResults).flatMap { it.tracks }) },
+                    onShuffle = { vm.play((if (artists) artistResults else albumResults).flatMap { it.tracks }, shuffled = true) },
+                    playTag = "catalog_play",
+                    shuffleTag = "catalog_shuffle",
+                )
+                IconButton({ searching = !searching }, Modifier.testTag("catalog_search")) {
+                    Icon(Icons.Outlined.Search, "Rechercher")
+                }
+                Box {
+                    IconButton({ sortOpen = true }, Modifier.testTag("catalog_sort")) {
+                        Icon(Icons.Outlined.Sort, if (artists) "Trier par nom, titres ou écoutes" else "Trier par nom ou nombre de titres")
+                    }
+                    DropdownMenu(sortOpen, { sortOpen = false }) {
+                        val options = if (artists) listOf(CatalogSort.NAME_ASC, CatalogSort.NAME_DESC, CatalogSort.MOST_PLAYS, CatalogSort.MOST_TRACKS)
+                                      else listOf(CatalogSort.NAME_ASC, CatalogSort.NAME_DESC, CatalogSort.MOST_TRACKS, CatalogSort.FEWEST_TRACKS)
+                        options.forEach { value -> DropdownMenuItem({ Text((if (sort == value) "✓ " else "") + value.label) }, {
+                            sortName = value.name; preferences.edit().putString(preferenceKey, value.name).apply(); sortOpen = false
+                        }, modifier = Modifier.testTag("catalog_sort_${value.name}")) }
+                    }
+                }
+                // One icon, showing what it will give rather than what the screen is now:
+                // a grid means "show me cards", a list means "show me rows".
+                IconButton({
+                    listMode = !listMode
+                    preferences.edit().putBoolean("artists_view_list", listMode).apply()
+                }, Modifier.testTag(if (artists) "artists_view_toggle" else "albums_view_toggle")) {
+                    Icon(if (listMode) Icons.Outlined.GridView else Icons.Outlined.ViewList, if (listMode) "Afficher en grille" else "Afficher en liste")
+                }
+                if (!artists) Box {
+                    IconButton({ kindOpen = true }) { Icon(Icons.Outlined.FilterList, "Filtrer les types de sorties") }
+                    DropdownMenu(kindOpen, { kindOpen = false }) {
+                        DropdownMenuItem({ Text("Tous les types de cet index") }, { kindName = "ALL"; kindOpen = false; selected = emptySet() })
+                        listOf(ReleaseKind.ALBUM, ReleaseKind.EP, ReleaseKind.MIXTAPE, ReleaseKind.UNKNOWN).forEach { value -> DropdownMenuItem({ Text(value.label) }, { kindName = value.name; kindOpen = false; selected = emptySet() }) }
+                    }
+                }
+            } else {
+                IconButton({ selected = emptySet() }, Modifier.testTag("catalog_selection_close")) {
+                    Icon(Icons.Outlined.Close, "Quitter la sélection")
+                }
+            }
+        }
+        Text(
+            if (selected.isNotEmpty()) if (artists) plural(artistResults.count { it.id in selected }, "artiste") else plural(selectedAlbums.count { it.id in selected }, "sortie")
+            else if (artists) "${plural(artistResults.size, "artiste")} · ${plural(artistResults.sumOf { it.tracks.size }, "morceau")}"
+            else plural(albumResults.size, "sortie locale"),
+            style = MaterialTheme.typography.bodySmall,
+            color = LocalUniverse.current.text.copy(alpha = .8f),
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 3.dp).testTag("catalog_figures"),
+        )
+        HorizontalDivider(color = LocalUniverse.current.primary.copy(alpha = .22f))
+        if (searching) SearchField(query, { query = it; selected = emptySet() }, if (artists) "Nom de l’artiste" else "Album, édition ou artiste")
+        if (selected.isNotEmpty()) Row(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedButton({ vm.next(selectedTracks); selected = emptySet() }) { Text("Lire ensuite") }
+            OutlinedButton({ onAdd(selectedTracks); selected = emptySet() }) { Text("Ajouter à une playlist") }
+        }
+        if (!artists && selectedAlbums.size > 1) TextButton({ grouping = true }, Modifier.testTag("group_editions")) { Text("Regrouper les éditions") }
+        if (!artists) Notice("Une carte par groupe d’éditions identifié ou confirmé. Relations demandées, identifiants locaux et preuves d’enregistrement partagées ; types lus dans les tags ou choisis localement : un album avec un seul fichier ne devient pas un single. Appui long sur plusieurs cartes pour regrouper leurs éditions.")
+        if (artists && listMode) {
+            val list = rememberKeptListState("catalog_artists")
+            LazyColumn(Modifier.fillMaxSize().testTag("artist_catalog_list"), contentPadding = PaddingValues(bottom = 24.dp), state = list) {
+                itemsIndexed(artistResults, key = { _, group -> group.id }) { number, group ->
+                    val portrait = artistNote(group, data).portrait
+                    val releases = releasesOf(group)
+                    ArtistIndexRow(
+                        number = number + 1,
+                        group = group,
+                        portrait = portrait,
+                        releases = releases,
+                        plays = playsOf(group),
+                        selected = group.id in selected,
+                        onClick = { if (selected.isNotEmpty()) select(group.id) else onArtist(group.id) },
+                        onLongClick = { select(group.id) },
+                        onPlay = { vm.play(group.tracks) },
+                        onNext = { vm.next(group.tracks) },
+                    )
+                }
+                if (artistResults.isEmpty()) item(key = "empty") {
+                    EmptyState(if (query.isBlank()) "Aucun artiste local" else "Aucun résultat", "Les métadonnées de vos fichiers musicaux apparaîtront ici. Les types inconnus restent à préciser, sans classement inventé.", Icons.Outlined.PersonOutline)
+                }
+            }
+        } else {
+            LazyVerticalGrid(
+                GridCells.Fixed(2),
+                Modifier.fillMaxSize().testTag(if (artists) "artist_catalog" else "album_catalog"),
+                contentPadding = PaddingValues(bottom = 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                if (artists) items(artistResults.size, key = { index -> artistResults[index].id }) { index ->
+                    val group = artistResults[index]
+                    Box(Modifier.padding(start = if (index % 2 == 0) 20.dp else 0.dp, end = if (index % 2 != 0) 20.dp else 0.dp)) {
+                        EntityCard(group.name, "${plural(group.tracks.size, "titre")} · ${plural(releasesOf(group), "sortie")}", artistNote(group, data).portrait, artist = true, selected = group.id in selected,
+                            onClick = { if (selected.isNotEmpty()) select(group.id) else onArtist(group.id) }, onLongClick = { select(group.id) }, onNext = { vm.next(group.tracks) }, onInfo = { info = "${group.name}\n${group.tracks.size} morceaux locaux\n${totalDurationLabel(group.tracks.sumOf { it.durationMs })}" })
+                    }
+                } else items(albumResults.size, key = { index -> albumResults[index].id }) { index ->
+                    val group = albumResults[index]
+                    Box(Modifier.padding(start = if (index % 2 == 0) 20.dp else 0.dp, end = if (index % 2 != 0) 20.dp else 0.dp)) {
+                        EntityCard(group.name, "${group.artist}\n${group.kind.label} · ${plural(group.tracks.size, "titre")} · ${plural(group.editions.size, "édition")}", group.artwork, selected = group.id in selected,
+                            onClick = { if (selected.isNotEmpty()) select(group.id) else onAlbum(group.id) }, onLongClick = { select(group.id) }, onNext = { vm.next(group.tracks) }, onInfo = { info = albumInformation(group) }, onPlay = { vm.play(group.tracks) })
+                    }
+                }
+                if ((artists && artistResults.isEmpty()) || (!artists && albumResults.isEmpty())) item(span = { GridItemSpan(2) }) {
+                    EmptyState(if (query.isBlank()) "Aucun ${if (artists) "artiste" else "album"} local" else "Aucun résultat", "Les métadonnées de vos fichiers musicaux apparaîtront ici. Les types inconnus restent à préciser, sans classement inventé.", if (artists) Icons.Outlined.PersonOutline else Icons.Outlined.Album)
+                }
+            }
+        }
+    }
+
     if (grouping) GroupEditionsDialog(selectedAlbums, { grouping = false }) { original ->
         vm.groupEditions(selectedAlbums.flatMap { it.editions }.map { it.id }.toSet(), original) { id -> grouping = false; selected = emptySet(); onAlbum(id) }
     }
@@ -142,7 +247,12 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
     val counts = remember(data.events) { data.events.groupingBy { it.trackId }.eachCount() }
     val top = remember(group, counts) { group.tracks.filter { counts.getOrDefault(it.id, 0) > 0 }.sortedByDescending { counts[it.id] }.take(10) }
     val topSince = remember(data.events) { data.events.minByOrNull { it.at }?.localDate }
-    val facts = remember(group, catalog) { artistFacts(group.tracks.size, catalog.releases.size, catalog.firstYear, catalog.lastYear) }
+    // The header line is "53 titres · 21 sorties · 2 h 29 min": the time it would take to
+    // hear everything, which is the question a header actually answers. The years are still
+    // in the page, in "À propos", where a reader looks for them.
+    val totalMs = remember(group) { group.tracks.sumOf { it.durationMs } }
+    val facts = remember(group, catalog, totalMs) { artistStats(group.tracks.size, catalog.releases.size, totalMs) }
+    val years = remember(catalog) { artistYears(catalog.firstYear, catalog.lastYear) }
     val mergedKeys = remember(group) { (group.ids + group.id + group.legacyId).toSet() }
     val oldProfiles = remember(group, data) { group.tracks.map { it.artistKey }.distinct().filter { it !in mergedKeys && it in data.artists } }
     val hasBiography = note.biography.isNotBlank()
@@ -176,7 +286,7 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
         ) {
             item(key = "hero") {
                 ArtistHero(
-                    name = group.name, portrait = note.portrait, facts = facts, collapse = collapse,
+                    name = group.name, portrait = note.portrait, stats = facts, collapse = collapse,
                     onBack = onBack, onMenu = { menu = true },
                     caption = if (!hasBiography) "Sans biographie · vos textes restent hors ligne" else null,
                     heightTrim = heightTrim,
@@ -210,7 +320,15 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
             item(key = "biography") {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("À propos", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                        Column(Modifier.weight(1f)) {
+                            Text("À propos", style = MaterialTheme.typography.titleLarge)
+                            if (years != null) Text(
+                                years,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = universe.accent,
+                                modifier = Modifier.testTag("artist_years"),
+                            )
+                        }
                         if (hasBiography) TextButton({ biographyOpen = !biographyOpen }) {
                             Text(if (biographyOpen) "Réduire" else "Lire la suite")
                         }
@@ -407,6 +525,71 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
             },
             confirmButton = { TextButton({ vm.saveArtistNote(group.id, text); noteEditing = false }) { Text("Enregistrer") } },
             dismissButton = { TextButton({ noteEditing = false }) { Text("Annuler") } },
+        )
+    }
+}
+
+/**
+ * One artist in the index, drawn as the zoning draws it: rank, portrait, name, the two figures
+ * that decide whether it is worth opening, and a chevron. The triangle reads the artist now;
+ * a long press selects.
+ *
+ * A placeholder portrait is not a hole: initials on a tinted disc, the same shape a real
+ * photograph takes once one is found.
+ */
+@Composable
+private fun ArtistIndexRow(
+    number: Int,
+    group: ArtistGroup,
+    portrait: String?,
+    releases: Int,
+    plays: Int,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onPlay: () -> Unit,
+    onNext: () -> Unit,
+) {
+    val universe = LocalUniverse.current
+    Box(Modifier.background(if (selected) universe.primary.copy(alpha = .10f) else Color.Transparent)) {
+        Row(
+            Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp).testTag("artist_row_${group.id}"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "%02d".format(number),
+                style = MaterialTheme.typography.labelSmall,
+                color = universe.text.copy(alpha = if (number <= 3) .9f else .45f),
+                modifier = Modifier.width(26.dp),
+            )
+            Artwork(portrait, group.name, Modifier.size(46.dp), round = true, artist = true)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    group.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "${plural(group.tracks.size, "titre")} · ${plural(releases, "sortie")}" +
+                        if (plays > 0) " · ${plural(plays, "écoute")}" else "",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = universe.text.copy(alpha = .7f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            IconButton(onNext, Modifier.size(38.dp)) { Icon(Icons.Outlined.QueueMusic, "Lire ${group.name} ensuite", Modifier.size(18.dp)) }
+            IconButton(onPlay, Modifier.size(38.dp)) { Icon(Icons.Outlined.PlayArrow, "Lire ${group.name}", Modifier.size(21.dp)) }
+            Icon(Icons.Outlined.ChevronRight, null, Modifier.size(18.dp), tint = universe.text.copy(alpha = .45f))
+        }
+        // The rule sits inside the row and stops at the text: a full-width line would make the
+        // rows look like a table, which is what the cards already suffered from.
+        HorizontalDivider(
+            modifier = Modifier.align(Alignment.BottomStart).padding(start = 100.dp),
+            color = universe.primary.copy(alpha = .18f),
         )
     }
 }

@@ -22,8 +22,10 @@ android {
         // page. Again a new code so it installs over 0.5.5 without uninstalling.
         // 0.7.0 — one scroll position per screen, sorting by plays, the alphabet rail,
         // the selection bar and the compact library header.
-        versionCode = 15
-        versionName = "0.7.0"
+        // 0.8.0 — the artists index as rows, a view switch, sorting by plays, and the artist
+        // banner that opens on the artwork and folds into one bar under the finger.
+        versionCode = 16
+        versionName = "0.8.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
     }
