@@ -20,10 +20,10 @@ répondent 404 sans lui, même connecté dans le navigateur.
 |---|---|
 | ZIP | `GagMusic-0.7.0.zip` |
 | APK dedans | `GagMusic-0.7.0-debug.apk` |
-| Taille du ZIP | 53 282 310 octets |
-| SHA-256 du ZIP | `1a23c04c41786f1e1f0fe50e89570d7d8c5aff1fe2506e6a944efd8e14f94828` |
-| Taille de l'APK | 90 081 515 octets |
-| SHA-256 de l'APK | `80df1be961e818d0058bbcaedb5f96f6ef57d8d200b4e0c46c3e1a384b50a42a` |
+| Taille du ZIP | 53 278 295 octets |
+| SHA-256 du ZIP | `40c55e84db5fc65e59c94357ecc52b649575aef56407a007505b663ce9e4d40e` |
+| Taille de l'APK | 90 081 518 octets |
+| SHA-256 de l'APK | `1a530dfa9aa81461b3d3349cd75ae7c366a9954f78749f24ae32a5216379214e` |
 | versionCode / versionName | 15 / 0.7.0 |
 | Signature | clé de test publique `CN=GagMusic Test Key` (empreinte SHA-256 `29:ED:92:05:6F:E6:BB:F5:73:3F:59:D3:74:F0:9F:81:47:29:76:D8:58:25:6B:E6:94:E2:3B:30:9E:CF:D9:D8`) |
 
@@ -50,6 +50,9 @@ Cette version ne touche qu'à la bibliothèque, l'écran que vous ouvrez le plus
   d'effacement donne la taille réelle détruite et dit clairement qu'aucune annulation
   n'existe : les fichiers sont supprimés de l'appareil, pas seulement de l'application. Si
   vous voulez juste les retirer de l'application, « Cacher » fait cela sans rien détruire.
+- **Lecteur immersif** : quand les commandes s'effacent, le titre et l'artiste restent
+  affichés sous la pochette. Ils n'existaient que dans l'en-tête, qui disparaît justement
+  à ce moment-là : l'écran devenait une pochette sans nom.
 - **Position de défilement** : chaque écran garde la sienne. Ouvrir un artiste puis revenir
   ne vous renvoie plus en haut de la bibliothèque, et l'onglet Favoris ne partage plus sa
   position avec l'onglet Bibliothèque.
