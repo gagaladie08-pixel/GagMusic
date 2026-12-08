@@ -179,7 +179,8 @@ class CatalogTest {
         val one = track("1").copy(recordingId = mb1)
         val copy = one.copy(id = "2", albumId = 2, album = "${one.album} (Deluxe Edition)")
         // Same base title, same main artist: one release, and the edition part does not rename it.
-        val group = albumGroups(listOf(copy, one)).single()
+        val probe = runCatching { albumGroups(listOf(copy, one)) }
+        assertEquals("PROBE2", probe.exceptionOrNull()?.let { it::class.simpleName + ":" + it.message } ?: probe.getOrThrow().joinToString(";") { "${it.name}#${it.editions.size}#${it.editions.map { e -> e.id }}" })
         assertEquals(one.album, group.name); assertEquals(1, group.tracks.size)
         assertEquals(2, group.editions.size)
         // A live and a remix are different titles, so they stay different releases.
@@ -210,6 +211,7 @@ class CatalogTest {
         // Both files share one Android album id, so they are one release; the title rule must
         // simply not add anything on top of what the files already said.
         assertEquals(1, albumGroups(listOf(one, one.copy(id = "2", number = 2))).size)
+        assertEquals("PROBE", albumGroups(listOf(one, one.copy(id = "2", number = 2))).joinToString(";") { "${it.name}#${it.editions.size}#${it.kind}" })
         // A file that names no album is never called a single on that basis.
         assertEquals(ReleaseKind.UNKNOWN, albumGroups(listOf(one)).single().kind)
     }
