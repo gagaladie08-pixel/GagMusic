@@ -453,7 +453,9 @@ fun albumGroups(tracks: List<Track>, choices: CatalogChoices = CatalogChoices())
                 // One track is a single: no album holds one song, and twelve rows saying "type à
                 // préciser" made the row unreadable for a fact the catalogue already has. The kind
                 // menu still overrides this in both directions.
-                ?: if (unique.size == 1 && ordered.all { it.tracks.size == 1 } && !separated &&
+                // Only when the tags said nothing: a file tagged EP stays an EP, and a kind
+                // chosen in the menu still wins.
+                ?: if (kinds.isEmpty() && unique.size == 1 && ordered.all { it.tracks.size == 1 } && !separated &&
                     representative.name.isNotBlank() && AlbumFamilies.titleKey(representative.name) !in AlbumFamilies.nameless) ReleaseKind.SINGLE
                 else if (kinds.size == 1) kinds.first() else if (ordered.size == 1) representative.kind else ReleaseKind.UNKNOWN,
             family?.id, family == null && (ordered.size > 1 || bucket.id != representative.id), bucket.reason)

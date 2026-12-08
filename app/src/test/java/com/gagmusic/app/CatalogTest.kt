@@ -80,8 +80,10 @@ class CatalogTest {
         assertEquals(ReleaseKind.MIXTAPE, ReleaseKind.fromTag("album;mixtape/street"))
     }
     @Test fun sameNameAndSameMainArtistNowMergeWhileADifferentTitleStillDoesNot() {
-        // Two different titles stay two releases, deluxe suffix or not.
-        assertEquals(2, albumGroups(listOf(track("1"), track("2", album = "Édition originale (Deluxe)", albumId = 2))).size)
+        // A deluxe suffix is packaging, not a title: it is the same release.
+        assertEquals(1, albumGroups(listOf(track("1"), track("2", album = "Édition originale (Deluxe)", albumId = 2))).size)
+        // A live is another record and keeps its own row.
+        assertEquals(2, albumGroups(listOf(track("1"), track("2", album = "Édition originale (Live)", albumId = 2))).size)
         // Same title, same main artist, two album ids: one release. This is the rule the reader
         // asked for, and it is what "Séparer les éditions" exists to undo.
         assertEquals(1, albumGroups(listOf(track("1"), track("2", albumId = 2))).size)
@@ -180,7 +182,10 @@ class CatalogTest {
         val copy = one.copy(id = "2", albumId = 2, album = "${one.album} (Deluxe Edition)")
         // Same base title, same main artist: one release, and the edition part does not rename it.
         val group = albumGroups(listOf(copy, one)).single()
-        assertEquals(one.album, group.name); assertEquals(1, group.tracks.size)
+        // The card keeps the original title: the suffix was packaging, not a name.
+        assertEquals(one.album, group.name)
+        // Both copies carry the same native recording id, so the same take is listed once.
+        assertEquals(1, group.tracks.size)
         assertEquals(2, group.editions.size)
         // A live and a remix are different titles, so they stay different releases.
         assertEquals(2, albumGroups(listOf(one, copy.copy(album = "${one.album} (Live)"))).size)
@@ -207,9 +212,9 @@ class CatalogTest {
         // nothing there, so the new "same title" rule must not touch them.
         val one = track("1", album = "Album inconnu")
         assertEquals(2, albumGroups(listOf(one, one.copy(id = "2"))).size)
-        // Both files share one Android album id, so they are one release; the title rule must
-        // simply not add anything on top of what the files already said.
-        assertEquals(1, albumGroups(listOf(one, one.copy(id = "2", number = 2))).size)
+        // Two different files that share the nameless title stay two records: the title proves
+        // nothing, and only their own Android album id may unite them.
+        assertEquals(2, albumGroups(listOf(one, one.copy(id = "2", number = 2))).size)
         // A file that names no album is never called a single on that basis.
         assertEquals(ReleaseKind.UNKNOWN, albumGroups(listOf(one)).single().kind)
     }
