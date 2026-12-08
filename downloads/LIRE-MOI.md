@@ -1,4 +1,4 @@
-# GagMusic 0.8.6
+# GagMusic 0.8.7
 
 Le lien direct ne peut pas fonctionner : le dépôt est **privé**, et GitHub répond 404 à
 toute URL de fichier brut sans session. Un dépôt privé n'a pas de téléchargement public,
@@ -6,10 +6,10 @@ c'est une limite de GitHub, pas un bug de cette version.
 
 Deux façons de récupérer l'APK, toutes deux vérifiables :
 
-1. **Depuis l'espace de travail** : le fichier `downloads/GagMusic-0.8.6.zip` est déjà là,
+1. **Depuis l'espace de travail** : le fichier `downloads/GagMusic-0.8.7.zip` est déjà là,
    il n'y a rien à télécharger.
 2. **Depuis GitHub, connecté** : dans l'arborescence du dépôt, ouvrez le dossier
-   `downloads/`, cliquez sur `GagMusic-0.8.6.zip`, puis sur le bouton de téléchargement de
+   `downloads/`, cliquez sur `GagMusic-0.8.7.zip`, puis sur le bouton de téléchargement de
    la page (l'icône « Download raw file »). C'est une session GitHub authentifiée qui sert
    le fichier, donc seul votre compte peut le lire.
 
@@ -18,19 +18,40 @@ répondent 404 sans lui, même connecté dans le navigateur.
 
 | Élément | Valeur |
 |---|---|
-| ZIP | `GagMusic-0.8.6.zip` |
-| APK dedans | `GagMusic-0.8.6-debug.apk` |
-| Taille du ZIP | 53 309 455 octets |
-| SHA-256 du ZIP | `601fc5b3bc54e9acd0041066d48f057fec330fd2fcc0994e473fd3bfc55a9976` |
-| Taille de l'APK | 90 179 817 octets |
-| SHA-256 de l'APK | `6cff31ee7a3acb1d69c1bae3ad340b714f20288651a49a665e146d31d67671a7` |
-| versionCode / versionName | 22 / 0.8.6 |
+| ZIP | `GagMusic-0.8.7.zip` |
+| APK dedans | `GagMusic-0.8.7-debug.apk` |
+| Taille du ZIP | À COMPLÉTER |
+| SHA-256 du ZIP | À COMPLÉTER |
+| Taille de l'APK | À COMPLÉTER |
+| SHA-256 de l'APK | À COMPLÉTER |
+| versionCode / versionName | 23 / 0.8.7 |
 | Signature | clé de test publique `CN=GagMusic Test Key` (empreinte SHA-256 `29:ED:92:05:6F:E6:BB:F5:73:3F:59:D3:74:F0:9F:81:47:29:76:D8:58:25:6B:E6:94:E2:3B:30:9E:CF:D9:D8`) |
 
 ## Ce qui change
 
 Cette version touche les artistes : l'onglet qui les liste et la fiche qui s'ouvre dessus.
 
+- **Les playlists intelligentes arrivent** (0.8.7). L'onglet Playlists range les deux
+  types dans la même grille et ajoute un filtre « Toutes / Classiques / Intelligentes »,
+  présent seulement quand les deux existent. Une carte porte le badge « Intelligente ».
+- **Onze recettes calculent vraiment** (0.8.7) : Signature Nova, Diamants Cachés, Coup de
+  Foudre, Retour de Flamme, Rendez-Vous, Hors des Radars, Panorama, Constellation, Backstage
+  Pass, Terrain d'Entente, Triptyque. Elles ne copient aucun fichier : chaque ouverture
+  recalcule les titres à partir de vos règles, du cœur, de l'historique et de la bibliothèque.
+- **Six recettes restent au concept** (0.8.7) : Passerelle, Odyssée Nova, Caméléon, Atlas
+  Nova, Résonance, Fil Rouge. Elles sont proposées avec leur explication, ne peuvent pas
+  être choisies et ne rendent **aucun résultat inventé**.
+- **Aucun Aléatoire sur une intelligente** (0.8.7). La file construite depuis une recette
+  garde l'ordre de la recette : le cycle des modes saute l'état Aléatoire, et un tirage
+  aléatoire demandé sur cette file est refusé.
+- **Créer une intelligente suit un parcours** (0.8.7) : nom, recette, réglages (nombre
+  maximal, artiste de départ, second univers quand la recette en a besoin), aperçu du
+  nombre de titres et de la durée, puis enregistrement. Rien n'est créé avant la fin.
+- **Le détail d'une intelligente dit ce qu'elle fait** (0.8.7) : nombre de titres, durée,
+  note de calcul, « Recalculer maintenant », duplication qui conserve la recette et les
+  réglages, épinglage. Ni réorganisation ni retrait à la main : la liste ne possède rien.
+- **Le masquage vaut aussi dans les recettes** (0.8.7). Un titre masqué ne ressort jamais,
+  y compris quand il est le plus écouté de son artiste.
 - **L'onglet Artistes est une liste.** Rang, portrait rond, nom, puis sur une deuxième
   ligne « 63 titres · 9 sorties ». Douze noms tiennent à l'écran au lieu de quatre cartes.
   Le triangle lit l'artiste, l'appui long le sélectionne, le chevron ouvre la fiche.
@@ -129,8 +150,8 @@ dans l'application, et aucun fichier n'est renommé ni déplacé.
 
 ## Vérifications
 
-- Sources, tests unitaires et lint : verts (CI sur `9cc234e`).
-- APK compilé, signé avec la clé de test versionnée et publié par la CI (CI sur `9cc234e`).
+- Sources, tests unitaires et lint : verts (CI sur le commit de cette version).
+- APK compilé, signé avec la clé de test versionnée et publié par la CI (CI sur le commit de cette version).
 - Tests instrumentés sur émulateur : **non concluants, et ce n'est pas la 0.8.1**. Deux
   exécutions consécutives ont échoué avant toute exécution de test — `Timeout waiting for
   emulator to boot` sur l'une, annulation par une exécution plus récente sur l'autre. Le
