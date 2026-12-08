@@ -180,7 +180,8 @@ class CatalogTest {
         val copy = one.copy(id = "2", albumId = 2, album = "${one.album} (Deluxe Edition)")
         // Same base title, same main artist: one release, and the edition part does not rename it.
         val probe = runCatching { albumGroups(listOf(copy, one)) }
-        assertEquals("PROBE2", probe.exceptionOrNull()?.let { it::class.simpleName + ":" + it.message } ?: probe.getOrThrow().joinToString(";") { "${it.name}#${it.editions.size}#${it.editions.map { e -> e.id }}" })
+        assertEquals("PROBE2", probe.exceptionOrNull()?.let { it::class.simpleName + ":" + it.message } ?: probe.getOrThrow().joinToString(";") { "${it.name}#${it.editions.size}" })
+        val group = probe.getOrThrow().single()
         assertEquals(one.album, group.name); assertEquals(1, group.tracks.size)
         assertEquals(2, group.editions.size)
         // A live and a remix are different titles, so they stay different releases.
