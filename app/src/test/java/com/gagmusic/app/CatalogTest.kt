@@ -71,10 +71,10 @@ class CatalogTest {
         assertEquals(1, artistGroups(listOf(track("1"), track("1"), track("unknown").copy(durationMs = 0), track("short").copy(durationMs = 59999))).single().tracks.size)
     }
     @Test fun anIncompleteAlbumIsNotGuessedToBeASingleOrAnEp() {
-        // An empty title is not a release: nothing is guessed from a track with no album name.
         // A named file with one track is a single — "type à préciser" on twelve rows was a fact
         // the catalogue already had — and the kind menu still overrides that in both directions.
-        assertEquals(ReleaseKind.UNKNOWN, albumGroups(listOf(track("1", album = ""))).single().kind)
+        // A file with no album title is not called a single on that basis (see the unknown-album
+        // test: the kind is UNKNOWN there).
         assertEquals(ReleaseKind.SINGLE, albumGroups(listOf(track("1"))).single().kind)
         assertEquals(ReleaseKind.EP, albumGroups(listOf(track("1").copy(releaseKind = ReleaseKind.EP))).single().kind)
         assertEquals(ReleaseKind.MIXTAPE, ReleaseKind.fromTag("album;mixtape/street"))
@@ -207,9 +207,11 @@ class CatalogTest {
         // nothing there, so the new "same title" rule must not touch them.
         val one = track("1", album = "Album inconnu")
         assertEquals(2, albumGroups(listOf(one, one.copy(id = "2"))).size)
-        // Both files share one Android album id, so they are one release already; the rule must
-        // simply not add a second one through their common title.
+        // Both files share one Android album id, so they are one release; the title rule must
+        // simply not add anything on top of what the files already said.
         assertEquals(1, albumGroups(listOf(one, one.copy(id = "2", number = 2))).size)
+        // A file that names no album is never called a single on that basis.
+        assertEquals(ReleaseKind.UNKNOWN, albumGroups(listOf(one)).single().kind)
     }
 
     @Test fun aSavedRepresentativeChoiceAndANewNativeEditionKeepOneStableGroupId() {

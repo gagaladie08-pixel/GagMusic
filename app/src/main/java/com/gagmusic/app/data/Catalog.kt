@@ -411,11 +411,15 @@ fun albumGroups(tracks: List<Track>, choices: CatalogChoices = CatalogChoices())
             songs.sortedWith(compareBy<Track> { it.discNumber }.thenBy { it.number }.thenBy { it.title.normalized() }.thenBy { it.id }),
             choices.kinds[id] ?: choices.kinds[songs.first().albumKey] ?: tagged,
             nativeCredits ?: ArtistCredits.parse(artist),
-            choices.shownName(id, songs.first().album).takeIf { it != songs.first().album })
+            choices.shownName(id, songs.first().album)?.takeIf { it.isNotBlank() && it != songs.first().album })
     }
     return AlbumFamilies.group(editions, choices).map { bucket ->
         val versions = bucket.editions
         val family = bucket.family
+        // A release the reader separated is not the same record as the one next to it, even
+        // when their titles match. Without this, the separation would be recorded and then
+        // ignored the moment the titles agreed — the very case it was made for.
+        val separated = versions.size == 1 && versions.first().id in choices.separated
         val ordered = versions.sortedWith(compareBy<AlbumEdition> { if (AlbumFamilies.isRequestedOriginal(it)) 0 else 1 }
             .thenBy { it.year.takeIf { year -> year > 0 } ?: Int.MAX_VALUE }
             .thenBy { if (AlbumFamilies.baseTitle(it.name) != AlbumFamilies.titleKey(it.name)) 1 else 0 }
@@ -449,8 +453,8 @@ fun albumGroups(tracks: List<Track>, choices: CatalogChoices = CatalogChoices())
                 // One track is a single: no album holds one song, and twelve rows saying "type à
                 // préciser" made the row unreadable for a fact the catalogue already has. The kind
                 // menu still overrides this in both directions.
-                ?: if (unique.size == 1 && ordered.all { it.tracks.size == 1 } && representative.name.isNotBlank() &&
-                    AlbumFamilies.titleKey(representative.name) !in AlbumFamilies.nameless) ReleaseKind.SINGLE
+                ?: if (unique.size == 1 && ordered.all { it.tracks.size == 1 } && !separated &&
+                    representative.name.isNotBlank() && AlbumFamilies.titleKey(representative.name) !in AlbumFamilies.nameless) ReleaseKind.SINGLE
                 else if (kinds.size == 1) kinds.first() else if (ordered.size == 1) representative.kind else ReleaseKind.UNKNOWN,
             family?.id, family == null && (ordered.size > 1 || bucket.id != representative.id), bucket.reason)
     }.sortedBy { it.name.normalized() }
