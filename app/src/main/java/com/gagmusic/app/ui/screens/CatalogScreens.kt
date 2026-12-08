@@ -89,6 +89,9 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
         return releasesOf.count { (_, ids) -> ids.any { it in mine } }
     }
     fun playsOf(group: ArtistGroup) = group.tracks.sumOf { counts.getOrDefault(it.id, 0) }
+    // Typed on purpose: the two branches hold different card types, and the compiler would
+    // otherwise look for a common supertype that has no tracks.
+    val indexTracks: List<Track> = if (artists) artistResults.flatMap { it.tracks } else albumResults.flatMap { it.tracks }
 
     Column(Modifier.fillMaxSize().testTag("catalog_page")) {
         // The frame the zoning draws: the title on its own line, the figures on the next one,
@@ -106,9 +109,9 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
             )
             if (selected.isEmpty()) {
                 CompactPlayActions(
-                    enabled = (if (artists) artistResults else albumResults).isNotEmpty(),
-                    onPlay = { vm.play((if (artists) artistResults else albumResults).flatMap { it.tracks }) },
-                    onShuffle = { vm.play((if (artists) artistResults else albumResults).flatMap { it.tracks }, shuffled = true) },
+                    enabled = indexTracks.isNotEmpty(),
+                    onPlay = { vm.play(indexTracks) },
+                    onShuffle = { vm.play(indexTracks, shuffled = true) },
                     playTag = "catalog_play",
                     shuffleTag = "catalog_shuffle",
                 )

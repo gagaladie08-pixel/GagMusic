@@ -482,9 +482,9 @@ fun sortArtists(values: List<ArtistGroup>, sort: CatalogSort, counts: Map<String
     val order = when (sort) {
         CatalogSort.NAME_ASC -> alpha
         CatalogSort.NAME_DESC -> alpha.reversed()
-        CatalogSort.MOST_PLAYS -> compareByDescending<ArtistGroup> { plays(it) > 0 }.thenByDescending { plays(it) }.thenBy(alpha)
-        CatalogSort.MOST_TRACKS -> compareByDescending<ArtistGroup> { it.tracks.size }.thenBy(alpha)
-        CatalogSort.FEWEST_TRACKS -> compareBy<ArtistGroup> { it.tracks.size }.thenBy(alpha)
+        CatalogSort.MOST_PLAYS -> compareByDescending<ArtistGroup> { plays(it) > 0 }.thenByDescending { plays(it) }.then(alpha)
+        CatalogSort.MOST_TRACKS -> compareByDescending<ArtistGroup> { it.tracks.size }.then(alpha)
+        CatalogSort.FEWEST_TRACKS -> compareBy<ArtistGroup> { it.tracks.size }.then(alpha)
     }
     return values.sortedWith(order)
 }
