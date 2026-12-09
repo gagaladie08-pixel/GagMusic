@@ -43,11 +43,10 @@ class AmbientTileService : TileService() {
     /**
      * A tile runs as a service in the background, so it cannot simply call startActivity.
      *
-     * It sends a PendingIntent and opts in explicitly, which is what Android 14 and 15 require.
-     * On Android 16 the opt-in no longer covers this case: the launch is refused and the tile
-     * says so instead of leaving the user in front of an unchanged screen. The night screen keeps
-     * a door of its own that does not depend on that permission — the media notification action,
-     * where the user's tap is what grants the start.
+     * The system provides one path for exactly this case: [startActivityAndCollapse] with a
+     * PendingIntent, which the user's tap on the tile authorises. If the system still refuses,
+     * the tile says so instead of leaving the user in front of an unchanged screen — and the
+     * night screen keeps another door, the action in the media notification.
      */
     override fun onClick() {
         super.onClick()
@@ -57,11 +56,12 @@ class AmbientTileService : TileService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val launched = runCatching {
-            if (Build.VERSION.SDK_INT >= 34) {
-                startActivityAndCollapse(pending, backgroundLaunch(true))
-            } else {
+            // Android 14 added the PendingIntent form and made the Intent form throw; both are
+            // needed because the minimum supported version is 8.
+            if (Build.VERSION.SDK_INT >= 34) startActivityAndCollapse(pending)
+            else {
                 @Suppress("DEPRECATION")
-                startActivityAndCollapse(pending)
+                startActivityAndCollapse(Intent(this, AmbientActivity::class.java))
             }
             true
         }.getOrDefault(false)
@@ -70,17 +70,5 @@ class AmbientTileService : TileService() {
             qsTile?.subtitle = "Ouvrez GagMusic pour lancer la veille"
             qsTile?.updateTile()
         }
-    }
-
-    /** The explicit opt-in Android 14+ requires before a PendingIntent may start an activity. */
-    private fun backgroundLaunch(allowed: Boolean): android.app.ActivityOptions {
-        val options = android.app.ActivityOptions.makeBasic()
-        if (Build.VERSION.SDK_INT >= 34) {
-            options.setPendingIntentBackgroundActivityStartMode(
-                if (allowed) android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
-                else android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_DENIED,
-            )
-        }
-        return options
     }
 }

@@ -101,7 +101,17 @@ internal fun ThemeSpec.night(): ThemeSpec {
     return copy(
         id = "ambient",
         name = name,
-        palette = listOf(primary, secondary, accent, nightBackground, nightSurface, "#E8E8E8", "#8A8A8A", accent),
+        // Palette order is P/S/G/F/Surf/T/T2/A: only the background, the surface and the two
+        // text tones are replaced, so the night screen keeps the identity of the chosen universe.
+        palette = palette.mapIndexed { index, value ->
+            when (index) {
+                3 -> nightBackground
+                4 -> nightSurface
+                5 -> "#E8E8E8"
+                6 -> "#8A8A8A"
+                else -> value
+            }
+        },
         radius = 0,
         effect = "none",
         transitionMs = null,

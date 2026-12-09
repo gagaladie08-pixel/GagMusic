@@ -58,7 +58,7 @@ internal fun AmbientScreen(
     val scene = remember(now.trackId, now.lyrics, now.durationMs) { ambientScene(now.lyrics, now.durationMs) }
     val titleFont = preferTypography()
     var showChrome by remember { mutableStateOf(true) }
-    val breathe by rememberInfiniteTransition(label = "respiration")
+    val breathe = rememberInfiniteTransition(label = "respiration")
     val drift = if (preferences.antiBurnIn) breathe.animateFloat(-1f, 1f, infiniteRepeatable(tween(60_000, easing = LinearEasing), repeatMode = androidx.compose.animation.core.RepeatMode.Reverse), label = "derive").value else 0f
 
     Box(
