@@ -11,8 +11,6 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
-import com.google.common.util.concurrent.Futures
-import com.google.common.util.concurrent.ListenableFuture
 import androidx.media3.session.MediaSessionService
 import com.gagmusic.app.MainActivity
 import com.gagmusic.app.GagApplication
@@ -40,6 +38,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+
+/** Action of the custom notification button that opens the night screen. */
+private const val AMBIENT_ACTION = "com.gagmusic.app.AMBIENT_LYRICS"
 
 @UnstableApi
 class PlaybackService : MediaSessionService() {
@@ -191,9 +192,10 @@ class PlaybackService : MediaSessionService() {
                 // On some Android 16 builds the system accepts a slot only for commands it knows,
                 // so the button may be dropped; the tile and the settings page remain.
                 listOf(
-                    CommandButton.Builder(CommandButton.ICON_UNKNOWN)
+                    CommandButton.Builder(CommandButton.ICON_UNDEFINED)
                         .setSessionCommand(SessionCommand(AMBIENT_ACTION, Bundle.EMPTY))
                         .setDisplayName("Paroles en veille")
+                        .setIconResId(com.gagmusic.app.R.drawable.ic_ambient_tile)
                         .setEnabled(true)
                         .build(),
                 ),
