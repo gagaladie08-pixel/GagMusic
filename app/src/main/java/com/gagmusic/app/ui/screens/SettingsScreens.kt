@@ -185,8 +185,8 @@ fun AmbientSettingsScreen(settings: com.gagmusic.app.ambient.AmbientSettings, on
         item { SectionHeader("Comment l’ouvrir") }
         item {
             Notice(
-                if (tileAvailable) "Ajoutez la tuile « Paroles en veille » au volet des réglages rapides. Un appui l’ouvre, et elle n’est active que si un morceau joue avec des paroles connues."
-                else "Le volet des réglages rapides n’est pas accessible depuis cette version d’Android : utilisez le bouton ci-dessus, ou l’action ajoutée à la notification de lecture."
+                if (tileAvailable) "Trois portes, selon ce que votre téléphone accepte : le bouton ci-dessus, la tuile « Paroles en veille » ajoutée au volet des réglages rapides (active seulement si un morceau joue avec des paroles connues), et le bouton de la notification de lecture. Android 16 refuse parfois l’ouverture depuis la tuile ; le bouton ci-dessus ne dépend d’aucune autorisation."
+                else "Le volet des réglages rapides n’est pas accessible depuis cette version d’Android : utilisez le bouton ci-dessus."
             )
         }
         item { Notice("Android n’autorise pas une application à rallumer l’écran toute seule quand il s’éteint. L’écran de veille s’ouvre donc sur un geste, puis reste en place à travers le verrouillage jusqu’à ce que vous le quittiez — un appui long n’importe où, ou le bouton retour. L’empreinte sous l’écran peut ne pas répondre sur un écran posé au-dessus du verrouillage : l’appui long est toujours là.") }

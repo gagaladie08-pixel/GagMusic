@@ -224,8 +224,13 @@ private fun AmbientColumn(
                 }
             }
         }
-        // A gradient eats the verses at the top and bottom so the column has no hard edges.
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black, Color.Transparent, Color.Transparent, Color.Black), startY = 0f)))
+        // Two short veils rather than one full-screen gradient: the verses must fade at the
+        // edges of the screen, not disappear behind a wash of black in its middle.
+        Box(Modifier.fillMaxSize().background(
+            Brush.verticalGradient(
+                0f to Color.Black, .16f to Color.Transparent, .84f to Color.Transparent, 1f to Color.Black,
+            ),
+        ))
     }
 }
 
