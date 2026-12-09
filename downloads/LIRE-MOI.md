@@ -20,10 +20,10 @@ répondent 404 sans lui, même connecté dans le navigateur.
 |---|---|
 | ZIP | `GagMusic-0.8.8.zip` |
 | APK dedans | `GagMusic-0.8.8-debug.apk` |
-| Taille du ZIP | À COMPLÉTER |
-| SHA-256 du ZIP | À COMPLÉTER |
-| Taille de l'APK | À COMPLÉTER |
-| SHA-256 de l'APK | À COMPLÉTER |
+| Taille du ZIP | 53 534 636 octets |
+| SHA-256 du ZIP | `3b72fc4c12158bfbe331c04686d39adc941d50a2ce4a8acb8734f0f25c471afe` |
+| Taille de l'APK | 90 313 135 octets |
+| SHA-256 de l'APK | `4f9321076d29de287c025c8b4e9b94a0884f857a6b762441100cfb316e32b580` |
 | versionCode / versionName | 24 / 0.8.8 |
 | Signature | clé de test publique `CN=GagMusic Test Key` (empreinte SHA-256 `29:ED:92:05:6F:E6:BB:F5:73:3F:59:D3:74:F0:9F:81:47:29:76:D8:58:25:6B:E6:94:E2:3B:30:9E:CF:D9:D8`) |
 
@@ -169,7 +169,7 @@ dans l'application, et aucun fichier n'est renommé ni déplacé.
 
 ## Vérifications
 
-- Sources, tests unitaires et lint : verts (CI sur le commit de cette version).
+- Sources, tests unitaires et lint : verts (CI sur `0c3b6b7` puis `2a0a6cb`).
 - APK compilé, signé avec la clé de test versionnée et publié par la CI (CI sur le commit de cette version).
 - Tests instrumentés sur émulateur : **non concluants, et ce n'est pas la 0.8.1**. Deux
   exécutions consécutives ont échoué avant toute exécution de test — `Timeout waiting for
