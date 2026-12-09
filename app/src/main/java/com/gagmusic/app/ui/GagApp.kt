@@ -174,9 +174,9 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                             })
                         "api" -> ApiSettingsScreen(vm, ::goBack)
                         "ambient" -> com.gagmusic.app.ui.screens.AmbientSettingsScreen(
-                            vm.ambient.state.collectAsStateWithLifecycle().value, vm.ambient, ::goBack,
+                            vm.ambient, ::goBack,
                             onPreview = { com.gagmusic.app.ambient.AmbientActivity.open(context) },
-                            tileAvailable = android.os.Build.VERSION.SDK_INT >= 24,
+                            tileAvailable = true,
                         )
                         "diagnostic" -> ArtistDiagnosticScreen(catalogIndex.artists, ::goBack)
                         "hidden" -> HiddenScreen(library.tracks, data, vm, ::goBack)

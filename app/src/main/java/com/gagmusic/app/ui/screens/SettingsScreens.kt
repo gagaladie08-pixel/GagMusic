@@ -25,12 +25,11 @@ import com.gagmusic.app.MainViewModel
 import com.gagmusic.app.data.*
 import com.gagmusic.app.ui.components.*
 import com.gagmusic.app.ui.theme.LocalUniverse
-import com.gagmusic.app.ui.theme.LocalUniverse
 
 @Composable
 fun SettingsScreen(data: LocalData, vm: MainViewModel, onBack: () -> Unit, onAppearance: () -> Unit, onHidden: () -> Unit, onHistory: () -> Unit, onSystem: () -> Unit, onNotifications: () -> Unit, onApi: () -> Unit,
                    artistSplit: ArtistSplit = ArtistSplit.SMART, onArtistSplit: (ArtistSplit) -> Unit = {},
-                   onDiagnostic: () -> Unit = {}) {
+                   onDiagnostic: () -> Unit = {}, onAmbient: () -> Unit = {}) {
     val context = LocalContext.current
     var licenceDirectory by remember { mutableStateOf<String?>(null) }
     var artistSplitOpen by remember { mutableStateOf(false) }
@@ -62,6 +61,7 @@ fun SettingsScreen(data: LocalData, vm: MainViewModel, onBack: () -> Unit, onApp
         }
         item { SettingRow("Morceaux masqués", "${data.hidden.size} référence(s) · fichiers conservés", Icons.Outlined.VisibilityOff, onHidden) }
         item { SettingRow("Historique local", "Une minute réellement jouée par écoute", Icons.Outlined.History, onHistory) }
+        item { SettingRow("Paroles en veille", "Sur l’écran verrouillé, jusqu’à ce que vous arrêtiez", Icons.Outlined.DarkMode, onAmbient) }
         item { SettingRow("Relire la bibliothèque", "Réindexer l’affichage, sans toucher aux fichiers", Icons.Outlined.Refresh) { vm.repository.refresh(); vm.message("Actualisation de la bibliothèque demandée") } }
         item { SettingRow("Autorisation de notification", "Commandes de lecture et écran verrouillé", Icons.Outlined.NotificationsNone, onNotifications) }
         item { SettingRow("Autorisations Android", "Gérer l’accès à votre musique", Icons.Outlined.Security, onSystem) }
@@ -144,8 +144,9 @@ fun HistoryScreen(tracks: List<Track>, data: LocalData, onBack: () -> Unit, onPl
  * screen uses, so what is shown here is what will appear.
  */
 @Composable
-fun AmbientSettingsScreen(preferences: com.gagmusic.app.ambient.AmbientPreferences, settings: com.gagmusic.app.ambient.AmbientSettings, onBack: () -> Unit, onPreview: () -> Unit, tileAvailable: Boolean) {
+fun AmbientSettingsScreen(settings: com.gagmusic.app.ambient.AmbientSettings, onBack: () -> Unit, onPreview: () -> Unit, tileAvailable: Boolean) {
     val now by com.gagmusic.app.ambient.AmbientSession.now.collectAsStateWithLifecycle()
+    val preferences by settings.state.collectAsStateWithLifecycle()
     LazyColumn(Modifier.fillMaxSize(), state = rememberKeptListState("ambient"), contentPadding = PaddingValues(bottom = 24.dp)) {
         item { PageTitle("Paroles en veille", "Sur l’écran verrouillé · jusqu’à ce que vous arrêtiez") { IconButton(onBack) { Icon(Icons.Outlined.ArrowBack, "Retour") } } }
         item {
@@ -159,7 +160,7 @@ fun AmbientSettingsScreen(preferences: com.gagmusic.app.ambient.AmbientPreferenc
             Column(Modifier.padding(horizontal = 16.dp)) {
                 com.gagmusic.app.ambient.AmbientLayout.entries.forEach { layout ->
                     Row(Modifier.fillMaxWidth().clickable { settings.layout(layout) }.padding(vertical = 10.dp).testTag("ambient_layout_${layout.name}"), verticalAlignment = Alignment.Top) {
-                        RadioButton(settings.state.value.layout == layout, { settings.layout(layout) })
+                        RadioButton(preferences.layout == layout, { settings.layout(layout) })
                         Column(Modifier.padding(start = 8.dp)) {
                             Text(layout.label, style = MaterialTheme.typography.titleSmall)
                             Text(layout.description, style = MaterialTheme.typography.bodySmall)
