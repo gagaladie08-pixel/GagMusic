@@ -1,7 +1,6 @@
 package com.gagmusic.app.ambient
 
 import android.app.PendingIntent
-import android.content.Intent
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.service.quicksettings.Tile
@@ -58,13 +57,11 @@ class AmbientTileService : TileService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val launched = runCatching {
-            // Android 14 added the PendingIntent form and made the Intent form throw; both are
-            // needed because the minimum supported version is 8.
-            if (Build.VERSION.SDK_INT >= 34) startActivityAndCollapse(pending)
-            else {
-                @Suppress("DEPRECATION")
-                startActivityAndCollapse(Intent(this, AmbientActivity::class.java))
-            }
+            // The deprecation warning is about a future removal, not about this call: on API 26
+            // to 33 the Intent form is the only one that exists, so it must stay until the
+            // minimum supported version reaches 34.
+            @Suppress("DEPRECATION")
+            startActivityAndCollapse(pending)
             true
         }.getOrDefault(false)
         if (!launched) {
