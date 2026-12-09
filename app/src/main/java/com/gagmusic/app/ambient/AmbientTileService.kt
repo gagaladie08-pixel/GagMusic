@@ -1,6 +1,7 @@
 package com.gagmusic.app.ambient
 
 import android.app.PendingIntent
+import android.content.Intent
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.service.quicksettings.Tile
@@ -49,6 +50,28 @@ class AmbientTileService : TileService() {
      * the tile says so instead of leaving the user in front of an unchanged screen — and the
      * night screen keeps another door, the action in the media notification.
      */
+    /**
+     * Android 14 added the PendingIntent form; before that, only the Intent form existed. This
+     * helper is only ever called on 34+, which is why it may use the newer one, and the old one
+     * is silenced at the call site with its reason instead of for the whole file.
+     */
+    @androidx.annotation.RequiresApi(34)
+    private fun startScreen(pending: PendingIntent): Boolean = runCatching {
+        startActivityAndCollapse(pending)
+        true
+    }.getOrDefault(false)
+
+    /**
+     * Below Android 14 this is the only form that exists. Both the Kotlin deprecation and the
+     * Android lint rule are silenced here, and only here: the newer form is used above.
+     */
+    @android.annotation.SuppressLint("StartActivityAndCollapseDeprecated")
+    @Suppress("DEPRECATION")
+    private fun startScreenLegacy(): Boolean = runCatching {
+        startActivityAndCollapse(Intent(this, AmbientActivity::class.java))
+        true
+    }.getOrDefault(false)
+
     override fun onClick() {
         super.onClick()
         refresh()
@@ -56,14 +79,7 @@ class AmbientTileService : TileService() {
             this, 0, AmbientActivity.intent(this),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val launched = runCatching {
-            // The deprecation warning is about a future removal, not about this call: on API 26
-            // to 33 the Intent form is the only one that exists, so it must stay until the
-            // minimum supported version reaches 34.
-            @Suppress("DEPRECATION")
-            startActivityAndCollapse(pending)
-            true
-        }.getOrDefault(false)
+        val launched = if (Build.VERSION.SDK_INT >= 34) startScreen(pending) else startScreenLegacy()
         if (!launched) {
             // Android silently drops the start. Say it, do not pretend the screen appeared.
             if (Build.VERSION.SDK_INT >= 29) qsTile?.subtitle = "Ouvrez GagMusic pour lancer la veille"
