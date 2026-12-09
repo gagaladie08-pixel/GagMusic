@@ -82,6 +82,16 @@ class AmbientActivity : ComponentActivity() {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
         /**
+         * The same screen, as a PendingIntent, so a background caller can start it under the
+         * permission its own notification gives. Request code 1 keeps it distinct from the
+         * player's own PendingIntent.
+         */
+        fun pendingIntent(context: Context): android.app.PendingIntent = android.app.PendingIntent.getActivity(
+            context, 1, intent(context),
+            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        /**
          * Opens the screen, or wraps the internal exception Android throws when a background
          * activity start is refused, so the caller can tell the user the truth instead of
          * crashing.

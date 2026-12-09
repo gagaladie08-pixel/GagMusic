@@ -18,7 +18,15 @@ import com.gagmusic.app.MainActivity
 import com.gagmusic.app.GagApplication
 import com.gagmusic.app.data.*
 import com.gagmusic.app.ambient.AmbientNow
+import com.gagmusic.app.ambient.AmbientActivity
 import com.gagmusic.app.ambient.AmbientSession
+import androidx.media3.session.CommandButton
+import androidx.media3.session.SessionCommand
+import android.app.ActivityOptions
+import android.os.Build
+import android.os.Bundle
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 import com.gagmusic.app.enrichment.resolveLyrics
 import com.gagmusic.app.enrichment.ArtistPlayback
 import com.gagmusic.app.enrichment.artistRequestsForTrack
@@ -172,7 +180,46 @@ class PlaybackService : MediaSessionService() {
             })
         }
         val intent = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        session = MediaSession.Builder(this, player).setSessionActivity(intent).setCallback(object : MediaSession.Callback {
+        // The custom command below needs its action name known to the session before it is used.
+        session = MediaSession.Builder(this, player).setSessionActivity(intent)
+            // One extra button in the media notification: it appears on the lock screen with the
+            // controls, and the user's tap is what authorises the night screen to open — a
+            // permission the quick-settings tile cannot always obtain.
+            .setMediaButtonPreferences(
+                // A custom button appears with the transport controls, including on the lock
+                // screen, and the user's tap on it is what authorises the night screen to open.
+                // On some Android 16 builds the system accepts a slot only for commands it knows,
+                // so the button may be dropped; the tile and the settings page remain.
+                listOf(
+                    CommandButton.Builder(CommandButton.ICON_UNKNOWN)
+                        .setSessionCommand(SessionCommand(AMBIENT_ACTION, Bundle.EMPTY))
+                        .setDisplayName("Paroles en veille")
+                        .setEnabled(true)
+                        .build(),
+                ),
+            )
+            .setCallback(object : MediaSession.Callback {
+            override fun onCustomCommand(
+                session: MediaSession,
+                controller: MediaSession.ControllerInfo,
+                customCommand: SessionCommand,
+                args: Bundle,
+            ): ListenableFuture<Bundle> {
+                if (customCommand.customAction == AMBIENT_ACTION) {
+                    // The command arrives from the notification, i.e. from a background service.
+                    // Android 14+ only accepts the start when the PendingIntent opts in, and the
+                    // user's tap on that same notification is what grants the privilege.
+                    val options = ActivityOptions.makeBasic()
+                    if (Build.VERSION.SDK_INT >= 34) {
+                        options.setPendingIntentBackgroundActivityStartMode(
+                            ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
+                        )
+                    }
+                    AmbientActivity.pendingIntent(this@PlaybackService).send(this@PlaybackService, 0, null, null, null, null, options.toBundle())
+                    return Futures.immediateFuture(Bundle.EMPTY)
+                }
+                return super.onCustomCommand(session, controller, customCommand, args)
+            }
             /**
              * Hand the queue back when the system asks to resume the session.
              *
@@ -221,6 +268,7 @@ class PlaybackService : MediaSessionService() {
         }
     }
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+
     override fun onTaskRemoved(rootIntent: Intent?) {
         refreshRepeatSetting()
         if (!player.playWhenReady || player.mediaItemCount == 0 || player.playbackState == Player.STATE_ENDED) stopSelf()
