@@ -165,6 +165,7 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                             onAppearance = { routeParent = "settings"; route = "themes" }, onHidden = { routeParent = "settings"; route = "hidden" },
                             onHistory = { routeParent = "settings"; route = "history" }, onSystem = onSystemSettings, onNotifications = onRequestNotifications,
                             onApi = { routeParent = "settings"; route = "api" },
+                            onAmbient = { routeParent = "settings"; route = "ambient" },
                             onDiagnostic = { routeParent = "settings"; route = "diagnostic" },
                             artistSplit = artistSplit,
                             onArtistSplit = { choice ->
@@ -172,6 +173,11 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                                 splitPrefs.edit().putString("artist_split", choice.name).apply()
                             })
                         "api" -> ApiSettingsScreen(vm, ::goBack)
+                        "ambient" -> com.gagmusic.app.ui.screens.AmbientSettingsScreen(
+                            vm.ambient.state.collectAsStateWithLifecycle().value, vm.ambient, ::goBack,
+                            onPreview = { com.gagmusic.app.ambient.AmbientActivity.open(context) },
+                            tileAvailable = android.os.Build.VERSION.SDK_INT >= 24,
+                        )
                         "diagnostic" -> ArtistDiagnosticScreen(catalogIndex.artists, ::goBack)
                         "hidden" -> HiddenScreen(library.tracks, data, vm, ::goBack)
                         "history" -> HistoryScreen(playable, data, ::goBack) { vm.play(playable, it) }

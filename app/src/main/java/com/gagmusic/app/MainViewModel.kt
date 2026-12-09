@@ -54,6 +54,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as GagApplication
     val repository = app.repository
     val themes = app.themes
+    /** Viewing preferences of the night screen. */
+    val ambient = app.ambientSettings
     val credentials = app.credentials
     val remote = app.remote
     val lyricPreferences = app.lyricPreferences

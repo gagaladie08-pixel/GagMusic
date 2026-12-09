@@ -1,7 +1,9 @@
 package com.gagmusic.app.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -12,6 +14,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.gagmusic.app.ui.rememberKeptListState
@@ -20,6 +24,7 @@ import com.gagmusic.app.BuildConfig
 import com.gagmusic.app.MainViewModel
 import com.gagmusic.app.data.*
 import com.gagmusic.app.ui.components.*
+import com.gagmusic.app.ui.theme.LocalUniverse
 import com.gagmusic.app.ui.theme.LocalUniverse
 
 @Composable
@@ -128,5 +133,73 @@ fun HistoryScreen(tracks: List<Track>, data: LocalData, onBack: () -> Unit, onPl
         items(displayed, key = { it.id }) { event ->
             byId[event.trackId]?.let { track -> ListItem(headlineContent = { Text(track.title, maxLines = 1) }, supportingContent = { Text("${track.artist}\n${event.localDate} · ${java.time.Instant.ofEpochMilli(event.at).atZone(java.time.ZoneId.of(event.zone)).toLocalTime().withSecond(0).withNano(0)} · ${event.zone}", style = MaterialTheme.typography.bodySmall) }, leadingContent = { Artwork(track.artwork, track.title, Modifier.size(48.dp)) }, modifier = Modifier.clickable { onPlay(track) }) }
         }
+    }
+}
+
+/**
+ * Everything about the night screen, in one place.
+ *
+ * Each choice is applied and stored immediately: a screen you only look at in the dark must not
+ * depend on a "save" you forgot to press. The preview at the top uses the same rules the real
+ * screen uses, so what is shown here is what will appear.
+ */
+@Composable
+fun AmbientSettingsScreen(preferences: com.gagmusic.app.ambient.AmbientPreferences, settings: com.gagmusic.app.ambient.AmbientSettings, onBack: () -> Unit, onPreview: () -> Unit, tileAvailable: Boolean) {
+    val now by com.gagmusic.app.ambient.AmbientSession.now.collectAsStateWithLifecycle()
+    LazyColumn(Modifier.fillMaxSize(), state = rememberKeptListState("ambient"), contentPadding = PaddingValues(bottom = 24.dp)) {
+        item { PageTitle("Paroles en veille", "Sur l’écran verrouillé · jusqu’à ce que vous arrêtiez") { IconButton(onBack) { Icon(Icons.Outlined.ArrowBack, "Retour") } } }
+        item {
+            Box(Modifier.fillMaxWidth().height(210.dp).padding(horizontal = 16.dp, vertical = 8.dp).clip(RoundedCornerShape(16.dp)).background(Color.Black)) {
+                com.gagmusic.app.ambient.AmbientPreview(now, preferences, LocalUniverse.current.accent)
+            }
+        }
+        item { OutlinedButton(onPreview, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) { Text("Ouvrir l’écran de veille maintenant") } }
+        item { SectionHeader("Rendu") }
+        item {
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                com.gagmusic.app.ambient.AmbientLayout.entries.forEach { layout ->
+                    Row(Modifier.fillMaxWidth().clickable { settings.layout(layout) }.padding(vertical = 10.dp).testTag("ambient_layout_${layout.name}"), verticalAlignment = Alignment.Top) {
+                        RadioButton(settings.state.value.layout == layout, { settings.layout(layout) })
+                        Column(Modifier.padding(start = 8.dp)) {
+                            Text(layout.label, style = MaterialTheme.typography.titleSmall)
+                            Text(layout.description, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+        }
+        item { SectionHeader("Taille du texte") }
+        item {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                com.gagmusic.app.ambient.AmbientSize.entries.forEach { size ->
+                    FilterChip(selected = preferences.size == size, onClick = { settings.size(size) }, label = { Text(size.label) }, modifier = Modifier.testTag("ambient_size_${size.name}"))
+                }
+            }
+        }
+        item { SectionHeader("Détails") }
+        item { AmbientToggle("Traduction sous la ligne", "Seulement quand elle a exactement les mêmes vers", preferences.translation, settings::translation, "ambient_translation") }
+        item { AmbientToggle("Pochette en filigrane", "Très sombre, pour reconnaître l’album", preferences.artwork, settings::artwork, "ambient_artwork") }
+        item { AmbientToggle("Heure", "Discrète, en haut à gauche", preferences.clock, settings::clock, "ambient_clock") }
+        item { AmbientToggle("Anti-marquage de l’écran", "Le texte dérive lentement et les blancs restent gris", preferences.antiBurnIn, settings::antiBurnIn, "ambient_burn_in") }
+        item { SectionHeader("Comment l’ouvrir") }
+        item {
+            Notice(
+                if (tileAvailable) "Ajoutez la tuile « Paroles en veille » au volet des réglages rapides. Un appui l’ouvre, et elle n’est active que si un morceau joue avec des paroles connues."
+                else "Le volet des réglages rapides n’est pas accessible depuis cette version d’Android : utilisez le bouton ci-dessus, ou l’action ajoutée à la notification de lecture."
+            )
+        }
+        item { Notice("Android n’autorise pas une application à rallumer l’écran toute seule quand il s’éteint. L’écran de veille s’ouvre donc sur un geste, puis reste en place à travers le verrouillage jusqu’à ce que vous le quittiez — un appui long n’importe où, ou le bouton retour. L’empreinte sous l’écran peut ne pas répondre sur un écran posé au-dessus du verrouillage : l’appui long est toujours là.") }
+        item { Notice("Les paroles montrées sont toujours celles du morceau réellement en lecture. Une traduction dont le nombre de vers ne correspond pas est écartée plutôt que décalée. Un morceau masqué ne ressurgit jamais ici.") }
+    }
+}
+
+@Composable
+private fun AmbientToggle(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit, tag: String) {
+    Row(Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(horizontal = 16.dp, vertical = 6.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall)
+        }
+        Switch(checked, onChange)
     }
 }

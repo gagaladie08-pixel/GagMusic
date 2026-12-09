@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -42,6 +43,25 @@ import kotlinx.coroutines.delay
 import androidx.compose.ui.layout.ContentScale
 
 /**
+ * A miniature of the night screen for the settings page.
+ *
+ * It calls the same rules and the same renderers as the real screen, so the preview cannot
+ * drift from what the user will actually get — the usual failure of this kind of option.
+ */
+@Composable
+fun AmbientPreview(now: AmbientNow, preferences: AmbientPreferences, accent: Color) {
+    // The real screen is drawn at 38 %: same code, same rules, no second implementation to keep
+    // in step. A preview that lies is worse than no preview.
+    Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+        Box(Modifier.graphicsLayer { scaleX = PREVIEW_SCALE; scaleY = PREVIEW_SCALE }) {
+            AmbientScreen(now = now, preferences = preferences, accent = accent, onClose = {}, gutter = 10.dp)
+        }
+    }
+}
+
+private const val PREVIEW_SCALE = .38f
+
+/**
  * What the night screen shows, and nothing else.
  *
  * Rules enforced here rather than left to the caller: the words come from the sound that is
@@ -54,6 +74,8 @@ internal fun AmbientScreen(
     preferences: AmbientPreferences,
     accent: Color,
     onClose: () -> Unit,
+    /** Horizontal breathing room; smaller in the miniature so the text keeps its proportion. */
+    gutter: androidx.compose.ui.unit.Dp = 28.dp,
 ) {
     val scene = remember(now.trackId, now.lyrics, now.durationMs) { ambientScene(now.lyrics, now.durationMs) }
     val titleFont = preferTypography()
@@ -78,7 +100,7 @@ internal fun AmbientScreen(
             Modifier
                 .fillMaxSize()
                 .offset(x = (drift * 3).dp, y = (drift * 5).dp)
-                .padding(horizontal = 28.dp)
+                .padding(horizontal = gutter)
                 .padding(top = 40.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
