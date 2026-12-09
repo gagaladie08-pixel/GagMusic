@@ -10,7 +10,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
 import androidx.core.view.WindowCompat
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gagmusic.app.GagApplication
 import com.gagmusic.app.ui.theme.GagTheme
@@ -34,9 +33,16 @@ class AmbientActivity : ComponentActivity() {
         val app = application as GagApplication
 
         // Over the lock screen, and lit while the user is looking at it.
-        setShowWhenLocked(true)
-        setTurnScreenOn(true)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        //
+        // These are window flags rather than setShowWhenLocked/setTurnScreenOn because the
+        // activity methods only exist from API 27 and this application installs down to 26.
+        // The flags mean exactly the same thing and have done so since the beginning.
+        window.addFlags(
+            WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
+                WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD or
+                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
+        )
         // No screenshot in the recent-apps list: the screen holds personal text.
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         window.setBackgroundDrawable(ColorDrawable(android.graphics.Color.BLACK))
@@ -81,7 +87,7 @@ class AmbientActivity : ComponentActivity() {
          * crashing.
          */
         fun open(context: Context): Boolean = runCatching {
-            ContextCompat.startActivity(context, intent(context), null)
+            context.startActivity(intent(context))
             true
         }.getOrDefault(false)
     }

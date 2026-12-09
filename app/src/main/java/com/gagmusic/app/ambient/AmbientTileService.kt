@@ -27,14 +27,16 @@ class AmbientTileService : TileService() {
         qsTile?.apply {
             state = if (ready) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
             label = getString(com.gagmusic.app.R.string.ambient_tile_label)
-            subtitle = when {
-                !now.valid -> "Aucune lecture"
-                !now.playing -> "Lecture en pause"
-                now.lyrics?.original?.isBlank() != false -> "Pas de paroles"
-                else -> now.title.take(30)
-            }
+            icon = Icon.createWithResource(this@AmbientTileService, com.gagmusic.app.R.drawable.ic_ambient_tile)
+            // `subtitle` was added in API 29: below that the tile simply has no second line,
+            // which is a cosmetic absence, not a broken screen.
             if (Build.VERSION.SDK_INT >= 29) {
-                icon = Icon.createWithResource(this@AmbientTileService, com.gagmusic.app.R.drawable.ic_ambient_tile)
+                subtitle = when {
+                    !now.valid -> "Aucune lecture"
+                    !now.playing -> "Lecture en pause"
+                    now.lyrics?.original?.isBlank() != false -> "Pas de paroles"
+                    else -> now.title.take(30)
+                }
             }
             updateTile()
         }
@@ -67,7 +69,7 @@ class AmbientTileService : TileService() {
         }.getOrDefault(false)
         if (!launched) {
             // Android silently drops the start. Say it, do not pretend the screen appeared.
-            qsTile?.subtitle = "Ouvrez GagMusic pour lancer la veille"
+            if (Build.VERSION.SDK_INT >= 29) qsTile?.subtitle = "Ouvrez GagMusic pour lancer la veille"
             qsTile?.updateTile()
         }
     }

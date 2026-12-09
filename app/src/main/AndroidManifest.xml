@@ -34,8 +34,6 @@
             android:exported="false"
             android:excludeFromRecents="true"
             android:launchMode="singleTop"
-            android:showWhenLocked="true"
-            android:turnScreenOn="true"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:theme="@style/Theme.GagMusic.Ambient" />
         <!-- Entry point from the quick-settings panel: the only gesture Android allows here. -->
