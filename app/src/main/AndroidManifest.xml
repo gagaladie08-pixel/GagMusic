@@ -28,6 +28,27 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- The night screen: over the lock screen, kept awake, never exported. -->
+        <activity
+            android:name=".ambient.AmbientActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:theme="@style/Theme.GagMusic.Ambient" />
+        <!-- Entry point from the quick-settings panel: the only gesture Android allows here. -->
+        <service
+            android:name=".ambient.AmbientTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_ambient_tile"
+            android:label="@string/ambient_tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
         <service
             android:name=".playback.PlaybackService"
             android:exported="true"

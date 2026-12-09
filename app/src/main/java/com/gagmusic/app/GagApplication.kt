@@ -12,6 +12,8 @@ class GagApplication : Application() {
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val repository by lazy { MusicRepository(this, applicationScope) }
     val themes by lazy { ThemePreferences(this) }
+    /** Viewing preferences of the night screen, kept apart from listening preferences. */
+    val ambientSettings by lazy { com.gagmusic.app.ambient.AmbientSettings(this) }
     val credentials by lazy { CredentialVault(this) }
     private val http by lazy { RemoteHttp() }
     val remote by lazy { RemoteSources(http, credentials::get) }

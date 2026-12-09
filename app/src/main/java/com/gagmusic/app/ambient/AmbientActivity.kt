@@ -1,0 +1,109 @@
+package com.gagmusic.app.ambient
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.drawable.ColorDrawable
+import android.os.Build
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.getValue
+import androidx.core.view.WindowCompat
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.gagmusic.app.GagApplication
+import com.gagmusic.app.ui.theme.GagTheme
+import com.gagmusic.app.ui.theme.ThemeSpec
+
+/**
+ * The always-on screen: lyrics over the lock screen, with the panel kept awake.
+ *
+ * Nothing here starts playback and nothing here owns it. The screen reads [AmbientSession],
+ * which the media service keeps current, so the words are always those of the sound that is
+ * actually playing.
+ *
+ * Android does not let an application wake itself when the screen turns off, so this screen is
+ * always opened by a deliberate gesture: the quick-settings tile, or the button added to the
+ * media notification. Once open, it survives locking and unlocking until the user ends it.
+ */
+class AmbientActivity : ComponentActivity() {
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val app = application as GagApplication
+
+        // Over the lock screen, and lit while the user is looking at it.
+        setShowWhenLocked(true)
+        setTurnScreenOn(true)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // No screenshot in the recent-apps list: the screen holds personal text.
+        window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        window.setBackgroundDrawable(ColorDrawable(android.graphics.Color.BLACK))
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= 28) {
+            window.attributes = window.attributes.apply { screenBrightness = MIN_BRIGHTNESS }
+        }
+
+        setContent {
+            val settings by app.ambientSettings.state.collectAsStateWithLifecycle()
+            val now by AmbientSession.now.collectAsStateWithLifecycle()
+            val universe by app.themes.state.collectAsStateWithLifecycle()
+            // The night palette is built from the chosen universe, then pulled almost to black:
+            // the screen must look like the app, not like a separate product.
+            val spec = universe.universe.night()
+            GagTheme(spec, effects = false) {
+                AmbientScreen(
+                    now = now,
+                    preferences = settings,
+                    accent = spec.accent,
+                    onClose = { finishAndRemoveTask() },
+                )
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // A night screen has no business throwing light at a face at 2 a.m.
+        if (Build.VERSION.SDK_INT >= 28) window.attributes = window.attributes.apply { screenBrightness = MIN_BRIGHTNESS }
+    }
+
+    companion object {
+        private const val MIN_BRIGHTNESS = 0.02f
+
+        fun intent(context: Context): Intent = Intent(context, AmbientActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+        /**
+         * Opens the screen, or wraps the internal exception Android throws when a background
+         * activity start is refused, so the caller can tell the user the truth instead of
+         * crashing.
+         */
+        fun open(context: Context): Boolean = runCatching {
+            ContextCompat.startActivity(context, intent(context), null)
+            true
+        }.getOrDefault(false)
+    }
+}
+
+/**
+ * The same identity as the app, at night: near-black, one accent, no ornaments.
+ *
+ * Built rather than stored so a change of universe is followed without a second palette to
+ * maintain, and so no theme can ever paint this screen in bright white.
+ */
+internal fun ThemeSpec.night(): ThemeSpec {
+    val nightBackground = "#000000"
+    val nightSurface = "#070708"
+    // Text is off-white, not white: on an OLED panel a pure #FFFFFF line at full size is what
+    // leaves a ghost behind after an hour. #E8E8E8 is still comfortable in the dark.
+    return copy(
+        id = "ambient",
+        name = name,
+        palette = listOf(primary, secondary, accent, nightBackground, nightSurface, "#E8E8E8", "#8A8A8A", accent),
+        radius = 0,
+        effect = "none",
+        transitionMs = null,
+    )
+}

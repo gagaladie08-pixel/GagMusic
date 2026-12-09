@@ -17,6 +17,9 @@ import androidx.media3.session.MediaSessionService
 import com.gagmusic.app.MainActivity
 import com.gagmusic.app.GagApplication
 import com.gagmusic.app.data.*
+import com.gagmusic.app.ambient.AmbientNow
+import com.gagmusic.app.ambient.AmbientSession
+import com.gagmusic.app.enrichment.resolveLyrics
 import com.gagmusic.app.enrichment.ArtistPlayback
 import com.gagmusic.app.enrichment.artistRequestsForTrack
 import com.gagmusic.app.enrichment.LyricPlayback
@@ -55,8 +58,39 @@ class PlaybackService : MediaSessionService() {
     private val ticker = object : Runnable {
         override fun run() {
             sample()
+            publishAmbient()
             handler.postDelayed(this, 200)
         }
+    }
+
+    /**
+     * Feeds the night screen with the *current* value of the player, never a copy.
+     *
+     * The screen lives in another task and cannot bind a controller on Android 15+, so the
+     * service is the only thing allowed to tell it what time it is. Lyrics are attached here
+     * because the service already holds the library and the chosen texts; the screen only reads.
+     */
+    private fun publishAmbient() {
+        val item = player.currentMediaItem ?: return AmbientSession.clear()
+        val local = repository.data.value
+        val metadata = item.mediaMetadata
+        val known = repository.trackById.value[item.mediaId]
+        val lyrics = resolveLyrics(item.mediaId, local.lyrics[item.mediaId], app.automaticLyrics.state.value,
+            local.automaticLyrics[item.mediaId]?.forTrack(known))
+        AmbientSession.publish(
+            AmbientNow(
+                trackId = item.mediaId,
+                title = metadata.title?.toString().orEmpty(),
+                artist = metadata.artist?.toString().orEmpty(),
+                album = metadata.albumTitle?.toString().orEmpty(),
+                artwork = known?.artwork ?: metadata.artworkUri?.toString(),
+                durationMs = metadata.extras?.getLong("duration_ms")?.takeIf { it > 0 }
+                    ?: player.duration.takeIf { it > 0 } ?: known?.durationMs ?: 0L,
+                positionMs = player.currentPosition.coerceAtLeast(0),
+                playing = player.isPlaying,
+                lyrics = lyrics,
+            ),
+        )
     }
     private fun sample(position: Long = player.currentPosition, playing: Boolean = player.isPlaying) {
         val id = player.currentMediaItem?.mediaId ?: return
