@@ -1,4 +1,4 @@
-# GagMusic 0.8.7
+# GagMusic 0.8.8
 
 Le lien direct ne peut pas fonctionner : le dépôt est **privé**, et GitHub répond 404 à
 toute URL de fichier brut sans session. Un dépôt privé n'a pas de téléchargement public,
@@ -6,7 +6,7 @@ c'est une limite de GitHub, pas un bug de cette version.
 
 Deux façons de récupérer l'APK, toutes deux vérifiables :
 
-1. **Depuis l'espace de travail** : le fichier `downloads/GagMusic-0.8.7.zip` est déjà là,
+1. **Depuis l'espace de travail** : le fichier `downloads/GagMusic-0.8.8.zip` est déjà là,
    il n'y a rien à télécharger.
 2. **Depuis GitHub, connecté** : dans l'arborescence du dépôt, ouvrez le dossier
    `downloads/`, cliquez sur `GagMusic-0.8.7.zip`, puis sur le bouton de téléchargement de
@@ -18,19 +18,38 @@ répondent 404 sans lui, même connecté dans le navigateur.
 
 | Élément | Valeur |
 |---|---|
-| ZIP | `GagMusic-0.8.7.zip` |
-| APK dedans | `GagMusic-0.8.7-debug.apk` |
-| Taille du ZIP | 53 461 158 octets |
-| SHA-256 du ZIP | `81750f9bfbcbac2390578b14ba652afd34dc8e8e30e2d517d4b7789560210b23` |
-| Taille de l'APK | 90 245 367 octets |
-| SHA-256 de l'APK | `900ac7cdc9e5f1669482f375a1c781757ee1f08ffd6b90be4ef295965ee53727` |
-| versionCode / versionName | 23 / 0.8.7 |
+| ZIP | `GagMusic-0.8.8.zip` |
+| APK dedans | `GagMusic-0.8.8-debug.apk` |
+| Taille du ZIP | À COMPLÉTER |
+| SHA-256 du ZIP | À COMPLÉTER |
+| Taille de l'APK | À COMPLÉTER |
+| SHA-256 de l'APK | À COMPLÉTER |
+| versionCode / versionName | 24 / 0.8.8 |
 | Signature | clé de test publique `CN=GagMusic Test Key` (empreinte SHA-256 `29:ED:92:05:6F:E6:BB:F5:73:3F:59:D3:74:F0:9F:81:47:29:76:D8:58:25:6B:E6:94:E2:3B:30:9E:CF:D9:D8`) |
 
 ## Ce qui change
 
 Cette version touche les artistes : l'onglet qui les liste et la fiche qui s'ouvre dessus.
 
+- **Les paroles sur l'écran de veille (0.8.8).** Un écran noir, la phrase chantée au
+  centre, la suivante en dessous ; ou tous les vers qui montent lentement. Les deux rendus
+  existent, le choix est dans Réglages → Paroles en veille. L'écran se pose par-dessus le
+  verrouillage, reste allumé, et ne s'arrête que sur votre geste.
+- **La synchronisation vient du lecteur, pas d'une copie (0.8.8).** Le service publie la
+  position réelle du morceau ; l'écran la lit. Aucune dérive au bout de vingt minutes.
+  Quand les paroles portent des temps par mot, la barre avance au mot ; sinon au vers.
+- **Deux portes d'entrée (0.8.8).** La tuile « Paroles en veille » du volet rapide, et un
+  bouton dans la notification de lecture. La tuile n'est active que si un morceau joue avec
+  des paroles connues.
+- **Ce que l'écran refuse d'afficher (0.8.8).** Une traduction dont le nombre de vers ne
+  correspond pas est écartée plutôt que décalée. Un texte sans horodatage défile au rythme
+  de la piste et le dit. Sans paroles, l'écran montre le morceau, pas un rectangle vide. Un
+  fichier masqué ne ressurgit jamais.
+- **Les limites, dites franchement (0.8.8).** Android n'autorise aucune application à
+  rallumer l'écran d'elle-même quand il s'éteint : la veille s'ouvre donc sur un geste, puis
+  reste en place. L'empreinte sous l'écran peut ne pas répondre sur cette surface — un appui
+  long n'importe où la quitte toujours. Le texte est gris plutôt que blanc et dérive
+  lentement, pour ne pas marquer la dalle.
 - **Les playlists intelligentes arrivent** (0.8.7). L'onglet Playlists range les deux
   types dans la même grille et ajoute un filtre « Toutes / Classiques / Intelligentes »,
   présent seulement quand les deux existent. Une carte porte le badge « Intelligente ».
