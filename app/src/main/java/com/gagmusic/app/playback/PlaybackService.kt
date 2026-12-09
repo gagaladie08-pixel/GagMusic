@@ -20,6 +20,7 @@ import com.gagmusic.app.ambient.AmbientActivity
 import com.gagmusic.app.ambient.AmbientSession
 import androidx.media3.session.CommandButton
 import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import android.app.ActivityOptions
 import android.os.Build
 import android.os.Bundle
@@ -206,7 +207,7 @@ class PlaybackService : MediaSessionService() {
                 controller: MediaSession.ControllerInfo,
                 customCommand: SessionCommand,
                 args: Bundle,
-            ): ListenableFuture<Bundle> {
+            ): ListenableFuture<SessionResult> {
                 if (customCommand.customAction == AMBIENT_ACTION) {
                     // The command arrives from the notification, i.e. from a background service.
                     // Android 14+ only accepts the start when the PendingIntent opts in, and the
@@ -218,7 +219,7 @@ class PlaybackService : MediaSessionService() {
                         )
                     }
                     AmbientActivity.pendingIntent(this@PlaybackService).send(this@PlaybackService, 0, null, null, null, null, options.toBundle())
-                    return Futures.immediateFuture(Bundle.EMPTY)
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                 }
                 return super.onCustomCommand(session, controller, customCommand, args)
             }
