@@ -81,8 +81,11 @@ class AmbientLyricsTest {
             com.gagmusic.app.data.TimedToken("le monde", 1_000, 3_000),
         ))
         val lines = listOf(timed)
-        assertEquals(1f, lineProgress(lines, 0, 0, 10_000), .001f)
+        // At the first instant of the line the bar is empty, not full: progress measures what
+        // has been sung, and nothing has been sung yet.
+        assertEquals(0f, lineProgress(lines, 0, 0, 10_000), .001f)
         assertEquals(.5f, lineProgress(lines, 0, 2_000, 10_000), .001f)
+        assertEquals(1f, lineProgress(lines, 0, 3_000, 10_000), .001f)
     }
 
     @Test
