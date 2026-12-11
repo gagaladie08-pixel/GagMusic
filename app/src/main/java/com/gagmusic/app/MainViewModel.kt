@@ -430,7 +430,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * a new listen, a removed heart or a hidden file is a new state — so nothing goes stale.
      */
     private fun computeTable(state: SmartState): Map<SmartRecipe, SmartResult> {
-        smartCache?.let { (key, value) -> if (key == state) return value }
+        smartCache?.let { (key, value) -> if (key.sameAs(state)) return value }
         val library = libraryOf(state)
         val computed = SmartRecipe.available.associateWith { recipe ->
             SmartPlaylists.compute(SmartSpec(recipe), library)
@@ -501,6 +501,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private var smartCache: Pair<SmartState, Map<SmartRecipe, SmartResult>>? = null
 
+    /**
+     * Identity first, value second.
+     *
+     * The flows republish the very same list objects on most writes — a heart, a lyric, a
+     * cover — and comparing two thousand tracks by value on every read would be the same
+     * freeze in a quieter form. Identity answers almost always; value catches the rest.
+     */
+    private fun SmartState.sameAs(other: SmartState): Boolean =
+        this === other || (tracks === other.tracks && favourites === other.favourites &&
+            events === other.events && hidden === other.hidden && catalog === other.catalog) ||
+            this == other
+
     private fun smartState(): SmartState {
         val data = repository.data.value
         return SmartState(repository.library.value.tracks, data.favorites, data.events, data.hidden, data.catalog)
@@ -514,7 +526,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      */
     private var libraryCache: Pair<SmartState, SmartLibrary>? = null
     private fun libraryOf(state: SmartState = smartState()): SmartLibrary {
-        libraryCache?.let { (key, library) -> if (key == state) return library }
+        libraryCache?.let { (key, library) -> if (key.sameAs(state)) return library }
         val playable = playableTracks(state.tracks, state.hidden)
         val library = SmartLibrary(
             tracks = playable,
@@ -585,19 +597,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val rowByRecipe = rows.mapNotNull { row -> row.smart?.recipe?.let { it to row } }.toMap()
         return SmartRecipe.available.mapNotNull { recipe ->
             if (!recipeAvailable(recipe, readiness)) return@mapNotNull null
-            // Nothing to hear, nothing to show: the user asked never to open on an empty list.
-            // Decided on the recipe's own result, so a row with settings cannot bring a card
-            // back on a library where the recipe currently yields nothing.
-            val computed = table[recipe]?.tracks.orEmpty()
-            val shown = holdCount(recipe, library)
-            if (shown == 0) return@mapNotNull null
             val row = rowByRecipe[recipe]
             // A row with settings of its own answers for itself; otherwise the shared table does.
             val tracks = when {
-                row?.smart == null || row.smart == SmartSpec(recipe) -> computed
-                else -> SmartPlaylists.compute(row.smart!!, library).tracks
+                row?.smart != null && row.smart != SmartSpec(recipe) -> SmartPlaylists.compute(row.smart, library).tracks
+                else -> table[recipe]?.tracks.orEmpty()
             }
-            SmartCard(recipe, tracks, row?.id, row?.pinnedAt != null)
+            // Nothing to hear, nothing to show: the user asked never to open on an empty list.
+            // Decided on what the card would actually open, not on the ingredients alone — that
+            // is how "Retour de Flamme · 0 titres" was drawn. No extra computation: the table
+            // already holds the result, and asking for it again per recipe is the freeze again.
+            if (tracks.isEmpty()) null
+            else SmartCard(recipe, tracks, row?.id, row?.pinnedAt != null)
         }
     }
 
@@ -612,7 +623,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun smartReadiness(): SmartReadiness {
         val memoKey = smartState()
-        readinessMemo?.let { (key, value) -> if (key == memoKey) return value }
+        readinessMemo?.let { (key, value) -> if (key.sameAs(memoKey)) return value }
         return smartReadinessUncached().also { readinessMemo = memoKey to it }
     }
 
