@@ -17,6 +17,10 @@ import com.gagmusic.app.GagApplication
 import com.gagmusic.app.data.*
 import com.gagmusic.app.ambient.AmbientNow
 import com.gagmusic.app.ambient.AmbientActivity
+import com.gagmusic.app.ambient.AmbientAutoState
+import com.gagmusic.app.ambient.AmbientLyricKind
+import com.gagmusic.app.ambient.ambientScene
+import com.gagmusic.app.ambient.shouldOpenOnScreenOff
 import com.gagmusic.app.ambient.AmbientSession
 import androidx.media3.session.CommandButton
 import androidx.media3.session.SessionCommand
@@ -39,6 +43,13 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+
+/** The wait between the screen going off and the keyguard being settled enough for us. */
+private const val SCREEN_OFF_DELAY_MS = 900L
+
+/** Channel and notification id of the full-screen notification that opens the night screen. */
+private const val AMBIENT_CHANNEL = "gagmusic_ambient"
+private const val AMBIENT_NOTIFICATION = 4711
 
 /** Action of the custom notification button that opens the night screen. */
 private const val AMBIENT_ACTION = "com.gagmusic.app.AMBIENT_LYRICS"
@@ -142,9 +153,73 @@ class PlaybackService : MediaSessionService() {
         return again
     }
 
+    /** The night screen tells the service it exists, so it is never opened twice. */
+    private var ambientVisible = false
+    private val ambientVisibility = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
+            ambientVisible = intent.getBooleanExtra(EXTRA_VISIBLE, false)
+        }
+    }
+    private val screenReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
+            // Android reports the screen going off a moment before the keyguard settles.
+            // Waiting 900 ms means the lock screen is really there: a full-screen intent posted
+            // earlier is downgraded to a banner and the user never sees the lyrics.
+            if (intent.action != android.content.Intent.ACTION_SCREEN_OFF) return
+            handler.postDelayed({ maybeOpenAmbient() }, SCREEN_OFF_DELAY_MS)
+        }
+    }
+
+    /**
+     * The gesture-free path the user asked for.
+     *
+     * Android only lets a music app light the screen this way when "full screen intents" has
+     * been granted to it — a permission the user can refuse. [shouldOpenOnScreenOff] is the
+     * single place that decision is taken, and it is unit-tested case by case.
+     */
+    private fun maybeOpenAmbient() {
+        val settings = app.ambientSettings.state.value
+        val now = AmbientSession.now.value
+        val scene = ambientScene(now.lyrics, now.durationMs)
+        val manager = getSystemService(android.app.NotificationManager::class.java)
+        val allowed = Build.VERSION.SDK_INT < 34 || manager?.canUseFullScreenIntent() == true
+        val open = shouldOpenOnScreenOff(
+            AmbientAutoState(
+                enabled = settings.autoOpen,
+                canUseFullScreenIntent = allowed,
+                playing = now.playing && now.valid,
+                timedLyrics = scene.kind == AmbientLyricKind.TIMED,
+                alreadyOpen = ambientVisible,
+            ),
+        )
+        if (!open) return
+        val pending = AmbientActivity.pendingIntent(this)
+        val builder = android.app.Notification.Builder(this, AMBIENT_CHANNEL)
+            .setSmallIcon(com.gagmusic.app.R.drawable.ic_ambient_tile)
+            .setContentTitle(now.title)
+            .setContentText(now.artist)
+            .setOngoing(true)
+            .setCategory(android.app.Notification.CATEGORY_SERVICE)
+            .setFullScreenIntent(pending, true)
+        notifyAmbient(builder)
+    }
+
+    private fun notifyAmbient(builder: android.app.Notification.Builder) {
+        val manager = getSystemService(android.app.NotificationManager::class.java) ?: return
+        if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(
+            android.app.NotificationChannel(AMBIENT_CHANNEL, "Paroles en veille", android.app.NotificationManager.IMPORTANCE_HIGH).apply {
+                setSound(null, null); enableVibration(false); setShowBadge(false)
+            },
+        )
+        runCatching { manager.notify(AMBIENT_NOTIFICATION, builder.build()) }
+    }
+
     override fun onCreate() {
         super.onCreate()
         refreshRepeatSetting()
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(ambientVisibility, android.content.IntentFilter(AmbientActivity.ACTION_VISIBILITY), RECEIVER_NOT_EXPORTED)
+        else registerReceiver(ambientVisibility, android.content.IntentFilter(AmbientActivity.ACTION_VISIBILITY))
+        registerReceiver(screenReceiver, android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF))
         player = ExoPlayer.Builder(this).build().apply {
             setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             setHandleAudioBecomingNoisy(true)
@@ -278,6 +353,8 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        runCatching { unregisterReceiver(ambientVisibility) }
+        runCatching { unregisterReceiver(screenReceiver) }
         handler.removeCallbacksAndMessages(null)
         scope.cancel()
         app.automaticLyrics.stop()

@@ -30,6 +30,13 @@ data class AmbientPreferences(
     val artwork: Boolean = true,
     val clock: Boolean = true,
     val antiBurnIn: Boolean = true,
+    /**
+     * Open by itself when the screen turns off while a synchronised song is playing.
+     *
+     * Off by default on purpose: this is the only thing in the app that lights a panel without
+     * being asked at that moment, and a setting that surprises is worse than one that is missed.
+     */
+    val autoOpen: Boolean = false,
 )
 
 class AmbientSettings(context: Context) {
@@ -44,6 +51,7 @@ class AmbientSettings(context: Context) {
         artwork = store.getBoolean("artwork", true),
         clock = store.getBoolean("clock", true),
         antiBurnIn = store.getBoolean("anti_burn_in", true),
+        autoOpen = store.getBoolean("auto_open", false),
     )
 
     private fun write(value: AmbientPreferences) {
@@ -54,6 +62,7 @@ class AmbientSettings(context: Context) {
             .putBoolean("artwork", value.artwork)
             .putBoolean("clock", value.clock)
             .putBoolean("anti_burn_in", value.antiBurnIn)
+            .putBoolean("auto_open", value.autoOpen)
             .apply()
         _state.value = value
     }
@@ -64,4 +73,5 @@ class AmbientSettings(context: Context) {
     fun artwork(enabled: Boolean) = write(_state.value.copy(artwork = enabled))
     fun clock(enabled: Boolean) = write(_state.value.copy(clock = enabled))
     fun antiBurnIn(enabled: Boolean) = write(_state.value.copy(antiBurnIn = enabled))
+    fun autoOpen(enabled: Boolean) = write(_state.value.copy(autoOpen = enabled))
 }

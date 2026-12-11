@@ -69,6 +69,18 @@ class AmbientActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        // The service must know the screen is already there, or it would reopen it and steal
+        // the gesture the user just made.
+        sendBroadcast(android.content.Intent(ACTION_VISIBILITY).setPackage(packageName).putExtra(EXTRA_VISIBLE, true))
+    }
+
+    override fun onStop() {
+        sendBroadcast(android.content.Intent(ACTION_VISIBILITY).setPackage(packageName).putExtra(EXTRA_VISIBLE, false))
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
         // A night screen has no business throwing light at a face at 2 a.m.
@@ -77,6 +89,10 @@ class AmbientActivity : ComponentActivity() {
 
     companion object {
         private const val MIN_BRIGHTNESS = 0.02f
+
+        /** Tells the playback service whether the night screen is on, without a binder. */
+        const val ACTION_VISIBILITY = "com.gagmusic.app.ambient.VISIBILITY"
+        const val EXTRA_VISIBLE = "visible"
 
         fun intent(context: Context): Intent = Intent(context, AmbientActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

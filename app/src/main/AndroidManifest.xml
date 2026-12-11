@@ -9,6 +9,12 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!--
+      Lets the night screen open by itself when the panel goes off. From Android 14 this is a
+      special access the user grants (Réglages → Accès spéciaux → Plein écran), which is why the
+      app asks for it explicitly and refuses to open anything when it is missing.
+    -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <application
         android:name=".GagApplication"
         android:allowBackup="false"
