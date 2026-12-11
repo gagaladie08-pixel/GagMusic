@@ -1,4 +1,4 @@
-# GagMusic 0.8.8
+# GagMusic 0.8.9
 
 Le lien direct ne peut pas fonctionner : le dépôt est **privé**, et GitHub répond 404 à
 toute URL de fichier brut sans session. Un dépôt privé n'a pas de téléchargement public,
@@ -6,7 +6,7 @@ c'est une limite de GitHub, pas un bug de cette version.
 
 Deux façons de récupérer l'APK, toutes deux vérifiables :
 
-1. **Depuis l'espace de travail** : le fichier `downloads/GagMusic-0.8.8.zip` est déjà là,
+1. **Depuis l'espace de travail** : le fichier `downloads/GagMusic-0.8.9.zip` est déjà là,
    il n'y a rien à télécharger.
 2. **Depuis GitHub, connecté** : dans l'arborescence du dépôt, ouvrez le dossier
    `downloads/`, cliquez sur `GagMusic-0.8.7.zip`, puis sur le bouton de téléchargement de
@@ -18,19 +18,28 @@ répondent 404 sans lui, même connecté dans le navigateur.
 
 | Élément | Valeur |
 |---|---|
-| ZIP | `GagMusic-0.8.8.zip` |
-| APK dedans | `GagMusic-0.8.8-debug.apk` |
-| Taille du ZIP | 53 534 636 octets |
-| SHA-256 du ZIP | `3b72fc4c12158bfbe331c04686d39adc941d50a2ce4a8acb8734f0f25c471afe` |
-| Taille de l'APK | 90 313 135 octets |
-| SHA-256 de l'APK | `4f9321076d29de287c025c8b4e9b94a0884f857a6b762441100cfb316e32b580` |
-| versionCode / versionName | 24 / 0.8.8 |
+| ZIP | `GagMusic-0.8.9.zip` |
+| APK dedans | `GagMusic-0.8.9-debug.apk` |
+| Taille du ZIP | À COMPLÉTER |
+| SHA-256 du ZIP | À COMPLÉTER |
+| Taille de l'APK | À COMPLÉTER |
+| SHA-256 de l'APK | À COMPLÉTER |
+| versionCode / versionName | 25 / 0.8.9 |
 | Signature | clé de test publique `CN=GagMusic Test Key` (empreinte SHA-256 `29:ED:92:05:6F:E6:BB:F5:73:3F:59:D3:74:F0:9F:81:47:29:76:D8:58:25:6B:E6:94:E2:3B:30:9E:CF:D9:D8`) |
 
 ## Ce qui change
 
 Cette version touche les artistes : l'onglet qui les liste et la fiche qui s'ouvre dessus.
 
+- **L'écran s'ouvre tout seul quand il s'éteint (0.8.9).** Pendant la lecture, si le morceau a
+  des paroles synchronisées, l'écran de veille se pose sur le verrouillage dès que la dalle
+  s'éteint. Réglages → Paroles en veille → « Dès que l'écran s'éteint pendant la lecture ».
+- **Une autorisation à donner une fois (0.8.9).** Depuis Android 14, seul le propriétaire du
+  téléphone peut accorder ce droit (Réglages → Accès spéciaux → Plein écran). L'écran de veille
+  affiche un bouton qui ouvre exactement cette page, et un message clair si elle est refusée —
+  au lieu de ne rien faire et de laisser croire à une panne.
+- **Ce qui n'allume jamais l'écran (0.8.9).** Pas de musique, morceau en pause, paroles sans
+  horodatage, écran déjà ouvert, autorisation refusée : l'écran reste noir et rien ne se passe.
 - **Les paroles sur l'écran de veille (0.8.8).** Un écran noir, la phrase chantée au
   centre, la suivante en dessous ; ou tous les vers qui montent lentement. Les deux rendus
   existent, le choix est dans Réglages → Paroles en veille. L'écran se pose par-dessus le
