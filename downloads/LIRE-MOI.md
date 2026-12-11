@@ -1,4 +1,4 @@
-# GagMusic 0.8.9
+# GagMusic 0.8.10
 
 Le lien direct ne peut pas fonctionner : le dépôt est **privé**, et GitHub répond 404 à
 toute URL de fichier brut sans session. Un dépôt privé n'a pas de téléchargement public,
@@ -6,7 +6,7 @@ c'est une limite de GitHub, pas un bug de cette version.
 
 Deux façons de récupérer l'APK, toutes deux vérifiables :
 
-1. **Depuis l'espace de travail** : le fichier `downloads/GagMusic-0.8.9.zip` est déjà là,
+1. **Depuis l'espace de travail** : le fichier `downloads/GagMusic-0.8.10.zip` est déjà là,
    il n'y a rien à télécharger.
 2. **Depuis GitHub, connecté** : dans l'arborescence du dépôt, ouvrez le dossier
    `downloads/`, cliquez sur `GagMusic-0.8.7.zip`, puis sur le bouton de téléchargement de
@@ -18,19 +18,25 @@ répondent 404 sans lui, même connecté dans le navigateur.
 
 | Élément | Valeur |
 |---|---|
-| ZIP | `GagMusic-0.8.9.zip` |
-| APK dedans | `GagMusic-0.8.9-debug.apk` |
-| Taille du ZIP | 53 538 146 octets |
-| SHA-256 du ZIP | `561f640e29e55ab21385a0d96bfb43507cb028632436ab92da2ad4dcf0ce444f` |
-| Taille de l'APK | 90 329 563 octets |
-| SHA-256 de l'APK | `321f3a5eef14d669d5c67f886814dd341bb8d08a3d813cb1f7dbf2f9f7b515c0` |
-| versionCode / versionName | 25 / 0.8.9 |
+| ZIP | `GagMusic-0.8.10.zip` |
+| APK dedans | `GagMusic-0.8.10-debug.apk` |
+| Taille du ZIP | À COMPLÉTER |
+| SHA-256 du ZIP | À COMPLÉTER |
+| Taille de l'APK | À COMPLÉTER |
+| SHA-256 de l'APK | À COMPLÉTER |
+| versionCode / versionName | 26 / 0.8.10 |
 | Signature | clé de test publique `CN=GagMusic Test Key` (empreinte SHA-256 `29:ED:92:05:6F:E6:BB:F5:73:3F:59:D3:74:F0:9F:81:47:29:76:D8:58:25:6B:E6:94:E2:3B:30:9E:CF:D9:D8`) |
 
 ## Ce qui change
 
 Cette version touche les artistes : l'onglet qui les liste et la fiche qui s'ouvre dessus.
 
+- **Les playlists intelligentes étaient cachées (0.8.10).** Le bouton « Intelligente » de la
+  fenêtre de création était resté branché sur un ancien écran qui annonçait « 17 concepts, pas
+  encore générés », avec d'anciens noms. Ce bouton ouvre maintenant le vrai parcours, et
+  l'ancien écran est supprimé. Onze recettes se calculent, six restent au concept.
+- **La notice des Réglages dit la vérité (0.8.10).** Elle affirmait que les modèles intelligents
+  n'étaient pas intégrés ; elle distingue désormais les onze calculées des six en attente.
 - **L'écran s'ouvre tout seul quand il s'éteint (0.8.9).** Pendant la lecture, si le morceau a
   des paroles synchronisées, l'écran de veille se pose sur le verrouillage dès que la dalle
   s'éteint. Réglages → Paroles en veille → « Dès que l'écran s'éteint pendant la lecture ».
