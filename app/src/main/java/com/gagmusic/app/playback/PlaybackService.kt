@@ -157,7 +157,7 @@ class PlaybackService : MediaSessionService() {
     private var ambientVisible = false
     private val ambientVisibility = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
-            ambientVisible = intent.getBooleanExtra(EXTRA_VISIBLE, false)
+            ambientVisible = intent.getBooleanExtra(AmbientActivity.EXTRA_VISIBLE, false)
         }
     }
     private val screenReceiver = object : android.content.BroadcastReceiver() {
