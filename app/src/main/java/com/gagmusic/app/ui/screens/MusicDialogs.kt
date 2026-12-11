@@ -130,24 +130,20 @@ fun AddToPlaylistDialog(tracks: List<Track>, lists: List<LocalPlaylist>, vm: Mai
 }
 
 @Composable
-fun CreatePlaylistDialog(vm: MainViewModel, onDismiss: () -> Unit, onCreated: (LocalPlaylist, Boolean) -> Unit) {
+fun CreatePlaylistDialog(vm: MainViewModel, onDismiss: () -> Unit, onCreated: (LocalPlaylist, Boolean) -> Unit, onSmart: () -> Unit = {}) {
     var name by remember { mutableStateOf("") }
     var pickTracks by remember { mutableStateOf(false) }
-    var models by remember { mutableStateOf(false) }
     AlertDialog(onDismissRequest = onDismiss, title = { Text("Créer une playlist") }, text = {
         Column {
             Text("Classique", style = MaterialTheme.typography.titleMedium)
             Text("Une liste locale, vide ou remplie par vos soins.", style = MaterialTheme.typography.bodySmall)
             Spacer(Modifier.height(12.dp)); OutlinedTextField(name, { name = it.take(100) }, label = { Text("Nom de la playlist") }, singleLine = true)
             Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(pickTracks, { pickTracks = it }); Text("Choisir des morceaux après la création", style = MaterialTheme.typography.bodySmall) }
-            TextButton({ models = true }) { Icon(Icons.Outlined.AutoAwesome, null); Text("Intelligente · modèles à venir") }
+            // Leads to the real creation tour, not to a list of plans: the recipes are computed
+            // since 0.8.7, and a screen that says otherwise would be lying to the user.
+            TextButton({ onDismiss(); onSmart() }) { Icon(Icons.Outlined.AutoAwesome, null); Text("Créer une playlist intelligente") }
         }
     }, confirmButton = { TextButton({ vm.createPlaylist(name) { playlist -> onDismiss(); onCreated(playlist, pickTracks) } }, enabled = name.isNotBlank()) { Text("Créer") } }, dismissButton = { TextButton(onDismiss) { Text("Annuler") } })
-    if (models) AlertDialog(onDismissRequest = { models = false }, title = { Text("Modèles GagMusic · non intégrés") }, text = {
-        LazyColumn { item { Text("Les 17 concepts et l’éditeur personnalisé sont conservés dans la conception. Ils ne sont pas encore générés par cette version.", style = MaterialTheme.typography.bodySmall) }
-            items(listOf("Signature GagMusic", "Diamants Cachés", "Coup de Foudre", "Retour de Flamme", "Rendez-Vous", "Constellation", "Panorama", "Triptyque", "Backstage Pass", "Hors des Radars", "Passerelle", "Odyssée GagMusic", "Caméléon", "Atlas GagMusic", "Résonance", "Fil Rouge", "Terrain d’Entente")) { Text(it, Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodyLarge) }
-        }
-    }, confirmButton = { TextButton({ models = false }) { Text("Compris") } })
 }
 
 @Composable

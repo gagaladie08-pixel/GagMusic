@@ -33,7 +33,16 @@ import com.gagmusic.app.ui.components.*
 import com.gagmusic.app.ui.theme.LocalUniverse
 
 @Composable
-fun PlaylistIndex(tracks: List<Track>, data: LocalData, vm: MainViewModel, onOpen: (String) -> Unit, onCreate: () -> Unit) {
+fun PlaylistIndex(
+    tracks: List<Track>,
+    data: LocalData,
+    vm: MainViewModel,
+    onOpen: (String) -> Unit,
+    onCreate: () -> Unit,
+    /** Another screen asked for the smart tour; the flag is consumed by opening it. */
+    smartRequest: Boolean = false,
+    onSmartHandled: () -> Unit = {},
+) {
     val prefs = LocalContext.current.getSharedPreferences("gagmusic_lists", 0)
     var query by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
@@ -63,6 +72,9 @@ fun PlaylistIndex(tracks: List<Track>, data: LocalData, vm: MainViewModel, onOpe
     // The creation tour the design fixes: name, then the recipe, then its settings, then a
     // preview of the tracks and their duration, then saving. Nothing is created before the end.
     var smartWizard by remember { mutableStateOf(false) }
+    LaunchedEffect(smartRequest) {
+        if (smartRequest) { smartWizard = true; onSmartHandled() }
+    }
     LazyVerticalGrid(GridCells.Fixed(2), Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
         item(span = { GridItemSpan(2) }) {
             Column {

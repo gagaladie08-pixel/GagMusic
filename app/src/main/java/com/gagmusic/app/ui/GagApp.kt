@@ -74,6 +74,8 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
     var editingLyrics by remember { mutableStateOf<Track?>(null) }
     var enrichment by remember { mutableStateOf<EnrichmentRequest?>(null) }
     var createPlaylist by remember { mutableStateOf(false) }
+    /** Set by the creation dialog when the user chooses the smart tour instead of a classic list. */
+    var createSmart by remember { mutableStateOf(false) }
     var pickPlaylist by remember { mutableStateOf<String?>(null) }
     var removeTrack by remember { mutableStateOf<Pair<String, String>?>(null) }
     // One derivation shared with CatalogScreen: recomputing it twice per library change was
@@ -234,7 +236,12 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                                                 playlistId = null
                                                 scope.launch { if (snackbar.showSnackbar("Playlist supprimée · fichiers conservés", "Annuler", duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) vm.savePlaylist(playlist) }
                                             }
-                                        } else PlaylistIndex(playable, data, vm, ::openPlaylist) { createPlaylist = true }
+                                        } else PlaylistIndex(
+                                            playable, data, vm, ::openPlaylist,
+                                            onCreate = { createPlaylist = true },
+                                            smartRequest = createSmart,
+                                            onSmartHandled = { createSmart = false },
+                                        )
                                     }
                                     5 -> EmptyState("Listening Party", "Cet onglet reste à concevoir ensemble. Aucune session, connexion ou transmission n’est lancée.", Icons.Outlined.Groups, Modifier.fillMaxSize())
                                     else -> EmptyState("YouTube", "Cet onglet reste à concevoir ensemble. Aucun service YouTube ni téléchargement n’est activé dans cette version.", Icons.Outlined.OndemandVideo, Modifier.fillMaxSize())
@@ -280,7 +287,12 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
         addTracks?.let { AddToPlaylistDialog(it, data.playlists, vm) { addTracks = null } }
         editingLyrics?.let { track -> LyricsEditor(track, lyricsFor(track.id), vm, onDismiss = { editingLyrics = null }, onSearch = { editingLyrics = null; enrichment = EnrichmentRequest(EnrichmentMode.LYRICS, track) }, onTranslate = { editingLyrics = null; enrichment = EnrichmentRequest(EnrichmentMode.TRANSLATE, track) }) }
         enrichment?.let { request -> EnrichmentDialog(request, vm, onDismiss = { enrichment = null }, onKeys = { enrichment = null; presentation = presentation.dismiss(); routeParent = "settings"; route = "api" }) }
-        if (createPlaylist) CreatePlaylistDialog(vm, { createPlaylist = false }) { playlist, pick -> openPlaylist(playlist.id); if (pick) pickPlaylist = playlist.id }
+        if (createPlaylist) CreatePlaylistDialog(
+            vm, { createPlaylist = false },
+            { playlist, pick -> openPlaylist(playlist.id); if (pick) pickPlaylist = playlist.id },
+            // The smart tour lives in the playlists tab, which also shows the result at once.
+            onSmart = { createPlaylist = false; tab = 4; createSmart = true },
+        )
         data.playlists.find { it.id == pickPlaylist }?.let { playlist -> TrackPickerDialog(playable, playlist, vm) { pickPlaylist = null } }
         removeTrack?.let { (listId, trackId) -> AlertDialog(onDismissRequest = { removeTrack = null }, title = { Text("Retirer de cette playlist ?") }, text = { Text("Le fichier reste sur le téléphone, dans vos autres playlists et dans la file déjà lancée.") }, confirmButton = { TextButton({ data.playlists.find { it.id == listId }?.let { vm.savePlaylist(it.copy(trackIds = it.trackIds.filterNot { id -> id == trackId })) }; removeTrack = null }) { Text("Retirer") } }, dismissButton = { TextButton({ removeTrack = null }) { Text("Annuler") } }) }
         deleteTracks?.let { list ->
