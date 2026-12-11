@@ -15,6 +15,12 @@
       app asks for it explicitly and refuses to open anything when it is missing.
     -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="com.gagmusic.app.permission.INTERNAL" />
+    <!-- Guards broadcasts exchanged between GagMusic's own components on older Android. -->
+    <permission
+        android:name="com.gagmusic.app.permission.INTERNAL"
+        android:protectionLevel="signature" />
+
     <application
         android:name=".GagApplication"
         android:allowBackup="false"
