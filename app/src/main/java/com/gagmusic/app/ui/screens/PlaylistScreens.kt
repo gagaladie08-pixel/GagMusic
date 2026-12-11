@@ -67,7 +67,12 @@ fun PlaylistIndex(
     val filteredByKind = data.playlists.filterNot { it.isSmart }.filter { playlist ->
         when (kindFilter) { 1 -> true; 2 -> false; else -> true }
     }
-    val smartCards = remember(smartTable, data.playlists) { vm.smartCards(smartTable) }
+    // The inputs of the decision are keys: a heart, a listen or a hidden file changes whether
+    // a recipe still holds anything. The data object itself is not one — it is rewritten for
+    // an artwork or an artist note the recipes never read, and that must not redraw the grid.
+    val smartCards = remember(smartTable, data.playlists, data.favorites, data.events, data.hidden, data.catalog) {
+        vm.smartCards(smartTable)
+    }
     val present = smartCards.map { it.recipe }
     // The kind filter only makes sense when both kinds are actually on screen.
     val bothKinds = classics.isNotEmpty() && present.isNotEmpty()

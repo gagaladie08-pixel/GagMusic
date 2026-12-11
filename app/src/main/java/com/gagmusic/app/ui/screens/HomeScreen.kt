@@ -35,7 +35,9 @@ fun HomeScreen(tracks: List<Track>, data: LocalData, vm: MainViewModel, onLibrar
     // Read from the published table, never computed while drawing. A pinned recipe that no
     // longer holds anything leaves this list at the same moment it leaves the playlists tab.
     val smartTable by vm.smartTable.collectAsStateWithLifecycle()
-    val pinnedCards = remember(smartTable, data.playlists) { vm.smartCards(smartTable).filter { it.pinned } }
+    val pinnedCards = remember(smartTable, data.playlists, data.favorites, data.events, data.hidden, data.catalog) {
+        vm.smartCards(smartTable).filter { it.pinned }
+    }
     LazyColumn(Modifier.fillMaxSize(), state = rememberKeptListState("home")) {
         item {
             Column(Modifier.padding(20.dp)) {
