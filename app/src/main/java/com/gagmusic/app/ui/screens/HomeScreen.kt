@@ -32,6 +32,10 @@ fun HomeScreen(tracks: List<Track>, data: LocalData, vm: MainViewModel, onLibrar
     val byId = remember(tracks) { tracks.associateBy { it.id } }
     val recent = remember(tracks, data.events) { data.events.filter { inLocalDayWindow(it, 3) }.mapNotNull { byId[it.trackId] }.distinctBy { it.id }.take(40) }
     val counts = remember(data.events) { data.events.groupingBy { it.trackId }.eachCount() }
+    // Read from the published table, never computed while drawing. A pinned recipe that no
+    // longer holds anything leaves this list at the same moment it leaves the playlists tab.
+    val smartTable by vm.smartTable.collectAsStateWithLifecycle()
+    val pinnedCards = remember(smartTable, data.playlists) { vm.smartCards(smartTable).filter { it.pinned } }
     LazyColumn(Modifier.fillMaxSize(), state = rememberKeptListState("home")) {
         item {
             Column(Modifier.padding(20.dp)) {
@@ -89,10 +93,6 @@ fun HomeScreen(tracks: List<Track>, data: LocalData, vm: MainViewModel, onLibrar
         if (added.isEmpty()) item { EmptyState("Aucun morceau local", "Copiez votre musique sur le téléphone, puis revenez ici. Les fichiers de 60 secondes ou plus sont admis.") }
         else item { TrackCarousel(added, vm) }
         item { SectionHeader("Éléments épinglés", "Vos playlists à portée de main") }
-        // Read from the published table, never computed while drawing. A pinned recipe that no
-        // longer holds anything leaves this list at the same moment it leaves the playlists tab.
-        val smartTable by vm.smartTable.collectAsStateWithLifecycle()
-        val pinnedCards = remember(smartTable, data.playlists) { vm.smartCards(smartTable).filter { it.pinned } }
         val pinned = data.playlists.filter { it.pinnedAt != null }.sortedByDescending { it.pinnedAt }
         if (pinned.isEmpty() && pinnedCards.isEmpty()) item { Notice("Épinglez une playlist depuis son menu pour la retrouver sur l’Accueil.") }
         else {
