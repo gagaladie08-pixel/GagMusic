@@ -1,4 +1,4 @@
-# GagMusic 0.8.10
+# GagMusic 0.8.11
 
 Le lien direct ne peut pas fonctionner : le dépôt est **privé**, et GitHub répond 404 à
 toute URL de fichier brut sans session. Un dépôt privé n'a pas de téléchargement public,
@@ -6,10 +6,10 @@ c'est une limite de GitHub, pas un bug de cette version.
 
 Deux façons de récupérer l'APK, toutes deux vérifiables :
 
-1. **Depuis l'espace de travail** : le fichier `downloads/GagMusic-0.8.10.zip` est déjà là,
+1. **Depuis l'espace de travail** : le fichier `downloads/GagMusic-0.8.11.zip` est déjà là,
    il n'y a rien à télécharger.
 2. **Depuis GitHub, connecté** : dans l'arborescence du dépôt, ouvrez le dossier
-   `downloads/`, cliquez sur `GagMusic-0.8.7.zip`, puis sur le bouton de téléchargement de
+   `downloads/`, cliquez sur `GagMusic-0.8.11.zip`, puis sur le bouton de téléchargement de
    la page (l'icône « Download raw file »). C'est une session GitHub authentifiée qui sert
    le fichier, donc seul votre compte peut le lire.
 
@@ -18,25 +18,48 @@ répondent 404 sans lui, même connecté dans le navigateur.
 
 | Élément | Valeur |
 |---|---|
-| ZIP | `GagMusic-0.8.10.zip` |
-| APK dedans | `GagMusic-0.8.10-debug.apk` |
-| Taille du ZIP | 53 543 121 octets |
-| SHA-256 du ZIP | `49d9d8ee3b34399e5bf29a57ee4974a037280b57aa93907398e2f79d075744a4` |
-| Taille de l'APK | 90 329 573 octets |
-| SHA-256 de l'APK | `85c448fc19e97112af4e8bf5a02d69dfc199cab66e030ae48314cdd8eae63a39` |
-| versionCode / versionName | 26 / 0.8.10 |
+| ZIP | `GagMusic-0.8.11.zip` |
+| APK dedans | `GagMusic-0.8.11-debug.apk` |
+| Taille du ZIP | 53 431 212 octets |
+| Taille de l'APK | 90 313 172 octets |
+| SHA-256 de l'APK | `e7ed342f55b34392fe1f8ef25ef1fe68464f0958377d132fe2b781203d8a8070` |
+| versionCode / versionName | 27 / 0.8.11 |
 | Signature | clé de test publique `CN=GagMusic Test Key` (empreinte SHA-256 `29:ED:92:05:6F:E6:BB:F5:73:3F:59:D3:74:F0:9F:81:47:29:76:D8:58:25:6B:E6:94:E2:3B:30:9E:CF:D9:D8`) |
+
+SHA-256 du ZIP livré (`downloads/GagMusic-0.8.11.zip`) :
+`2a79e22611fe5e227de3a3364c3c40b6882be9021107cf4b045dc7bb36ad7978`.
+
+L'empreinte à contrôler est celle de l'**APK** : c'est elle qui identifie le programme
+installé. Celle du ZIP dépend de l'emballage : le ZIP contient ce fichier, donc son empreinte
+ne peut pas figurer dedans — elle est publiée ici, à côté du fichier.
 
 ## Ce qui change
 
-Cette version touche les artistes : l'onglet qui les liste et la fiche qui s'ouvre dessus.
+Cette version touche les playlists intelligentes : elles ne se nomment plus et ne se créent
+plus, elles apparaissent quand votre bibliothèque a de quoi les remplir.
 
-- **Les playlists intelligentes étaient cachées (0.8.10).** Le bouton « Intelligente » de la
-  fenêtre de création était resté branché sur un ancien écran qui annonçait « 17 concepts, pas
-  encore générés », avec d'anciens noms. Ce bouton ouvre maintenant le vrai parcours, et
-  l'ancien écran est supprimé. Onze recettes se calculent, six restent au concept.
-- **La notice des Réglages dit la vérité (0.8.10).** Elle affirmait que les modèles intelligents
-  n'étaient pas intégrés ; elle distingue désormais les onze calculées des six en attente.
+- **Pas de nom à choisir, pas de bouton à chercher (0.8.11).** Une playlist intelligente
+  porte le nom de sa recette — Signature Nova, Diamants Cachés, Retour de Flamme, Panorama,
+  Constellation, Backstage Pass, Triptyque, Coup de Foudre, Rendez-Vous, Hors des Radars.
+  Elle apparaît d'elle-même dans l'onglet Playlists dès que ses conditions sont réunies :
+  des cœurs et des écoutes pour la première, des sorties regroupées pour Panorama, plus de
+  deux artistes pour Constellation, une bibliothèque lisible pour Backstage Pass.
+- **Elle disparaît d'elle-même (0.8.11).** Plus de cœurs ni d'écoutes : la carte s'en va.
+  Rien n'est supprimé de votre bibliothèque, aucune piste n'est copiée : le calcul est refait
+  à chaque ouverture à partir du cœur, de l'historique et des sorties regroupées.
+- **Ce qui n'apparaît jamais (0.8.11).** Six recettes sans méthode de calcul validée
+  (Passerelle, Odyssée Nova, Caméléon, Atlas Nova, Résonance, Fil Rouge) ne s'affichent pas,
+  même vides, et Terrain d'Entente attend que vous choisissiez deux références : jamais de
+  carte qui ouvre sur une liste vide.
+- **Une intelligente ne se modifie pas (0.8.11).** Sur son écran, pas de renommage, pas de
+  duplication, pas de suppression : son nom est celui de la recette, et sa durée de vie est
+  celle de ses conditions. Les playlists classiques gardent tout cela.
+- **L'Accueil suit (0.8.11).** Une recette épinglée s'y retrouve avec son vrai nombre de
+  titres, calculé comme sur son écran ; l'ancien compteur lisait la liste stockée, vide par
+  construction, et affichait « 0 morceau ».
+- **La bonne fenêtre s'ouvre (0.8.10).** Le bouton « Intelligente » menait à un écran mort
+  qui annonçait « 17 concepts, pas encore générés » avec d'anciens noms. Il mène maintenant au
+  parcours réel, et cet écran n'existe plus.
 - **L'écran s'ouvre tout seul quand il s'éteint (0.8.9).** Pendant la lecture, si le morceau a
   des paroles synchronisées, l'écran de veille se pose sur le verrouillage dès que la dalle
   s'éteint. Réglages → Paroles en veille → « Dès que l'écran s'éteint pendant la lecture ».
