@@ -56,6 +56,13 @@ class AmbientAutoTest {
     }
 
     @Test
+    fun `le reglage est eteint par defaut`() {
+        // Lighting a panel without being asked at that moment is the one thing this app must
+        // never do by surprise, so the switch starts off.
+        assertFalse(com.gagmusic.app.ambient.AmbientPreferences().autoOpen)
+    }
+
+    @Test
     fun `une seule condition manquante suffit a refuser`() {
         listOf(
             everything.copy(enabled = false),

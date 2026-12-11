@@ -24,6 +24,7 @@ import com.gagmusic.app.BuildConfig
 import com.gagmusic.app.MainViewModel
 import com.gagmusic.app.data.*
 import com.gagmusic.app.ui.components.*
+import com.gagmusic.app.ambient.openFullScreenIntentSettings
 import com.gagmusic.app.ui.theme.LocalUniverse
 
 @Composable
@@ -155,6 +156,25 @@ fun AmbientSettingsScreen(settings: com.gagmusic.app.ambient.AmbientSettings, on
             }
         }
         item { OutlinedButton(onPreview, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) { Text("Ouvrir l’écran de veille maintenant") } }
+        item { SectionHeader("Quand il s’ouvre tout seul") }
+        item {
+            val context = LocalContext.current
+            val allowed = remember(preferences.autoOpen) {
+                android.os.Build.VERSION.SDK_INT < 34 ||
+                    context.getSystemService(android.app.NotificationManager::class.java)?.canUseFullScreenIntent() == true
+            }
+            AmbientToggle(
+                "Dès que l’écran s’éteint pendant la lecture",
+                if (allowed) "Uniquement si le morceau a des paroles synchronisées. Le réglage Android est accordé."
+                else "Android doit d’abord vous donner l’autorisation « Plein écran » pour GagMusic.",
+                preferences.autoOpen, settings::autoOpen, "ambient_auto_open",
+            )
+            if (preferences.autoOpen && !allowed) Button(
+                onClick = { openFullScreenIntentSettings(context) },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("ambient_allow_full_screen"),
+            ) { Text("Autoriser Android à ouvrir l’écran") }
+            if (preferences.autoOpen && allowed) Notice("Android accepte l’ouverture. Sur certains téléphones, le constructeur peut encore refuser : si rien ne s’allume, le bouton ci-dessus reste la voie sûre.")
+        }
         item { SectionHeader("Rendu") }
         item {
             Column(Modifier.padding(horizontal = 16.dp)) {
