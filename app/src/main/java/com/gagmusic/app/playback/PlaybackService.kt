@@ -44,12 +44,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 
-/**
- * Both receivers are internal. The flags below need a permission for the pre-Android 13 form,
- * so one is declared here and nowhere else: no other app can send either broadcast.
- */
-private const val INTERNAL_ONLY = "com.gagmusic.app.permission.INTERNAL"
-
 /** The wait between the screen going off and the keyguard being settled enough for us. */
 private const val SCREEN_OFF_DELAY_MS = 900L
 
@@ -225,13 +219,19 @@ class PlaybackService : MediaSessionService() {
         refreshRepeatSetting()
         // Not exported, and only accepted from our own package: the visibility of a private
         // screen is not something another application may claim to know.
-        if (Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(ambientVisibility, android.content.IntentFilter(AmbientActivity.ACTION_VISIBILITY), RECEIVER_NOT_EXPORTED)
-            registerReceiver(screenReceiver, android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF), RECEIVER_NOT_EXPORTED)
-        } else {
-            registerReceiver(ambientVisibility, android.content.IntentFilter(AmbientActivity.ACTION_VISIBILITY), INTERNAL_ONLY, null)
-            registerReceiver(screenReceiver, android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF), INTERNAL_ONLY, null)
-        }
+        // Android 13 introduced an explicit "this listener is private" flag. ContextCompat
+        // applies it where it exists and keeps the older, equivalent behaviour elsewhere, so the
+        // screen visibility of a private screen is never readable by another application.
+        androidx.core.content.ContextCompat.registerReceiver(
+            this, ambientVisibility,
+            android.content.IntentFilter(AmbientActivity.ACTION_VISIBILITY),
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        androidx.core.content.ContextCompat.registerReceiver(
+            this, screenReceiver,
+            android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF),
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
         player = ExoPlayer.Builder(this).build().apply {
             setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             setHandleAudioBecomingNoisy(true)
