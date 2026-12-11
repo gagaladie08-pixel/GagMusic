@@ -421,6 +421,80 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun smartTracks(playlist: LocalPlaylist): List<Track> = smartResult(playlist)?.tracks.orEmpty()
 
+    /**
+     * What the library can offer the smart recipes, computed once and shared.
+     *
+     * This is what decides whether a smart playlist *exists*: nothing is created and nothing is
+     * named, the recipe appears when its ingredients are there. Recomputing it on every card
+     * would parse the whole history as many times as there are recipes.
+     */
+    fun smartReadiness(): SmartReadiness {
+        val local = repository.data.value
+        val library = repository.library.value.tracks
+        val playable = playableTracks(library, local.hidden)
+        val played = local.events.mapNotNullTo(HashSet()) { event -> playable.firstOrNull { it.id == event.trackId }?.id }
+        return SmartReadiness(
+            playable = playable.size,
+            listened = played.size,
+            listens = local.events.count { event -> event.trackId in played },
+            favourites = local.favorites.count { id -> playable.any { it.id == id } },
+            releases = albumGroups(playable, local.catalog).size,
+            artists = playable.map { it.artistKey }.filter { it.isNotBlank() }.distinct().size,
+        )
+    }
+
+    /** True when a track was listened to recently enough for the recency rules to mean anything. */
+    fun smartHistorySpanDays(): Long {
+        val events = repository.data.value.events
+        if (events.isEmpty()) return 0
+        val today = java.time.LocalDate.now()
+        return events.maxOf { event -> today.toEpochDay() - java.time.LocalDate.parse(event.localDate).toEpochDay() }
+    }
+
+    /**
+     * The smart playlists that currently exist, as recipes rather than stored rows.
+     *
+     * Returned in the order the design lists them, not sorted by size: the recipes are a
+     * catalogue, and a card that jumps around between two openings is unsettling.
+     */
+    fun presentSmartRecipes(): List<SmartRecipe> {
+        val readiness = smartReadiness()
+        return SmartRecipe.available.filter { recipe -> recipeAvailable(recipe, readiness) }
+    }
+
+    /** The recipe a stored smart row stands for, or null when it was removed from the catalogue. */
+    private fun recipeOf(playlist: LocalPlaylist): SmartRecipe? = playlist.smart?.recipe
+
+    /**
+     * A stored smart row whose recipe no longer computes is not shown.
+     *
+     * Its rules are kept — a user may return to a library where they hold again — but a card
+     * that would open on nothing is exactly what the user asked never to see.
+     */
+    fun smartPlaylistVisible(playlist: LocalPlaylist): Boolean {
+        val recipe = recipeOf(playlist) ?: return true
+        return recipeAvailable(recipe, smartReadiness())
+    }
+
+    /**
+     * Opens the screen of a smart playlist that may not be stored yet.
+     *
+     * Since the recipes appear by themselves, a card can be opened without any row existing.
+     * The row is created on first open so the screen keeps one identity — its scroll position,
+     * its pin, its cover — and it is created here, once, rather than in the middle of drawing.
+     */
+    fun ensureSmartPlaylist(recipe: SmartRecipe): LocalPlaylist {
+        val existing = repository.data.value.playlists.firstOrNull { it.smart?.recipe == recipe }
+        if (existing != null) return existing
+        val created = LocalPlaylist(SmartPlaylists.newId(), recipe.title, emptyList(), System.currentTimeMillis(), smart = SmartSpec(recipe))
+        savePlaylist(created)
+        return created
+    }
+
+    /** The cover chosen by hand for a recipe, if any; recipes are not renamed. */
+    fun smartCoverOf(recipe: SmartRecipe): String? =
+        repository.data.value.playlists.firstOrNull { it.smart?.recipe == recipe }?.cover
+
     /** The tracks of a list, classic or smart: one entry point for every caller. */
     fun contentsOf(playlist: LocalPlaylist): List<Track> =
         if (playlist.isSmart) smartTracks(playlist) else {
