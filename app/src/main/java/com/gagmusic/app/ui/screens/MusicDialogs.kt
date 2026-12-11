@@ -130,7 +130,7 @@ fun AddToPlaylistDialog(tracks: List<Track>, lists: List<LocalPlaylist>, vm: Mai
 }
 
 @Composable
-fun CreatePlaylistDialog(vm: MainViewModel, onDismiss: () -> Unit, onCreated: (LocalPlaylist, Boolean) -> Unit, onSmart: () -> Unit = {}) {
+fun CreatePlaylistDialog(vm: MainViewModel, onDismiss: () -> Unit, onCreated: (LocalPlaylist, Boolean) -> Unit) {
     var name by remember { mutableStateOf("") }
     var pickTracks by remember { mutableStateOf(false) }
     AlertDialog(onDismissRequest = onDismiss, title = { Text("Créer une playlist") }, text = {
@@ -139,9 +139,10 @@ fun CreatePlaylistDialog(vm: MainViewModel, onDismiss: () -> Unit, onCreated: (L
             Text("Une liste locale, vide ou remplie par vos soins.", style = MaterialTheme.typography.bodySmall)
             Spacer(Modifier.height(12.dp)); OutlinedTextField(name, { name = it.take(100) }, label = { Text("Nom de la playlist") }, singleLine = true)
             Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(pickTracks, { pickTracks = it }); Text("Choisir des morceaux après la création", style = MaterialTheme.typography.bodySmall) }
-            // Leads to the real creation tour, not to a list of plans: the recipes are computed
-            // since 0.8.7, and a screen that says otherwise would be lying to the user.
-            TextButton({ onDismiss(); onSmart() }) { Icon(Icons.Outlined.AutoAwesome, null); Text("Créer une playlist intelligente") }
+            // A smart playlist is not created and not named: it appears on its own in the
+            // Playlists tab when the library has what its recipe needs. Saying this here is
+            // better than a button that would ask the user to name something they cannot name.
+            Text("Les playlists intelligentes apparaissent seules, avec le nom de leur recette, dès que votre bibliothèque a de quoi les remplir.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
         }
     }, confirmButton = { TextButton({ vm.createPlaylist(name) { playlist -> onDismiss(); onCreated(playlist, pickTracks) } }, enabled = name.isNotBlank()) { Text("Créer") } }, dismissButton = { TextButton(onDismiss) { Text("Annuler") } })
 }

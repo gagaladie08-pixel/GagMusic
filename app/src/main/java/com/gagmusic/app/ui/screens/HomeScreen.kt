@@ -87,9 +87,22 @@ fun HomeScreen(tracks: List<Track>, data: LocalData, vm: MainViewModel, onLibrar
         if (added.isEmpty()) item { EmptyState("Aucun morceau local", "Copiez votre musique sur le téléphone, puis revenez ici. Les fichiers de 60 secondes ou plus sont admis.") }
         else item { TrackCarousel(added, vm) }
         item { SectionHeader("Éléments épinglés", "Vos playlists à portée de main") }
+        // A pinned recipe counts even before it is opened once: the pin is the only thing it
+        // stores, and it is what makes it appear here without a store row.
+        val pinnedRecipes = SmartRecipe.available.filter { recipe ->
+            data.playlists.any { it.smart?.recipe == recipe && it.pinnedAt != null }
+        }
         val pinned = data.playlists.filter { it.pinnedAt != null }.sortedByDescending { it.pinnedAt }
-        if (pinned.isEmpty()) item { Notice("Épinglez une playlist depuis son menu pour la retrouver sur l’Accueil.") }
-        else items(pinned, key = { it.id }) { list ->
+        if (pinned.isEmpty() && pinnedRecipes.isEmpty()) item { Notice("Épinglez une playlist depuis son menu pour la retrouver sur l’Accueil.") }
+        else {
+            items(pinnedRecipes, key = { "recipe:${it.name}" }) { recipe ->
+                val count = remember(recipe, data.playlists) { data.playlists.firstOrNull { it.smart?.recipe == recipe }?.let { vm.contentsOf(it).size } ?: 0 }
+                ListItem(headlineContent = { Text(recipe.title) }, supportingContent = { Text("$count titres · playlist intelligente") },
+                    leadingContent = { GagIcon(Icons.Outlined.AutoAwesome) }, trailingContent = { Icon(Icons.Outlined.ChevronRight, null) },
+                    modifier = Modifier.padding(horizontal = 12.dp).clickable { onPlaylist(data.playlists.first { it.smart?.recipe == recipe }.id) }, colors = ListItemDefaults.colors(containerColor = theme.surface))
+            }
+        }
+        items(pinned.filterNot { it.isSmart }, key = { it.id }) { list ->
             ListItem(headlineContent = { Text(list.name) }, supportingContent = { Text("${list.trackIds.count { it in byId }} morceaux disponibles") },
                 leadingContent = { GagIcon(Icons.Outlined.PushPin) }, trailingContent = { Icon(Icons.Outlined.ChevronRight, null) },
                 modifier = Modifier.padding(horizontal = 12.dp).clickable { onPlaylist(list.id) }, colors = ListItemDefaults.colors(containerColor = theme.surface))
