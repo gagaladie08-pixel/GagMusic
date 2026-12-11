@@ -157,6 +157,46 @@ class GagDatabase(context: Context, name: String = "GagMusic.db") : SQLiteOpenHe
 
     fun createPlaylist(name: String, ids: List<String>): LocalPlaylist = LocalPlaylist(UUID.randomUUID().toString(), name.trim(), ids.distinct(), System.currentTimeMillis()).also(::savePlaylist)
     fun deletePlaylist(id: String) { writableDatabase.delete("playlists", "id=?", arrayOf(id)) }
+
+    /**
+     * Old lists that carry a recipe's exact name, no recipe, and no track either.
+     *
+     * An earlier tour named lists after the recipes. What it left is an empty shell under a
+     * name a smart playlist already carries, which is how the same title appeared twice — once
+     * dead, once live. An empty shell holds nothing of anyone's, so it is given back its
+     * recipe: same row, same id, same pin. A list that still references tracks is left alone
+     * here; the view model only adopts it when its content is exactly what the recipe computes.
+     */
+    fun adoptEmptyRecipeLists(): Int {
+        val byName = SmartRecipe.available.associateBy { it.title.normalized() }
+        val rows = readableDatabase.rawQuery("SELECT id,name,tracks FROM playlists WHERE recipe IS NULL", null).use { c ->
+            buildList { while (c.moveToNext()) add(Triple(c.getString(0), c.getString(1), c.getString(2))) }
+        }
+        var adopted = 0
+        rows.forEach { (id, name, tracks) ->
+            val recipe = byName[name.normalized()] ?: return@forEach
+            val ids = runCatching { JSONArray(tracks) }.getOrNull() ?: return@forEach
+            if (ids.length() != 0) return@forEach
+            adoptAsRecipe(id, recipe)
+            adopted++
+        }
+        return adopted
+    }
+
+    /** Turns one existing row into the smart list of [recipe], keeping its id, pin and cover. */
+    fun adoptAsRecipe(id: String, recipe: SmartRecipe) {
+        writableDatabase.update(
+            "playlists",
+            ContentValues().apply {
+                put("recipe", encodeRecipe(SmartSpec(recipe)))
+                // A recipe holds no ids of its own: what an old tour copied there is not used.
+                put("tracks", JSONArray().toString())
+            },
+            "id=? AND recipe IS NULL",
+            arrayOf(id),
+        )
+    }
+
     fun addEvent(event: ListenEvent) {
         writableDatabase.insertOrThrow("listens", null, ContentValues().apply {
             put("track", event.trackId); put("at", event.at); put("zone", event.zone); put("local_date", event.localDate); put("local_hour", event.localHour)

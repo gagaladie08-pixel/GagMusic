@@ -17,6 +17,7 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
@@ -46,23 +47,31 @@ fun PlaylistIndex(
     var sort by remember { mutableIntStateOf(prefs.getInt("playlist_sort", 0)) }
     var reverse by remember { mutableStateOf(prefs.getBoolean("playlist_reverse", false)) }
     var sortOpen by remember { mutableStateOf(false) }
-    // A smart list holds no ids of its own: its tracks are computed when the card is drawn,
-    // which is also what makes its counters always describe the library as it is now.
-    val contents = remember(data.playlists, tracks, data.favorites, data.events, data.hidden, data.catalog) {
-        data.playlists.associate { it.id to vm.contentsOf(it) }
+    // Only classic lists are read here: a recipe holds no ids of its own and its counter comes
+    // from the shared table below, never from a per-card computation while drawing.
+    val contents = remember(data.playlists, tracks, data.hidden) {
+        data.playlists.filterNot { it.isSmart }.associate { it.id to vm.contentsOf(it) }
     }
     // Smart playlists are not created and not named: they exist while their ingredients do.
-    // The screen therefore shows stored rows and present recipes as one list of cards.
-    val present = remember(data.playlists, tracks, data.favorites, data.events, data.hidden, data.catalog) {
-        vm.presentSmartRecipes()
-    }
+    // The results are published by the view model, already computed off the main thread. This
+    // screen only reads them: asking for a computation here is what froze the app before.
+    val smartTable by vm.smartTable.collectAsStateWithLifecycle()
+    // The warm-up publishes off the main thread and the first frame may arrive before it: the
+    // table is built once, here, instead of showing a grid that fills up a second later.
+    LaunchedEffect(Unit) { vm.ensureSmartTable() }
     var kindFilter by rememberSaveable { mutableIntStateOf(prefs.getInt("playlist_filter", 0)) }
     val classics = data.playlists.filter { !it.isSmart }
-    val bothKinds = (classics.isNotEmpty() || data.playlists.any { it.isSmart }) && present.isNotEmpty()
-    val filteredByKind = data.playlists.filter { playlist ->
-        when (kindFilter) { 1 -> !playlist.isSmart; 2 -> playlist.isSmart; else -> true }
+    // A stored smart row is only a place to keep a pin, a cover and a scroll position. Its
+    // recipe is drawn once, below, so showing the row as well drew every recipe twice — and
+    // the row, which stores no tracks, read "0 titres" next to the real count.
+    val filteredByKind = data.playlists.filterNot { it.isSmart }.filter { playlist ->
+        when (kindFilter) { 1 -> true; 2 -> false; else -> true }
     }
-    val visiblePresent = present.filter { recipe -> kindFilter != 1 && query.normalized() in recipe.title.normalized() }
+    val smartCards = remember(smartTable, data.playlists) { vm.smartCards(smartTable) }
+    val present = smartCards.map { it.recipe }
+    // The kind filter only makes sense when both kinds are actually on screen.
+    val bothKinds = classics.isNotEmpty() && present.isNotEmpty()
+    val visiblePresent = smartCards.filter { card -> kindFilter != 1 && query.normalized() in card.title.normalized() }
     val lists = filteredByKind.filter { query.normalized() in it.name.normalized() }.let { lists ->
         when (sort) {
             1 -> lists.sortedBy { it.createdAt }
@@ -83,6 +92,7 @@ fun PlaylistIndex(
                         append("$classic classique(s)")
                         // Said plainly: these are not files or choices, they are what the library
                         // currently allows the recipes to produce.
+                        // Counted once each, present or stored: the two are the same recipe.
                         if (present.isNotEmpty()) append(" · ${present.size} intelligente(s) disponible(s)")
                     },
                 ) {
@@ -131,21 +141,16 @@ fun PlaylistIndex(
         }
         // One card per recipe whose conditions hold. Touching it opens it, the play button
         // starts it, and nothing about it is ever named or saved by hand.
-        items(visiblePresent, key = { "present:${it.name}" }) { recipe ->
-            val row = data.playlists.firstOrNull { it.smart?.recipe == recipe }
-            val available = remember(recipe, data.playlists, tracks, data.favorites, data.events) {
-                row?.let { vm.contentsOf(it) } ?: SmartPlaylists.compute(
-                    SmartSpec(recipe),
-                    SmartLibrary(tracks, data.favorites, data.events, albumGroups(tracks, data.catalog), data.hidden),
-                ).tracks
-            }
-            val cardId = row?.id
-            val index = visiblePresent.indexOf(recipe)
+        items(visiblePresent, key = { "present:${it.recipe.name}" }) { card ->
+            val recipe = card.recipe
+            val available = card.tracks
+            val cardId = card.rowId
+            val index = visiblePresent.indexOf(card)
             Box(Modifier.padding(start = if (index % 2 == 0) 20.dp else 0.dp, end = if (index % 2 != 0) 20.dp else 0.dp)) {
                 EntityCard(
                     recipe.title,
                     "${available.size} titres · ${totalDurationLabel(available.sumOf { it.durationMs })}",
-                    row?.cover ?: available.firstOrNull()?.artwork,
+                    vm.smartCoverOf(recipe) ?: available.firstOrNull()?.artwork,
                     onClick = { onOpen(cardId ?: vm.ensureSmartPlaylist(recipe).id) },
                     onNext = { vm.next(available) },
                     onInfo = { info = "${recipe.title}\n${recipe.summary}\n${available.size} titre(s) calculé(s) maintenant, sans copie de fichier." },
@@ -169,12 +174,10 @@ fun PlaylistDetail(playlist: LocalPlaylist, tracks: List<Track>, data: LocalData
     // A smart list has no order and no membership of its own: its titles are computed from the
     // library every time it is opened, so reordering and manual removal would have nothing to act on.
     val smart = playlist.smart
-    val computed = remember(smart, tracks, data.favorites, data.events) {
-        if (smart == null) emptyList<SmartResult>() else listOf(
-            SmartPlaylists.compute(smart, SmartLibrary(tracks, data.favorites, data.events, albumGroups(tracks, data.catalog), data.hidden)),
-        )
-    }
-    val smartResult = computed.firstOrNull()
+    // The published table first: it is already computed off the main thread. A recipe with
+    // settings of its own has no entry there and is computed for itself.
+    val smartTable by vm.smartTable.collectAsStateWithLifecycle()
+    val smartResult = remember(smart, smartTable) { smart?.let { spec -> vm.smartResultFor(spec, smartTable) } }
     val byId = remember(tracks, data.hidden) { playableTracks(tracks, data.hidden).associateBy { it.id } }
     val available = remember(playlist.trackIds, byId, smartResult) {
         smartResult?.tracks ?: playlist.trackIds.mapNotNull { byId[it] }
@@ -189,7 +192,7 @@ fun PlaylistDetail(playlist: LocalPlaylist, tracks: List<Track>, data: LocalData
                     // user recognises, and duplicating it would create a second identical card.
                     if (smart == null) DropdownMenuItem({ Text("Renommer") }, { menu = false; rename = true })
                     if (smart == null) DropdownMenuItem({ Text("Réorganiser les morceaux") }, { menu = false; reorder = true })
-                    else DropdownMenuItem({ Text("Recalculer maintenant") }, { menu = false; vm.message("${SmartPlaylists.compute(smart, SmartLibrary(tracks, data.favorites, data.events, albumGroups(tracks, data.catalog), data.hidden)).tracks.size} titre(s) recalculés") })
+                    else DropdownMenuItem({ Text("Recalculer maintenant") }, { menu = false; vm.message("${smartTable[smart.recipe]?.tracks?.size ?: 0} titre(s) recalculés") })
                     DropdownMenuItem({ Text("Choisir une couverture locale") }, { menu = false; onCover() })
                     DropdownMenuItem({ Text(if (playlist.pinnedAt != null) "Désépingler de l’Accueil" else "Épingler à l’Accueil") }, { menu = false; vm.savePlaylist(playlist.copy(pinnedAt = if (playlist.pinnedAt != null) null else System.currentTimeMillis())) })
                     if (smart == null) DropdownMenuItem({ Text("Dupliquer") }, { menu = false

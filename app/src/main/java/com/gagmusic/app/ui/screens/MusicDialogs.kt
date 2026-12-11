@@ -118,7 +118,10 @@ fun AddToPlaylistDialog(tracks: List<Track>, lists: List<LocalPlaylist>, vm: Mai
         Column {
             Text("${tracks.size} morceau(x) · nouveaux titres au début, sans doublon du même fichier.", style = MaterialTheme.typography.bodySmall)
             LazyColumn(Modifier.heightIn(max = 230.dp)) {
-                items(lists, key = { it.id }) { playlist -> Row(Modifier.fillMaxWidth().clickable { selected = if (playlist.id in selected) selected - playlist.id else selected + playlist.id }, verticalAlignment = Alignment.CenterVertically) {
+                // A recipe holds no files of its own: offering it here would look like it could
+                // swallow the tracks, and it would then recompute them away. Only classic
+                // playlists can receive a title.
+                items(lists.filterNot { it.isSmart }, key = { it.id }) { playlist -> Row(Modifier.fillMaxWidth().clickable { selected = if (playlist.id in selected) selected - playlist.id else selected + playlist.id }, verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(playlist.id in selected, { selected = if (it) selected + playlist.id else selected - playlist.id }); Text(playlist.name, Modifier.weight(1f))
                 } }
             }

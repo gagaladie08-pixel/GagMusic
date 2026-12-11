@@ -112,6 +112,16 @@ data class SmartLibrary(
 /** One recipe applied to a library. The list is ordered as its rules produced it. */
 data class SmartResult(val recipe: SmartRecipe, val tracks: List<Track>, val note: String = "")
 
+/**
+ * How many distinct tracks a recipe yields on a library, without building its cards.
+ *
+ * Kept out of the view model so the presence rule can be tested on its own, with a real
+ * library and no Android: it answers the one question the screen asks of a recipe before
+ * deciding to draw anything.
+ */
+fun holdCount(recipe: SmartRecipe, library: SmartLibrary): Int =
+    SmartPlaylists.compute(SmartSpec(recipe), library).tracks.size
+
 object SmartPlaylists {
 
     /** Days between an instant's local calendar day and today, in the phone's zone. */
@@ -134,6 +144,9 @@ object SmartPlaylists {
     fun compute(spec: SmartSpec, library: SmartLibrary): SmartResult {
         // Enforced here as well as in the caller: no recipe can surface a hidden file.
         val all = playableTracks(library.tracks, library.hidden)
+        // Looked up once, never scanned: a linear search per listen event is what made the
+        // screen stop answering on a library of a few thousand titles.
+        val byId = all.associateBy { it.id }
         val plays = playsOf(library)
         val history = historyOf(library)
         val limit = spec.params.limit
@@ -155,7 +168,7 @@ object SmartPlaylists {
 
             SmartRecipe.DIAMANTS_CACHES -> {
                 val top = library.events.filter { library.today.daysBefore(it.at, library.zone) <= 90 }
-                    .mapNotNull { event -> all.firstOrNull { it.id == event.trackId }?.artistKey }
+                    .mapNotNull { event -> byId[event.trackId]?.artistKey }
                     .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }
                     .take(10).map { it.key }.toSet()
                 val result = all.filter { track ->
@@ -170,7 +183,7 @@ object SmartPlaylists {
             SmartRecipe.COUP_DE_FOUDRE -> {
                 // The acquired setting lets references be replaced by local choices. The app has
                 // no genre tag, so favourites and often-played names are the reference.
-                val seeds = (library.favourites.mapNotNull { id -> all.firstOrNull { it.id == id }?.artistKey } +
+                val seeds = (library.favourites.mapNotNull { id -> byId[id]?.artistKey } +
                     all.sortedByDescending { plays[it.id] ?: 0 }.take(40).map { it.artistKey })
                     .filter { it.isNotBlank() }.toSet()
                 val result = all.filter { it.artistKey in seeds && (plays[it.id] ?: 0) == 0 }

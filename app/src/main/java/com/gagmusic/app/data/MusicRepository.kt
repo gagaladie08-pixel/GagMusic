@@ -51,7 +51,12 @@ class MusicRepository(private val context: Context, private val scope: Coroutine
     }
     init {
         scope.launch(Dispatchers.IO) {
-            dataMutex.withLock { updateLocalData() }
+            dataMutex.withLock {
+                // Empty shells left behind by the earlier tour carry a recipe's name with no
+                // recipe: give them back their recipe before anything reads the screen.
+                runCatching { database.adoptEmptyRecipeLists() }
+                updateLocalData()
+            }
             loadIndex()
         }
     }
@@ -190,6 +195,14 @@ class MusicRepository(private val context: Context, private val scope: Coroutine
         isrc = track.isrc, disc = track.discNumber, originalYear = track.originalYear,
         albumArtist = track.nativeAlbumArtist,
     )
+    /** Gives an old list back its recipe, once its content proves it was that recipe. */
+    suspend fun adoptAsRecipe(id: String, recipe: SmartRecipe) = withContext(Dispatchers.IO) {
+        dataMutex.withLock {
+            database.adoptAsRecipe(id, recipe)
+            updateLocalData()
+        }
+    }
+
     suspend fun mutate(block: GagDatabase.() -> Unit) = withContext(Dispatchers.IO) {
         dataMutex.withLock { database.block(); updateLocalData() }
     }

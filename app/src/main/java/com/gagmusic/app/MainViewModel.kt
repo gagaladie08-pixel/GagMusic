@@ -22,12 +22,17 @@ import com.gagmusic.app.playback.RepeatMode
 import com.gagmusic.app.playback.RepeatProgress
 import com.gagmusic.app.playback.queueDuplicateIndices
 import com.gagmusic.app.enrichment.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 private const val SOURCE_PLAYLIST = "source_playlist"
@@ -89,6 +94,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
     init {
         viewModelScope.launch { credentials.refresh() }
+        warmSmartTable()
         repository.refresh()
         controllerFuture.addListener({
             runCatching {
@@ -403,42 +409,231 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * is asked for — a recipe stores rules, not files, so nothing can go stale and nothing on
      * disk is touched. Hidden tracks never appear: `playableTracks` excludes them.
      */
-    fun smartResult(playlist: LocalPlaylist): SmartResult? {
-        val spec = playlist.smart ?: return null
-        val local = repository.data.value
-        val tracks = playableTracks(repository.library.value.tracks, local.hidden)
-        return SmartPlaylists.compute(
-            spec,
-            SmartLibrary(
-                tracks = tracks,
-                favourites = local.favorites,
-                events = local.events,
-                albums = albumGroups(tracks, local.catalog),
-                hidden = local.hidden,
-            ),
+    fun smartResult(playlist: LocalPlaylist): SmartResult? = playlist.smart?.let { smartResultFor(it, smartPublished.value) }
+
+    /**
+     * What one recipe holds, from a table the caller already has.
+     *
+     * A recipe with its own settings (a size limit, two chosen references) has no entry in the
+     * shared table and answers for itself; every other recipe is a lookup. Nothing computes on
+     * the caller's thread unless the caller asked for a recipe that is genuinely its own.
+     */
+    fun smartResultFor(spec: SmartSpec, table: Map<SmartRecipe, SmartResult>): SmartResult? =
+        if (spec == SmartSpec(spec.recipe)) table[spec.recipe]
+        else SmartPlaylists.compute(spec, libraryOf())
+
+    /**
+     * Every recipe applied to [state], computed once and kept.
+     *
+     * Nothing on the drawing side calls this: a screen that computed its own cards is exactly
+     * what made the playlists tab stop answering. The result is cached against the state, and
+     * a new listen, a removed heart or a hidden file is a new state — so nothing goes stale.
+     */
+    private fun computeTable(state: SmartState): Map<SmartRecipe, SmartResult> {
+        smartCache?.let { (key, value) -> if (key == state) return value }
+        val library = libraryOf(state)
+        val computed = SmartRecipe.available.associateWith { recipe ->
+            SmartPlaylists.compute(SmartSpec(recipe), library)
+        }
+        smartCache = state to computed
+        return computed
+    }
+
+    /**
+     * The shared table, computed here only if nobody has yet.
+     *
+     * The first frames of the playlist screen can arrive before the background warm-up has
+     * published anything; showing nothing at that moment would make the cards blink in after
+     * a second, which reads as a bug. This is a one-off: the table is kept until the data
+     * changes, and every later read is a lookup.
+     */
+    fun ensureSmartTable(): Map<SmartRecipe, SmartResult> {
+        smartPublished.value.takeIf { it.isNotEmpty() }?.let { return it }
+        val computed = computeTable(smartState())
+        smartPublished.value = computed
+        return computed
+    }
+
+    /** The shared table as it stands, without ever computing on the caller's thread. */
+    fun smartResults(): Map<SmartRecipe, SmartResult> = smartPublished.value
+
+    private val smartPublished = MutableStateFlow<Map<SmartRecipe, SmartResult>>(emptyMap())
+    /** The recipes as the screens read them: a plain value, recomputed away from the drawing. */
+    val smartTable = smartPublished.asStateFlow()
+
+    /**
+     * Keeps the table current without ever pressing on the frame being drawn.
+     *
+     * The recipes are cheap once computed, but computing them on a library of several thousand
+     * titles is not free; doing that inside a composable is exactly what froze the playlists
+     * screen. Here the work happens off the main thread whenever the library, the hearts, the
+     * history or the hidden files change, and the screens only ever read a finished value.
+     */
+    private fun warmSmartTable() {
+        viewModelScope.launch {
+            smartStateFlow().collect { state ->
+                if (smartCache?.first == state) {
+                    smartPublished.value = smartCache!!.second
+                    return@collect
+                }
+                val computed = withContext(Dispatchers.Default) { computeTable(state) }
+                if (smartPublished.value != computed) smartPublished.value = computed
+            }
+        }
+    }
+
+    private fun smartStateFlow(): Flow<SmartState> = combine(repository.library, repository.data) { library, data ->
+        SmartState(library.tracks, data.favorites, data.events, data.hidden, data.catalog)
+    }.distinctUntilChanged()
+
+    /**
+     * Identity of the data the recipes read. The flows publish a new value on every write and
+     * Compose may keep the previous list object, so this compares by value — over the five
+     * small fields only, never over the lyrics or the artwork the recipes ignore.
+     */
+    private data class SmartState(
+        val tracks: List<Track>,
+        val favourites: Set<String>,
+        val events: List<ListenEvent>,
+        val hidden: Set<String>,
+        val catalog: CatalogChoices,
+    )
+
+    private var smartCache: Pair<SmartState, Map<SmartRecipe, SmartResult>>? = null
+
+    private fun smartState(): SmartState {
+        val data = repository.data.value
+        return SmartState(repository.library.value.tracks, data.favorites, data.events, data.hidden, data.catalog)
+    }
+
+    /**
+     * The library a recipe reads: playable files with the albums they are in.
+     *
+     * The album regrouping is itself kept for the duration of one computation: it was being
+     * rebuilt for each recipe and each card.
+     */
+    private var libraryCache: Pair<SmartState, SmartLibrary>? = null
+    private fun libraryOf(state: SmartState = smartState()): SmartLibrary {
+        libraryCache?.let { (key, library) -> if (key == state) return library }
+        val playable = playableTracks(state.tracks, state.hidden)
+        val library = SmartLibrary(
+            tracks = playable,
+            favourites = state.favourites,
+            events = state.events,
+            albums = albumGroups(playable, state.catalog),
+            hidden = state.hidden,
         )
+        libraryCache = state to library
+        return library
+    }
+
+    /** One card of the playlists screen: a recipe, what it holds, and the row that pins it. */
+    data class SmartCard(
+        val recipe: SmartRecipe,
+        val tracks: List<Track>,
+        /** The stored row, when one already exists for this recipe (pin, cover, scroll). */
+        val rowId: String?,
+        val pinned: Boolean,
+    ) {
+        val title: String get() = recipe.title
+    }
+
+    /**
+     * Old lists named exactly after a recipe, left by an earlier tour.
+     *
+     * When such a list still references tracks, it is only adopted if what it stores is
+     * exactly what the recipe computes: that is the proof it was that recipe and not a list
+     * someone built by hand under the same name. Anything else is left untouched, and the user
+     * keeps their list as it is.
+     */
+    private fun adoptLegacyRecipes(table: Map<SmartRecipe, SmartResult>) {
+        if (legacyChecked) return
+        legacyChecked = true
+        val rows = repository.data.value.playlists.filter { !it.isSmart && it.trackIds.isNotEmpty() }
+        if (rows.isEmpty()) return
+        val byName = SmartRecipe.available.associateBy { it.title.normalized() }
+        rows.forEach { row ->
+            val recipe = byName[row.name.normalized()] ?: return@forEach
+            val computed = table[recipe]?.tracks.orEmpty().map { it.id }.distinct()
+            if (computed.isNotEmpty() && computed == row.trackIds.distinct()) {
+                viewModelScope.launch { repository.adoptAsRecipe(row.id, recipe) }
+            }
+        }
+    }
+
+    private var legacyChecked = false
+
+    /**
+     * The cards to draw, computed from a table the caller already holds.
+     *
+     * Reading the table as a parameter is deliberate: the screens receive it as a state value,
+     * so drawing a card can never trigger the calculation — that is what happened before, and
+     * it is what stopped the screen from answering.
+     *
+     * A recipe appears when its ingredients are there *and* when it actually holds something:
+     * a card that would open on an empty list is never drawn. Nothing is named and nothing is
+     * created here; a row only exists once the user opened or pinned the card.
+     */
+    fun smartCards(table: Map<SmartRecipe, SmartResult>): List<SmartCard> {
+        adoptLegacyRecipes(table)
+        val readiness = smartReadiness()
+        val library = libraryOf()
+        val rows = repository.data.value.playlists
+        // A row is the card: its id keeps the screen, its pin and its cover. A recipe without
+        // a row still gets one, drawn from the shared table, and a row exists for it the moment
+        // it is opened or pinned. Never both at once — that was the duplicate.
+        val rowByRecipe = rows.mapNotNull { row -> row.smart?.recipe?.let { it to row } }.toMap()
+        return SmartRecipe.available.mapNotNull { recipe ->
+            if (!recipeAvailable(recipe, readiness)) return@mapNotNull null
+            // Nothing to hear, nothing to show: the user asked never to open on an empty list.
+            // Decided on the recipe's own result, so a row with settings cannot bring a card
+            // back on a library where the recipe currently yields nothing.
+            val computed = table[recipe]?.tracks.orEmpty()
+            val shown = holdCount(recipe, library)
+            if (shown == 0) return@mapNotNull null
+            val row = rowByRecipe[recipe]
+            // A row with settings of its own answers for itself; otherwise the shared table does.
+            val tracks = when {
+                row?.smart == null || row.smart == SmartSpec(recipe) -> computed
+                else -> SmartPlaylists.compute(row.smart!!, library).tracks
+            }
+            SmartCard(recipe, tracks, row?.id, row?.pinnedAt != null)
+        }
     }
 
     fun smartTracks(playlist: LocalPlaylist): List<Track> = smartResult(playlist)?.tracks.orEmpty()
 
     /**
-     * What the library can offer the smart recipes, computed once and shared.
+     * What the library can offer the smart recipes, kept for one state of the data.
      *
-     * This is what decides whether a smart playlist *exists*: nothing is created and nothing is
-     * named, the recipe appears when its ingredients are there. Recomputing it on every card
-     * would parse the whole history as many times as there are recipes.
+     * This decides whether a recipe has a card at all. It reads only counts, never the result,
+     * so it is cheap next to the recipes themselves — but it still walks the history, and it
+     * must therefore never be recomputed once per card while the screen is drawn.
      */
     fun smartReadiness(): SmartReadiness {
+        val memoKey = smartState()
+        readinessMemo?.let { (key, value) -> if (key == memoKey) return value }
+        return smartReadinessUncached().also { readinessMemo = memoKey to it }
+    }
+
+    private var readinessMemo: Pair<SmartState, SmartReadiness>? = null
+
+    private fun smartReadinessUncached(): SmartReadiness {
         val local = repository.data.value
         val library = repository.library.value.tracks
-        val playable = playableTracks(library, local.hidden)
-        val played = local.events.mapNotNullTo(HashSet()) { event -> playable.firstOrNull { it.id == event.trackId }?.id }
+        // The same library the recipes read, albums already regrouped: asking twice would
+        // regroup every release a second time for a single screen.
+        val shared = libraryOf()
+        val playable = shared.tracks
+        // Indexed, not scanned: this runs on every redraw of the playlists tab.
+        val playableIds = playable.mapTo(HashSet()) { it.id }
+        val played = local.events.mapNotNullTo(HashSet()) { event -> event.trackId.takeIf { it in playableIds } }
         return SmartReadiness(
             playable = playable.size,
             listened = played.size,
             listens = local.events.count { event -> event.trackId in played },
-            favourites = local.favorites.count { id -> playable.any { it.id == id } },
-            releases = albumGroups(playable, local.catalog).size,
+            favourites = local.favorites.count { id -> id in playableIds },
+            releases = shared.albums.size,
             artists = playable.map { it.artistKey }.filter { it.isNotBlank() }.distinct().size,
         )
     }
@@ -452,28 +647,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * The smart playlists that currently exist, as recipes rather than stored rows.
+     * The recipes that currently have a card on this library, in catalogue order.
      *
-     * Returned in the order the design lists them, not sorted by size: the recipes are a
-     * catalogue, and a card that jumps around between two openings is unsettling.
+     * Catalogue order, never sorted by size: the cards are a catalogue, and a card that jumps
+     * around between two openings would be unsettling.
      */
-    fun presentSmartRecipes(): List<SmartRecipe> {
-        val readiness = smartReadiness()
-        return SmartRecipe.available.filter { recipe -> recipeAvailable(recipe, readiness) }
-    }
+    fun presentSmartRecipes(): List<SmartRecipe> = smartCards(smartPublished.value).map { it.recipe }
 
     /** The recipe a stored smart row stands for, or null when it was removed from the catalogue. */
     private fun recipeOf(playlist: LocalPlaylist): SmartRecipe? = playlist.smart?.recipe
 
     /**
-     * A stored smart row whose recipe no longer computes is not shown.
+     * A stored smart row whose recipe no longer holds anything is not shown.
      *
-     * Its rules are kept — a user may return to a library where they hold again — but a card
-     * that would open on nothing is exactly what the user asked never to see.
+     * Its rules are kept — the same library may come back — but a card that would open on
+     * nothing is exactly what the user asked never to see. Both conditions matter: the
+     * ingredients (so the card never appears before its time) and a non-empty result.
      */
     fun smartPlaylistVisible(playlist: LocalPlaylist): Boolean {
         val recipe = recipeOf(playlist) ?: return true
-        return recipeAvailable(recipe, smartReadiness())
+        return smartCards(smartPublished.value).any { it.recipe == recipe }
     }
 
     /**
