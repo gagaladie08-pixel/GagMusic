@@ -84,7 +84,7 @@ class SmartCardTest {
     )
 
     @Test
-    fun `les ingredients suffisent mais le resultat est vide : la carte reste cachee`() {
+    fun `les ingredients suffisent mais le resultat est vide, donc pas de carte`() {
         // Retour de Flamme asks only for listens to be "available". On this library nothing
         // was ever played five times a month ago, so the recipe renders nothing: the screen
         // must not draw a card for it, whatever its counters say.
