@@ -36,8 +36,8 @@ android {
         // 0.8.5 — the fiche is a row of releases and the artist's whole library below it; the
         // participation rule asks who is the main artist; same title and same main artist now
         // merge; and a mis-decoded title can be corrected in bulk.
-        versionCode = 28
-        versionName = "0.8.12"
+        versionCode = 29
+        versionName = "0.8.13"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
     }
