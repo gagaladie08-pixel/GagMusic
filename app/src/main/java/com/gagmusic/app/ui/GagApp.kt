@@ -27,6 +27,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.gagmusic.app.PartyViewModel
 import com.gagmusic.app.INITIAL_TAB
 import com.gagmusic.app.MainViewModel
 import com.gagmusic.app.PlayerPresentation
@@ -43,6 +45,7 @@ private val mainTabs = listOf(MainTab("Accueil", Icons.Outlined.Home), MainTab("
 
 @Composable
 fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications: () -> Unit, onSystemSettings: () -> Unit, onDeleteFiles: (List<Track>) -> Unit, onChooseImage: (String, String) -> Unit) {
+    val partyVm: PartyViewModel = viewModel()
     val library by vm.repository.library.collectAsStateWithLifecycle()
     val data by vm.repository.data.collectAsStateWithLifecycle()
     val playback by vm.playback.collectAsStateWithLifecycle()
@@ -236,7 +239,7 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                                             }
                                         } else PlaylistIndex(playable, data, vm, ::openPlaylist) { createPlaylist = true }
                                     }
-                                    5 -> EmptyState("Listening Party", "Cet onglet reste à concevoir ensemble. Aucune session, connexion ou transmission n’est lancée.", Icons.Outlined.Groups, Modifier.fillMaxSize())
+                                    5 -> PartyScreen(partyVm, Modifier.fillMaxSize())
                                     else -> EmptyState("YouTube", "Cet onglet reste à concevoir ensemble. Aucun service YouTube ni téléchargement n’est activé dans cette version.", Icons.Outlined.OndemandVideo, Modifier.fillMaxSize())
                                 }
                                 }
