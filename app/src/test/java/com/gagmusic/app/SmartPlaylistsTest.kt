@@ -263,13 +263,22 @@ class SmartPlaylistsTest {
     }
 
     @Test
-    fun `un feat ecrit dans le titre est lu, un titre ordinaire ne l est pas`() {
-        val songs = listOf(
-            track("1", "Emotion (feat. Destiny's Child)", "Mariah Carey"),
-            track("2", "Feather", "Sabrina Carpenter"),
-        )
-        val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.CONSTELLATION), library(songs))
-        assertEquals(listOf("1"), result.tracks.map { it.id })
+    fun `le nom ecrit dans le titre est lu, le titre seul ne fait pas un pont`() {
+        // "Emotion (feat. Destiny's Child)" is credited to one person in its tag, and the guest
+        // is written in the title: the name is read, but one person is not a bridge — a bridge
+        // needs the two of them, which is exactly what was asked.
+        assertEquals(listOf("destiny's child"), Constellation.featInTitle("Emotion (feat. Destiny's Child)"))
+        assertEquals(emptyList<String>(), Constellation.featInTitle("Feather"))
+        // Written outside brackets, the guest is read too.
+        assertEquals(listOf("x"), Constellation.featInTitle("Song feat. X"))
+
+        // Read in the title, then combined with the tag: the same file, credited to Mariah and
+        // to the guest, is a bridge — the title was the only place the second name was written.
+        val guestInTitle = track("1", "Mariah Carey", "Emotion (feat. Destiny's Child)")
+        assertEquals(listOf("destiny's child"), Constellation.bridges(listOf(guestInTitle)).single().names.drop(1))
+        // A title with no guest in it never becomes a bridge, however it is tagged.
+        val plain = track("2", "Mariah Carey", "Feather")
+        assertEquals(0, Constellation.bridges(listOf(plain)).size)
     }
 
     @Test

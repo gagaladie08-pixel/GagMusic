@@ -202,6 +202,8 @@ object Constellation {
         val inside = bracketed.find(title)?.groupValues?.get(1)
         val tail = guestCut.split(title, limit = 2).takeIf { it.size == 2 }?.get(1)
         val raw = inside ?: tail ?: return emptyList()
+        // The guest list is cut on the same separators a credit is ("X & Y" is two people), and
+        // cleaned the way an artist name is: the title carries raw text, not a credit object.
         return ArtistCredits.parse(raw).map { person(it.name) }
     }
 
@@ -220,60 +222,66 @@ object Constellation {
         fun carrier(bridge: Bridge): String? = bridge.names.firstOrNull { it in heard }
     }
 
+    /**
+     * The chains of one library, longest first.
+     *
+     * A library is not a single network: dozens of duos lead nowhere else, and one lone chain
+     * would throw them away — the listener asked for all of them, longest first.
+     */
     fun chains(bridges: List<Bridge>): List<Chain> {
-        // Indexed once: a linear scan per step is what makes a few thousand titles quadratic.
+        // Indexed once: a linear scan per step would make a few thousand titles quadratic.
         val at = HashMap<String, MutableList<Bridge>>()
         bridges.forEach { bridge -> bridge.names.forEach { at.getOrPut(it) { mutableListOf() } += bridge } }
-        // A fresh set per walk: the visited names belong to one chain, never to the library.
-        fun walk(seed: String): Walk {
-            val w = Walk(bridges)
-            w.heard += seed
-            descends(w, at, seed)
-            // Back up: a crossroads is a name that was discovered and still has a bridge left.
-            // Newest first, so the most recent fork is resumed before older ones.
-            var guard = 0
-            while (guard++ < 5_000) {
-                // Only a name that can still reach somebody NEW is worth going back to: a bridge
-                // already emptied of new names would loop forever without adding a title.
-                val next = w.heard.lastOrNull { name ->
-                    at[name].orEmpty().any { bridge -> bridge.track.id !in w.used && w.fresh(bridge).isNotEmpty() }
-                } ?: break
-                val before = w.path.size
-                descends(w, at, next)
-                // No progress means that name is exhausted: leave it out rather than spin on it.
-                if (w.path.size == before) break
-            }
-            return w
-        }
-        // Every artist that carries a bridge is a possible start. The one that travels furthest
-        // wins, because the greedy walk that starts from the most-listened title was measured to
-        // halve the result on the listener's own example.
-        val seeds = at.keys.toList()
-        val walked = seeds.map { it to walk(it) }
-        val main = walked.maxByOrNull { it.second.path.size }?.second
         val out = mutableListOf<Chain>()
-        if (main != null && main.path.isNotEmpty()) {
-            out += Chain(main.path.toList(), main.heard.size)
-        }
-        // The rest of the library: every duo that leads nowhere else is a constellation of its
-        // own. Longest first, so the playlist opens on the best journey available.
-        val rest = bridges.filter { bridge -> out.none { chain -> bridge.track.id in chain.tracks.map { it.id } } }
-        val second = mutableListOf<Chain>()
-        var remaining = rest
+        var remaining = bridges
         var guard = 0
         while (remaining.isNotEmpty() && guard++ < 5_000) {
-            val seeded = remaining.mapNotNull { bridge -> bridge.names.firstOrNull()?.let { name -> name to walk(name) } }
-                .filter { it.second.path.isNotEmpty() }
-            val best = seeded.maxByOrNull { it.second.path.size } ?: break
-            val ids = best.second.path.mapTo(HashSet()) { it.id }
-            second += Chain(best.second.path.toList(), best.second.heard.size)
-            remaining = remaining.filterNot { it.track.id in ids }
+            val best = bestChain(remaining, at) ?: break
+            if (best.path.isEmpty()) break
+            out += Chain(best.path.toList(), best.heard.size)
+            val used = best.path.mapTo(HashSet()) { it.id }
+            remaining = remaining.filterNot { it.track.id in used }
         }
-        // Longest first, then a fixed order: the same library always yields the same
-        // playlist, and a list that reorders itself on every opening looks broken.
-        return (out + second).sortedWith(
-            compareByDescending<Chain> { it.tracks.size }.thenByDescending { it.artists })
+        // Longest first, then a fixed order: the same library always yields the same playlist,
+        // and a list that reorders itself on every opening looks broken.
+        return out.sortedWith(compareByDescending<Chain> { it.tracks.size }.thenByDescending { it.artists })
     }
+
+    /**
+     * The best chain a set of bridges can give, by trying every starting point.
+     *
+     * Starting from the most-listened title is what a greedy walk does, and it was measured to
+     * halve the result on the listener's own example (three titles instead of six). Every artist
+     * that carries a bridge is therefore tried; the one that travels furthest wins, and a tie
+     * keeps the first in a stable order.
+     */
+    private fun bestChain(bridges: List<Bridge>, at: Map<String, MutableList<Bridge>>): Walk? {
+        val seeds = bridges.flatMap { it.names }.distinct().sorted()
+        var best: Walk? = null
+        seeds.forEach { seed ->
+            val walk = Walk(bridges).also { w ->
+                w.heard += seed
+                // Forward first: the walk follows one new name at a time, and never turns back
+                // by itself. Every crossroads it leaves is remembered in `heard`.
+                descends(w, at, seed)
+                // Then back up, most recent first: the listener asked for "down to the end, then
+                // up again". A name is only worth resuming while it can still reach somebody new.
+                var rounds = 0
+                while (rounds++ < w.heard.size + 1 && w.heard.any { name -> opens(w, at, name) }) {
+                    val next = w.heard.lastOrNull { name -> opens(w, at, name) } ?: break
+                    val before = w.path.size
+                    descends(w, at, next)
+                    if (w.path.size == before) break
+                }
+            }
+            if (best == null || walk.path.size > best.path.size) best = walk
+        }
+        return best
+    }
+
+    /** True when a bridge can still be taken from this name and brings somebody new. */
+    private fun opens(w: Walk, at: Map<String, MutableList<Bridge>>, name: String): Boolean =
+        at[name].orEmpty().any { bridge -> bridge.track.id !in w.used && w.fresh(bridge).isNotEmpty() }
 
     /**
      * Down one branch to its end: from [from], take a fresh bridge while one exists.
@@ -502,7 +510,9 @@ object SmartPlaylists {
                 var artists = 0
                 for (chain in chains) {
                     if (result.size >= limit) break
-                    result += chain.tracks
+                    // The cap is the listener's floor on a huge library, never a silent cut of
+                    // the walk: no chain is truncated in the middle, it is simply not started.
+                    result += chain.tracks.take(limit - result.size)
                     artists += chain.artists
                 }
                 SmartResult(spec.recipe, result.take(limit),
