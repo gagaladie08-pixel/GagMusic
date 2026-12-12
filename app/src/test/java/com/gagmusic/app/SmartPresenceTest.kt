@@ -97,6 +97,12 @@ class SmartPresenceTest {
     }
 
     @Test
+    fun `hors des radars attend quinze jours d ecoute`() {
+        assertFalse(recipeAvailable(SmartRecipe.HORS_DES_RADARS, used.copy(daysOfData = 14)))
+        assertTrue(recipeAvailable(SmartRecipe.HORS_DES_RADARS, used.copy(daysOfData = 15)))
+    }
+
+    @Test
     fun `coup de foudre attend dix ecoutes dans les quarante-huit heures`() {
         assertFalse(recipeAvailable(SmartRecipe.COUP_DE_FOUDRE, used.copy(bestBurst = 9)))
         assertTrue(recipeAvailable(SmartRecipe.COUP_DE_FOUDRE, used.copy(bestBurst = 10)))

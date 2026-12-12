@@ -38,6 +38,8 @@ data class SmartReadiness(
 /** Days of history a recipe needs before it can even be counted. */
 const val DIAMONDS_DAYS = 30
 const val RENDEZ_VOUS_DAYS = 15
+/** Hors des Radars reads a month of listening before calling an artist forgotten. */
+const val HORS_DES_RADARS_DAYS = 15
 /** A burst below this cannot be called a coup de foudre. */
 const val BURST_TARGET = 10
 
@@ -54,7 +56,7 @@ fun recipeAvailable(recipe: SmartRecipe, readiness: SmartReadiness): Boolean = w
     SmartRecipe.COUP_DE_FOUDRE -> readiness.bestBurst >= BURST_TARGET
     SmartRecipe.RETOUR_DE_FLAMME -> readiness.listens > 0
     SmartRecipe.RENDEZ_VOUS -> readiness.listens > 0 && readiness.daysOfData >= RENDEZ_VOUS_DAYS
-    SmartRecipe.HORS_DES_RADARS -> readiness.artists > 0 && readiness.listens > 0
+    SmartRecipe.HORS_DES_RADARS -> readiness.artists > 0 && readiness.listens > 0 && readiness.daysOfData >= HORS_DES_RADARS_DAYS
     SmartRecipe.PANORAMA -> readiness.releases > 0
     SmartRecipe.CONSTELLATION -> readiness.artists > 1
     SmartRecipe.BACKSTAGE_PASS -> readiness.playable > 0
@@ -108,6 +110,14 @@ private fun pendingReasonOf(recipe: SmartRecipe, readiness: SmartReadiness): Sma
         readiness.bestBurst >= BURST_TARGET -> null
         readiness.listens == 0 -> SmartPending.Waiting("Réécoutez un titre qui vous plaît : il faut 10 écoutes dans les 48 h suivant sa découverte.")
         else -> SmartPending.Waiting("Votre meilleur titre en est à ${readiness.bestBurst} écoute(s) sur $BURST_TARGET dans ses 48 premières heures.")
+    }
+    SmartRecipe.HORS_DES_RADARS -> {
+        val left = HORS_DES_RADARS_DAYS - readiness.daysOfData
+        when {
+            readiness.listens == 0 -> SmartPending.Waiting("Écoutez de la musique : elle cherche les artistes que vous avez perdus de vue.")
+            left > 0 -> SmartPending.Waiting("Encore $left jour(s) d’écoute : elle lit les 30 derniers jours.")
+            else -> SmartPending.Waiting("Aucun artiste délaissé pour l’instant : tous ceux que vous écoutez tiennent encore le devant.")
+        }
     }
     // The two-universe recipe waits for a choice, never for time.
     SmartRecipe.TERRAIN_D_ENTENTE -> SmartPending.NeedsChoice("Cette recette demande deux artistes à relier : elle n’apparaît pas d’elle-même.")

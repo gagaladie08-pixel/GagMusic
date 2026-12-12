@@ -55,7 +55,7 @@ enum class SmartRecipe(val title: String, val summary: String, val implemented: 
     ),
     HORS_DES_RADARS(
         "Hors des Radars",
-        "Jusqu’à 10 artistes parmi les moins écoutés sur 90 jours, 3 titres maximum par artiste. Les égalités sont signalées, jamais tranchées au hasard.",
+        "Jusqu’à 10 artistes parmi les moins écoutés sur 30 jours, 3 titres maximum par artiste. Seuls les artistes déjà écoutés au moins une fois, puis délaissés, entrent ; à égalité, tous les ex æquo sont gardés.",
         true,
     ),
     PANORAMA(
@@ -97,6 +97,10 @@ enum class SmartRecipe(val title: String, val summary: String, val implemented: 
         val later: List<SmartRecipe> get() = entries.filterNot { it.implemented }
     }
 }
+
+/** Artists Hors des Radars keeps, and titles taken from each of them. */
+const val HORS_DES_RADARS_ARTISTS = 10
+const val HORS_DES_RADARS_TITLES = 3
 
 /** Everything a recipe needs, gathered once. */
 data class SmartLibrary(
@@ -259,16 +263,39 @@ object SmartPlaylists {
             }
 
             SmartRecipe.HORS_DES_RADARS -> {
-                val perArtist = all.groupBy { it.artistKey }
-                val ranked = perArtist.entries.map { (artist, tracks) -> artist to tracks.sumOf { plays[it.id] ?: 0 } }
-                    .sortedBy { it.second }
-                val chosen = ranked.take(10)
-                val tie = chosen.map { it.second }.distinct().size < chosen.size
+                // The thirty-day window, not the whole history: an artist heard twice a week
+                // two years ago is not a current habit. "Hors des radars" is a title you
+                // listened to and then lost sight of, so an artist never launched at all is
+                // not a forgotten one — it was never there — and stays out.
+                val recent = library.events.filter { library.today.daysBefore(it.at, library.zone) in 0..30 }
+                val playsRecent = recent.groupingBy { it.trackId }.eachCount()
+                val perArtist = all.filter { it.artistKey.isNotBlank() }.groupBy { it.artistKey }
+                val ranked = perArtist.entries
+                    // An artist is read here only if one of its titles was played once in the
+                    // window: that is the only way an artist can "fall off the radar".
+                    .filter { (_, tracks) -> tracks.any { (playsRecent[it.id] ?: 0) > 0 } }
+                    .map { (artist, tracks) -> artist to tracks.sumOf { playsRecent[it.id] ?: 0 } }
+                    .sortedWith(compareBy<Pair<String, Int>> { it.second }.thenBy { it.first })
+                val wanted = HORS_DES_RADARS_ARTISTS
+                // A tie at the tenth rank is kept whole rather than cut by library order: the
+                // card must not settle by chance what the recipe promised to report.
+                val frontier = ranked.take(wanted).lastOrNull()?.second
+                val chosen = if (frontier == null) emptyList()
+                else ranked.takeWhile { it.second < frontier } + ranked.filter { it.second == frontier }
+                val extra = (chosen.size - wanted).coerceAtLeast(0)
                 val result = chosen.flatMap { (artist, _) ->
-                    perArtist[artist].orEmpty().sortedBy { plays[it.id] ?: 0 }.take(3)
+                    perArtist[artist].orEmpty()
+                        // Least played first, then a fixed order: the same library always
+                        // gives the same list, and a title never launched here is included.
+                        .sortedWith(compareBy<Track> { playsRecent[it.id] ?: 0 }.thenBy { it.title.normalized() })
+                        .take(HORS_DES_RADARS_TITLES)
                 }
-                SmartResult(spec.recipe, result.cap(),
-                    if (tie) "Plusieurs artistes ont le même nombre d’écoutes : signalé plutôt que tranché." else "")
+                SmartResult(spec.recipe, result,
+                    when {
+                        chosen.isEmpty() -> "Aucun artiste écouté sur 30 jours : elle a besoin d’un artiste à perdre de vue."
+                        else -> "${chosen.size} artiste(s) parmi les moins écoutés sur 30 jours · ${result.size} titre(s) à redécouvrir." +
+                            if (extra > 0) " Égalité au seuil : ${chosen.size} artistes gardés au lieu de $wanted, plutôt que de trancher." else ""
+                    })
             }
 
             SmartRecipe.PANORAMA -> {

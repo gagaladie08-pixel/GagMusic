@@ -11,7 +11,7 @@ import org.junit.Test
 /**
  * The recipes implement only what the design validated.
  *
- * Each test pins one acquired setting: the 90-day window, the 14-day silence, the 0-to-5 plays
+ * Each test pins one acquired setting: the 30-day window, the 14-day silence, the 0-to-5 plays
  * range, the 30-title ceiling, the refusal to fill a list that cannot be filled, and the fact
  * that a recipe with no validated method returns nothing rather than something plausible.
  */
@@ -169,9 +169,44 @@ class SmartPlaylistsTest {
     @Test
     fun `trois titres au maximum par artiste`() {
         val songs = (1..6).map { track("$it", artist = "Discret") } + track("9", artist = "Populaire")
-        val events = (1..20).map { event("9", 2L) }
+        val events = listOf(event("1", 20)) + (1..20).map { event("9", 2L) }
         val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.HORS_DES_RADARS), library(songs, events))
         assertEquals(3, result.tracks.count { it.artist == "Discret" })
+        // The artist heard once comes before the one heard twenty times: least played first.
+        assertEquals("Discret", result.tracks.first().artist)
+    }
+
+    @Test
+    fun `un artiste jamais ecoute n entre pas dans hors des radars`() {
+        // "Falling off the radar" means having been seen once and then lost. An artist never
+        // launched was never there: it stays out even though it is the least played of all.
+        val songs = listOf(track("1", "Vu"), track("2", "Jamais"))
+        val events = listOf(event("1", 5))
+        val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.HORS_DES_RADARS), library(songs, events))
+        assertEquals(listOf("1"), result.tracks.map { it.id })
+    }
+
+    @Test
+    fun `hors des radars lit les trente derniers jours et pas toute la vie`() {
+        // Played forty days ago only: outside the window, so not a current artist, even though
+        // its count inside the window is the lowest possible — zero.
+        val songs = listOf(track("1", "Recent"), track("2", "Ancien"))
+        val events = listOf(event("1", 2), event("2", 40))
+        val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.HORS_DES_RADARS), library(songs, events))
+        assertEquals(listOf("1"), result.tracks.map { it.id })
+    }
+
+    @Test
+    fun `une egalite au dixieme rang garde tous les ex aequo`() {
+        // Nine artists heard once, three heard twice: the tenth rank is a tie at two listens.
+        // The card keeps twelve artists instead of cutting three by library order.
+        val songs = (1..9).map { track("$it", "A$it") } +
+            listOf(track("91", "B1"), track("92", "B2"), track("93", "B3"))
+        val events = (1..9).map { event("$it", 3L) } +
+            listOf(event("91", 4), event("92", 4), event("93", 4), event("91", 5), event("92", 5), event("93", 5))
+        val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.HORS_DES_RADARS), library(songs, events))
+        assertEquals(12, result.tracks.map { it.artist }.distinct().size)
+        assertTrue(result.note.contains("Égalité"))
     }
 
     // ---- Panorama ------------------------------------------------------------------
