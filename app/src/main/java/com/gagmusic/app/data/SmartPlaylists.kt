@@ -176,7 +176,10 @@ object Constellation {
      * a tag, and doing it per comparison is what froze the app on a large library.
      */
     fun bridges(tracks: List<Track>, choices: CatalogChoices = CatalogChoices()): List<Bridge> {
-        val known = tracks.map { person(it.artist) }.toSet()
+        // The split is told which names the library already knows, so "A, B" becomes two people
+        // exactly as the artist cards show them — never a second, private reading.
+        val known = tracks.flatMap { track -> listOf(track.artist) + track.credits.map { it.name } }
+            .map { person(it) }.toSet()
         return tracks.mapNotNull { track ->
             val names = ArtistCredits.forTrack(track, choices, known)
                 // The title itself: "Emotion (feat. Destiny's Child)" is a real feat even when
@@ -187,6 +190,10 @@ object Constellation {
             if (people.size >= 2) Bridge(track, people) else null
         }
     }
+
+    /** The people a title names, exactly as [bridges] reads them. */
+    fun peopleOf(track: Track, choices: CatalogChoices = CatalogChoices()): List<String> =
+        ArtistCredits.forTrack(track, choices).map { person(it.name) } + featInTitle(track.title)
 
     private val bracketed = Regex("(?i)[\\(\\[]\\s*(?:feat\\.?|ft\\.?|featuring|avec)\\s+([^\\)\\]]+)[\\)\\]]")
     private val guestCut = Regex("(?i)\\s+(?:feat\\.?|ft\\.?|featuring|avec)\\s+")
@@ -227,21 +234,33 @@ object Constellation {
      *
      * A library is not a single network: dozens of duos lead nowhere else, and one lone chain
      * would throw them away — the listener asked for all of them, longest first.
+     *
+     * The split is on **artists actually connected**, never on what a greedy walk failed to
+     * consume: a title whose two names are both already found is not an island, it is a bridge
+     * that brings nobody new, and making it a list of its own would present a name twice.
      */
     fun chains(bridges: List<Bridge>): List<Chain> {
-        // Indexed once: a linear scan per step would make a few thousand titles quadratic.
-        val at = HashMap<String, MutableList<Bridge>>()
-        bridges.forEach { bridge -> bridge.names.forEach { at.getOrPut(it) { mutableListOf() } += bridge } }
-        val out = mutableListOf<Chain>()
-        var remaining = bridges
-        var guard = 0
-        while (remaining.isNotEmpty() && guard++ < 5_000) {
-            val best = bestChain(remaining, at) ?: break
-            if (best.path.isEmpty()) break
-            out += Chain(best.path.toList(), best.heard.size)
-            val used = best.path.mapTo(HashSet()) { it.id }
-            remaining = remaining.filterNot { it.track.id in used }
+        val parent = HashMap<String, String>()
+        fun root(name: String): String {
+            // Path compression, iterative: a component can hold hundreds of names.
+            var current = name
+            while (parent[current] != current) current = parent[current] ?: current
+            var walk = name
+            while (parent[walk] != walk) { val next = parent[walk] ?: walk; parent[walk] = current; walk = next }
+            return parent[current] ?: current
         }
+        fun link(a: String, b: String) {
+            val ra = root(a)
+            val rb = root(b)
+            if (ra != rb) parent[ra] = rb
+        }
+        bridges.forEach { bridge ->
+            bridge.names.forEach { if (it !in parent) parent[it] = it }
+            bridge.names.drop(1).forEach { link(bridge.names.first(), it) }
+        }
+        val groups = bridges.groupBy { root(it.names.first()) }.values
+        val out = groups.mapNotNull { group -> bestChain(group)?.let { Chain(it.path.toList(), it.heard.size) } }
+            .filter { it.tracks.isNotEmpty() }
         // Longest first, then a fixed order: the same library always yields the same playlist,
         // and a list that reorders itself on every opening looks broken.
         return out.sortedWith(compareByDescending<Chain> { it.tracks.size }.thenByDescending { it.artists })
@@ -255,7 +274,11 @@ object Constellation {
      * that carries a bridge is therefore tried; the one that travels furthest wins, and a tie
      * keeps the first in a stable order.
      */
-    private fun bestChain(bridges: List<Bridge>, at: Map<String, MutableList<Bridge>>): Walk? {
+    private fun bestChain(bridges: List<Bridge>): Walk? {
+        // Indexed once per component: a linear scan per step would make a few thousand titles
+        // quadratic, which is what froze the playlists tab in 0.8.13.
+        val at = HashMap<String, MutableList<Bridge>>()
+        bridges.forEach { bridge -> bridge.names.forEach { at.getOrPut(it) { mutableListOf() } += bridge } }
         val seeds = bridges.flatMap { it.names }.distinct().sorted()
         var best: Walk? = null
         seeds.forEach { seed ->
@@ -310,12 +333,16 @@ object Constellation {
                 // duo reads like a conversation.
                 ahead * 10 + if (bridge.names.size == 2) 1 else 0
             } ?: return
-            // Read BEFORE the names are marked as heard, then followed: the walk continues from
-            // the first new name and the others wait as crossroads.
-            val step = w.fresh(chosen).firstOrNull() ?: return
+            // Read once, BEFORE the names are marked as heard: the walk continues from the first
+            // new name, and the others wait as crossroads on other paths.
+            val brought = w.fresh(chosen)
+            val step = brought.firstOrNull() ?: return
             w.used += chosen.track.id
             w.path += chosen.track
-            w.fresh(chosen).forEach { w.heard += it }
+            // This line is the whole rule: every name the bridge brings becomes "already found",
+            // and no later step may present it again. Without it the freshness test never fails,
+            // and the walk loops on itself — 100 titles of the same three files.
+            w.heard += brought
             cursor = step
         }
     }
@@ -507,14 +534,15 @@ object SmartPlaylists {
                 // Dozens of duos lead nowhere else, and a lone chain would throw all of them away.
                 val chains = Constellation.chains(bridges)
                 val result = mutableListOf<Track>()
-                var artists = 0
                 for (chain in chains) {
                     if (result.size >= limit) break
                     // The cap is the listener's floor on a huge library, never a silent cut of
                     // the walk: no chain is truncated in the middle, it is simply not started.
                     result += chain.tracks.take(limit - result.size)
-                    artists += chain.artists
                 }
+                // Counted on what is actually played, not by adding the chains up: two chains can
+                // share nothing, but one artist is still one person on the card.
+                val artists = result.flatMap { Constellation.peopleOf(it, library.choices) }.distinct().size
                 SmartResult(spec.recipe, result.take(limit),
                     when {
                         bridges.isEmpty() -> "Aucun feat dans votre bibliothèque : elle relie des artistes, et un titre solo n’est pas un pont."
