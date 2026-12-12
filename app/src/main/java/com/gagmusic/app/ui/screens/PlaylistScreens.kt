@@ -1,7 +1,9 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package com.gagmusic.app.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -20,6 +22,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -73,10 +77,14 @@ fun PlaylistIndex(
     val smartCards = remember(smartTable, data.playlists, data.favorites, data.events, data.hidden, data.catalog) {
         vm.smartCards(smartTable)
     }
-    val present = smartCards.map { it.recipe }
+    // Verified recipes that cannot produce anything yet: shown last, greyed, with the reason.
+    // A recipe still at concept level has no entry here at all.
+    val pendingCards = remember(smartTable, data.playlists, data.favorites, data.events, data.hidden, data.catalog) { vm.smartPending() }
+    val present = smartCards.map { it.recipe } + pendingCards.map { it.recipe }
     // The kind filter only makes sense when both kinds are actually on screen.
     val bothKinds = classics.isNotEmpty() && present.isNotEmpty()
     val visiblePresent = smartCards.filter { card -> kindFilter != 1 && query.normalized() in card.title.normalized() }
+    val visiblePending = pendingCards.filter { card -> kindFilter != 1 && query.normalized() in card.title.normalized() }
     val lists = filteredByKind.filter { query.normalized() in it.name.normalized() }.let { lists ->
         when (sort) {
             1 -> lists.sortedBy { it.createdAt }
@@ -98,7 +106,7 @@ fun PlaylistIndex(
                         // Said plainly: these are not files or choices, they are what the library
                         // currently allows the recipes to produce.
                         // Counted once each, present or stored: the two are the same recipe.
-                        if (present.isNotEmpty()) append(" · ${present.size} intelligente(s) disponible(s)")
+                        if (smartCards.isNotEmpty()) append(" · ${smartCards.size} intelligente(s) disponible(s)")
                     },
                 ) {
                     IconButton(onCreate, Modifier.testTag("playlist_create")) { Icon(Icons.Outlined.Add, "Créer une playlist") }
@@ -113,13 +121,19 @@ fun PlaylistIndex(
                 }
                 if (searching) SearchField(query, { query = it }, "Nom de la playlist")
                 // The filters appear only when both kinds exist, as the design requires.
-                if (bothKinds) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 2.dp)) {
+                // Three chips on one line at 20 dp margins is wider than a phone once the theme
+                // grows the text. They scroll sideways instead of losing their last label, and
+                // nothing is cut: a chip that ends off-screen reads as a broken button.
+                if (bothKinds) Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     listOf("Toutes", "Classiques", "Intelligentes").forEachIndexed { index, label ->
                         FilterChip(
                             selected = kindFilter == index,
                             onClick = { kindFilter = index; prefs.edit().putInt("playlist_filter", index).apply() },
-                            label = { Text(label) },
-                            modifier = Modifier.padding(end = 8.dp).testTag("playlist_filter_$index"),
+                            label = { Text(label, maxLines = 1) },
+                            modifier = Modifier.testTag("playlist_filter_$index"),
                         )
                     }
                 }
@@ -164,7 +178,15 @@ fun PlaylistIndex(
                 )
             }
         }
-        if (lists.isEmpty() && visiblePresent.isEmpty()) item(span = { GridItemSpan(2) }) { EmptyState(if (query.isBlank()) "Faites place à vos envies" else "Aucun résultat", "Créez une playlist, ajoutez vos morceaux et retrouvez-la hors ligne. Aucun fichier n’est copié.", Icons.Outlined.PlaylistAdd, action = { Button(onCreate) { Text("Créer une playlist") } }) }
+        // Greyed recipes come last, after every real card: they inform without taking the
+        // place of what the listener actually built or can already play.
+        if (kindFilter != 1) items(visiblePending, key = { "pending:${it.recipe.name}" }) { card ->
+            val index = visiblePresent.size + visiblePending.indexOf(card)
+            Box(Modifier.padding(start = if (index % 2 == 0) 20.dp else 0.dp, end = if (index % 2 != 0) 20.dp else 0.dp)) {
+                SmartPendingTile(card)
+            }
+        }
+        if (lists.isEmpty() && visiblePresent.isEmpty() && visiblePending.isEmpty()) item(span = { GridItemSpan(2) }) { EmptyState(if (query.isBlank()) "Faites place à vos envies" else "Aucun résultat", "Créez une playlist, ajoutez vos morceaux et retrouvez-la hors ligne. Aucun fichier n’est copié.", Icons.Outlined.PlaylistAdd, action = { Button(onCreate) { Text("Créer une playlist") } }) }
         item(span = { GridItemSpan(2) }) { Notice("Les playlists intelligentes n’ont pas de nom à choisir et ne se créent pas : chacune porte le nom de sa recette et apparaît dès que votre bibliothèque a de quoi la remplir — le cœur, l’historique, les sorties regroupées. Elle disparaît d’elle-même si ces conditions ne tiennent plus, et ne copie aucun fichier.") }
     }
     info?.let { AlertDialog(onDismissRequest = { info = null }, title = { Text("Informations") }, text = { Text(it) }, confirmButton = { TextButton({ info = null }) { Text("Fermer") } }) }
@@ -227,6 +249,34 @@ fun PlaylistDetail(playlist: LocalPlaylist, tracks: List<Track>, data: LocalData
         })
     if (rename) AlertDialog(onDismissRequest = { rename = false }, title = { Text("Renommer la playlist") }, text = { OutlinedTextField(newName, { newName = it.take(100) }, singleLine = true, label = { Text("Nom") }) }, confirmButton = { TextButton({ vm.savePlaylist(playlist.copy(name = newName.trim())); rename = false }, enabled = newName.isNotBlank()) { Text("Enregistrer") } }, dismissButton = { TextButton({ rename = false }) { Text("Annuler") } })
     if (reorder) ReorderSheet(playlist, tracks, { reorder = false }) { ids -> vm.savePlaylist(playlist.copy(trackIds = ids)); reorder = false }
+}
+
+/**
+ * A verified recipe that cannot produce anything yet.
+ *
+ * Greyed, never clickable, and it says why in one sentence — "dans 12 jours", "7 écoutes sur
+ * 10". Shown in the same grid as the others so nothing is anonymously missing, but placed last
+ * and muted so it never competes with a card that actually plays.
+ */
+@Composable
+private fun SmartPendingTile(card: MainViewModel.SmartPendingCard) {
+    val theme = LocalUniverse.current
+    Column(Modifier.graphicsLayer(alpha = .55f)) {
+        GagCard(Modifier.fillMaxWidth()) {
+            Box(Modifier.padding(8.dp)) {
+                Box(
+                    Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.medium)
+                        .background(theme.surface),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Outlined.Lock, null, tint = theme.primary.copy(alpha = .5f), modifier = Modifier.size(30.dp)) }
+                Surface(Modifier.align(Alignment.TopEnd).padding(6.dp), color = theme.background.copy(alpha = .9f), shape = MaterialTheme.shapes.small) {
+                    Text("Intelligente", Modifier.padding(horizontal = 7.dp, vertical = 3.dp), style = MaterialTheme.typography.labelSmall)
+                }
+            }
+            Text(card.title, Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(card.reason, Modifier.padding(start = 12.dp, end = 12.dp, top = 3.dp, bottom = 14.dp), style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
+    }
 }
 
 @Composable

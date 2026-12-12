@@ -1,14 +1,18 @@
 package com.gagmusic.app.data
 
 /**
- * When a smart playlist exists.
+ * When a smart playlist exists, and why it does not yet.
  *
  * The user's rule, taken literally: smart playlists are not created and not named. They carry
  * the name of their recipe and appear by themselves as soon as their conditions are met — and
- * disappear again when those conditions no longer hold. There is nothing to save, nothing to
- * delete, and no "empty playlist" to clean up.
+ * disappear again when those conditions no longer hold.
  *
- * Kept pure so the one decision that governs the whole screen is testable without a database.
+ * A recipe that is not ready is not hidden either: the playlists screen shows it greyed, with
+ * the reason in plain words ("dans 12 jours", "7 écoutes sur 10"). A greyed card is only
+ * written for a verified recipe: a recipe still at concept level gets none, exactly as the
+ * user asked — showing a list of concepts is the dead screen of 0.8.10.
+ *
+ * Kept pure so every threshold is testable without a database.
  */
 
 /** What a library can offer a recipe, computed once per library change. */
@@ -25,22 +29,31 @@ data class SmartReadiness(
     val releases: Int = 0,
     /** Distinct artists with at least one track. */
     val artists: Int = 0,
+    /** Days between the oldest validated listen and today, capped at the window read. */
+    val daysOfData: Int = 0,
+    /** Best burst of one title: listens within the 48 hours that followed its first one. */
+    val bestBurst: Int = 0,
 )
+
+/** Days of history a recipe needs before it can even be counted. */
+const val DIAMONDS_DAYS = 30
+const val RENDEZ_VOUS_DAYS = 15
+/** A burst below this cannot be called a coup de foudre. */
+const val BURST_TARGET = 10
 
 /**
  * True when [recipe] has everything it needs to produce something on this library.
  *
  * Each threshold is the smallest quantity the recipe genuinely *reads*, never a taste about the
- * result: Signature Nova needs one favourite and some history, Diamants Cachés needs artists
- * with listens, Panorama needs releases, and a two-universe recipe cannot exist with one artist.
- * Nothing is shown rather than showing a card that would open on an empty list.
+ * result. The two dated recipes wait for the history they measure; a burst recipe waits for
+ * its burst. Nothing is shown ready rather than showing a card that would open on an empty list.
  */
 fun recipeAvailable(recipe: SmartRecipe, readiness: SmartReadiness): Boolean = when (recipe) {
     SmartRecipe.SIGNATURE_NOVA -> readiness.favourites > 0 && readiness.listens > 0
-    SmartRecipe.DIAMANTS_CACHES -> readiness.listens > 0 && readiness.listened > 0
-    SmartRecipe.COUP_DE_FOUDRE -> (readiness.favourites > 0 || readiness.listens > 0) && readiness.playable > 0
+    SmartRecipe.DIAMANTS_CACHES -> readiness.listens > 0 && readiness.daysOfData >= DIAMONDS_DAYS
+    SmartRecipe.COUP_DE_FOUDRE -> readiness.bestBurst >= BURST_TARGET
     SmartRecipe.RETOUR_DE_FLAMME -> readiness.listens > 0
-    SmartRecipe.RENDEZ_VOUS -> readiness.listens > 0
+    SmartRecipe.RENDEZ_VOUS -> readiness.listens > 0 && readiness.daysOfData >= RENDEZ_VOUS_DAYS
     SmartRecipe.HORS_DES_RADARS -> readiness.artists > 0 && readiness.listens > 0
     SmartRecipe.PANORAMA -> readiness.releases > 0
     SmartRecipe.CONSTELLATION -> readiness.artists > 1
@@ -48,38 +61,62 @@ fun recipeAvailable(recipe: SmartRecipe, readiness: SmartReadiness): Boolean = w
     // Two references must be chosen: it cannot appear on its own, only once its settings exist.
     SmartRecipe.TERRAIN_D_ENTENTE -> false
     SmartRecipe.TRIPTYQUE -> readiness.artists > 0 && readiness.listens > 0
-    // A recipe whose method is not validated is never "available": it would open on nothing.
+    // A recipe whose method is not validated never gets a card, greyed or not.
     else -> false
 }
 
-/**
- * What to do for a recipe that is still absent.
- *
- * Written in the second person and naming the missing ingredient, never a technical count: the
- * screen says "add one track to your hearts", not "favourites = 0".
- *
- * The branch is always on whether the library has *any* evidence at all, because the same
- * recipe can be missing for a different reason on a library that is already used.
- */
-fun recipeMissingReason(recipe: SmartRecipe, readiness: SmartReadiness): String = when (recipe) {
-    SmartRecipe.SIGNATURE_NOVA ->
-        if (readiness.favourites == 0) "Ajoutez un morceau au cœur : la recette part de vos favoris."
-        else "Écoutez quelques morceaux un peu : elle mêle favoris, habitués et titres moins explorés."
-    SmartRecipe.DIAMANTS_CACHES ->
-        if (readiness.listens == 0) "Écoutez de la musique un moment : elle cherche parmi vos artistes les plus écoutés."
-        else "Aucun artiste n’a encore assez d’écoutes pour être interrogé."
-    SmartRecipe.COUP_DE_FOUDRE ->
-        if (readiness.playable == 0) "Aucun titre local disponible pour l’instant."
-        else "Mettez un morceau au cœur, ou écoutez-en quelques-uns : elle part de vos goûts."
-    SmartRecipe.RETOUR_DE_FLAMME -> "Écoutez de la musique : elle retrouve ce que vous écoutiez il y a un à trois mois."
-    SmartRecipe.RENDEZ_VOUS -> "Écoutez à différentes heures : elle apprend ce qui revient à la même heure que maintenant."
-    SmartRecipe.HORS_DES_RADARS ->
-        if (readiness.artists == 0) "Aucun artiste dans la bibliothèque pour l’instant."
-        else "Écoutez de la musique : elle met en avant les artistes que vous délaissez."
-    SmartRecipe.PANORAMA -> "Aucune sortie locale à représenter : il faut au moins un album, un EP ou un single."
-    SmartRecipe.CONSTELLATION -> "Il faut au moins deux artistes, avec un crédit commun vérifié, pour tracer un parcours."
-    SmartRecipe.BACKSTAGE_PASS -> "Aucun titre local dont les métadonnées déclarent une version live, acoustique ou remix."
-    SmartRecipe.TERRAIN_D_ENTENTE -> "Cette recette demande deux artistes à relier : elle n’apparaît pas d’elle-même."
-    SmartRecipe.TRIPTYQUE -> "Écoutez de la musique : un trio demande un favori, un titre rare et un jamais joué du même artiste."
-    else -> "Recette retenue au niveau du concept : sa méthode de calcul n’est pas validée, donc elle n’apparaît pas."
+/** A recipe that is not ready yet, or not ready at all: what to tell about it. */
+sealed interface SmartPending {
+    /** The user has to listen more, and the sentence says for how long or how much. */
+    data class Waiting(val reason: String) : SmartPending
+    /** The recipe needs a choice the user has not made (two references for Terrain d'Entente). */
+    data class NeedsChoice(val reason: String) : SmartPending
 }
+
+/**
+ * Why a card is greyed, written in the second person and naming what is missing.
+ *
+ * The awaited duration is computed from what the library already holds, so the sentence counts
+ * down instead of repeating "not enough data": a number that moves is what makes waiting
+ * believable, a sentence that never changes looks like a bug.
+ */
+fun recipePendingReason(recipe: SmartRecipe, readiness: SmartReadiness): SmartPending? = when (recipe) {
+    SmartRecipe.DIAMANTS_CACHES -> {
+        val left = DIAMONDS_DAYS - readiness.daysOfData
+        when {
+            readiness.listens == 0 -> SmartPending.Waiting("Écoutez de la musique : il lui faut 30 jours d’écoute pour choisir vos artistes.")
+            left > 0 -> SmartPending.Waiting("Encore $left jour(s) d’écoute : elle se fonde sur les 30 derniers jours.")
+            else -> SmartPending.Waiting("Aucun titre à proposer pour l’instant.")
+        }
+    }
+    SmartRecipe.RENDEZ_VOUS -> {
+        val left = RENDEZ_VOUS_DAYS - readiness.daysOfData
+        when {
+            readiness.listens == 0 -> SmartPending.Waiting("Écoutez de la musique : elle apprend à quelle heure revient chaque titre.")
+            left > 0 -> SmartPending.Waiting("Encore $left jour(s) d’écoute avant de connaître vos rendez-vous.")
+            else -> SmartPending.Waiting("Aucun titre ne revient encore assez souvent dans ce créneau.")
+        }
+    }
+    SmartRecipe.COUP_DE_FOUDRE -> when {
+        readiness.bestBurst >= BURST_TARGET -> null
+        readiness.listens == 0 -> SmartPending.Waiting("Réécoutez un titre qui vous plaît : il faut 10 écoutes dans les 48 h suivant sa découverte.")
+        else -> SmartPending.Waiting("Votre meilleur titre en est à ${readiness.bestBurst} écoute(s) sur $BURST_TARGET dans ses 48 premières heures.")
+    }
+    // The two-universe recipe waits for a choice, never for time.
+    SmartRecipe.TERRAIN_D_ENTENTE -> SmartPending.NeedsChoice("Cette recette demande deux artistes à relier : elle n’apparaît pas d’elle-même.")
+    // A verified recipe that simply has nothing to show right now.
+    else -> if (recipe.implemented) SmartPending.Waiting("Rien à proposer pour l’instant : elle attend encore de la matière.") else null
+}
+
+/**
+ * What to do for a recipe that is still absent, in one sentence.
+ *
+ * Kept for the screens that only need the sentence; the greyed card uses [recipePendingReason]
+ * so it can also explain a choice.
+ */
+fun recipeMissingReason(recipe: SmartRecipe, readiness: SmartReadiness): String =
+    when (val pending = recipePendingReason(recipe, readiness)) {
+        is SmartPending.Waiting -> pending.reason
+        is SmartPending.NeedsChoice -> pending.reason
+        null -> "Recette retenue au niveau du concept : sa méthode de calcul n’est pas validée, donc elle n’apparaît pas."
+    }

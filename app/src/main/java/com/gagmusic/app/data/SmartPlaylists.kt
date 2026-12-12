@@ -2,6 +2,7 @@ package com.gagmusic.app.data
 
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import java.util.UUID
 
@@ -34,12 +35,12 @@ enum class SmartRecipe(val title: String, val summary: String, val implemented: 
     ),
     DIAMANTS_CACHES(
         "Diamants Cachés",
-        "Parmi vos 10 artistes les plus écoutés sur 90 jours : les titres à 0 à 5 écoutes, et aucun depuis 14 jours. Les jamais joués sont admis.",
+        "Chez vos 15 artistes les plus écoutés sur 30 jours : leurs titres les moins écoutés, les jamais lancés compris. 50 titres au maximum, recalculés à chaque ouverture.",
         true,
     ),
     COUP_DE_FOUDRE(
         "Coup de Foudre",
-        "Des artistes que vous écoutez ou aimez, et les titres de ces artistes que GagMusic n’a jamais joués. Aucune analyse sonore.",
+        "Les titres que vous avez réécoutés au moins 10 fois dans les 48 heures qui ont suivi leur première écoute, les plus réécoutés d’abord. 50 au maximum.",
         true,
     ),
     RETOUR_DE_FLAMME(
@@ -49,7 +50,7 @@ enum class SmartRecipe(val title: String, val summary: String, val implemented: 
     ),
     RENDEZ_VOUS(
         "Rendez-Vous",
-        "Ce que vous écoutez d’habitude à cette heure-là : historique sur 90 jours, entre 2 heures avant et 2 heures après, même catégorie de jour.",
+        "Le rendez-vous du moment : quatre créneaux de 6 heures, et les titres qui reviennent dans celui-ci au moins un jour sur trois, sur 30 jours. 25 au maximum.",
         true,
     ),
     HORS_DES_RADARS(
@@ -107,6 +108,14 @@ data class SmartLibrary(
     val hidden: Set<String> = emptySet(),
     val today: LocalDate = LocalDate.now(),
     val zone: ZoneId = ZoneId.systemDefault(),
+    /**
+     * The hour the recipes are read at, in [zone].
+     *
+     * Rendez-Vous is the only one that depends on it: it serves the slot of the day the
+     * listener is in. Injected rather than read inside the computation, so the rule can be
+     * tested at eight in the morning without waiting for eight in the morning.
+     */
+    val localHour: Int = LocalTime.now(zone).hour,
 )
 
 /** One recipe applied to a library. The list is ordered as its rules produced it. */
@@ -167,28 +176,44 @@ object SmartPlaylists {
             }
 
             SmartRecipe.DIAMANTS_CACHES -> {
-                val top = library.events.filter { library.today.daysBefore(it.at, library.zone) <= 90 }
+                // The fifteen artists actually played over the last 30 days: a current taste,
+                // not a two-year-old ranking. Then their least played titles — a title never
+                // launched counts, and that is exactly what a hidden gem is.
+                val top = library.events.filter { library.today.daysBefore(it.at, library.zone) in 0..30 }
                     .mapNotNull { event -> byId[event.trackId]?.artistKey }
+                    .filter { it.isNotBlank() }
                     .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }
-                    .take(10).map { it.key }.toSet()
-                val result = all.filter { track ->
-                    track.artistKey in top && (plays[track.id] ?: 0) in 0..5 &&
-                        history[track.id].orEmpty().none { library.today.daysBefore(it, library.zone) <= 14 }
-                }.sortedByDescending { plays[it.id] ?: 0 }
-                SmartResult(spec.recipe, result.cap(),
-                    if (top.isEmpty()) "Aucun historique sur 90 jours : cette recette n’a rien à interroger."
-                    else "${top.size} artiste(s) les plus écoutés pris en compte.")
+                    .take(15).map { it.key }.toSet()
+                val result = all.filter { it.artistKey in top }
+                    // Least played first, then a fixed order so the same library always gives
+                    // the same list: an order that moves on its own would look like a bug.
+                    .sortedWith(compareBy<Track> { plays[it.id] ?: 0 }.thenBy { it.artistKey }.thenBy { it.title.normalized() })
+                SmartResult(spec.recipe, result.take(spec.params.limit ?: 50),
+                    if (top.isEmpty()) "Aucun artiste écouté sur 30 jours : cette recette n’a rien à interroger."
+                    else "${top.size} artiste(s) parmi les plus écoutés sur 30 jours · ${result.size} titre(s) à explorer.")
             }
 
             SmartRecipe.COUP_DE_FOUDRE -> {
-                // The acquired setting lets references be replaced by local choices. The app has
-                // no genre tag, so favourites and often-played names are the reference.
-                val seeds = (library.favourites.mapNotNull { id -> byId[id]?.artistKey } +
-                    all.sortedByDescending { plays[it.id] ?: 0 }.take(40).map { it.artistKey })
-                    .filter { it.isNotBlank() }.toSet()
-                val result = all.filter { it.artistKey in seeds && (plays[it.id] ?: 0) == 0 }
-                SmartResult(spec.recipe, result.cap(),
-                    if (seeds.isEmpty()) "Aucun favori ni artiste écouté pour servir de référence." else "")
+                // The burst, not the total: the ten listens that follow the first one, within
+                // forty-eight hours. A title played once a week for a year is a habit; a title
+                // played ten times in two days is what struck the listener.
+                val windowMs = 48L * 60 * 60 * 1000
+                val firstSeen = mutableMapOf<String, Long>()
+                val burst = mutableMapOf<String, Int>()
+                history.forEach { (id, times) ->
+                    val start = times.minOrNull() ?: return@forEach
+                    firstSeen[id] = start
+                    burst[id] = times.count { it - start in 0..windowMs }
+                }
+                val hits = all.mapNotNull { track -> burst[track.id]?.takeIf { it >= 10 }?.let { track to it } }
+                    .sortedWith(
+                        compareByDescending<Pair<Track, Int>> { it.second }
+                            .thenByDescending { firstSeen[it.first.id] ?: 0L },
+                    )
+                    .map { it.first }
+                SmartResult(spec.recipe, hits.take(spec.params.limit ?: 50),
+                    if (hits.isEmpty()) "Aucun titre n’a encore été écouté dix fois dans les 48 h qui ont suivi sa découverte."
+                    else "${hits.size} titre(s) écouté(s) dix fois ou plus dans leurs 48 premières heures.")
             }
 
             SmartRecipe.RETOUR_DE_FLAMME -> {
@@ -201,19 +226,36 @@ object SmartPlaylists {
             }
 
             SmartRecipe.RENDEZ_VOUS -> {
-                val hour = java.time.LocalTime.now(library.zone).hour
-                val weekend = library.today.dayOfWeek.value >= 6
-                // Events already carry their local day and hour: the history is read as it was
-                // recorded, not recomputed against a zone that may have changed since.
-                val byTrack = library.events.filter { event ->
-                    val recorded = runCatching { LocalDate.parse(event.localDate) }.getOrNull() ?: return@filter false
-                    if (java.time.temporal.ChronoUnit.DAYS.between(recorded, library.today) > 90) return@filter false
-                    val sameKind = (recorded.dayOfWeek.value >= 6) == weekend
-                    val diff = kotlin.math.abs(event.localHour - hour)
-                    sameKind && (diff <= 2 || diff >= 22)
-                }.groupingBy { it.trackId }.eachCount()
-                val result = all.filter { byTrack.containsKey(it.id) }.sortedByDescending { byTrack[it.id] ?: 0 }
-                SmartResult(spec.recipe, result.cap(), "${result.size} titre(s) reviennent à cette heure-ci.")
+                // Four slots of six hours, on the phone's clock. What is looked for is fidelity,
+                // never volume: a title has to come back on one day out of three. Counting
+                // listens instead is what Coup de Foudre does — the two must not say the same.
+                val slot = library.localHour.coerceIn(0, 23) / 6
+                val from = slot * 6
+                val until = from + 6
+                // Days of data, capped at the thirty-day window: a library read on its first
+                // day cannot ask a title to come back ten times.
+                val oldest = library.events.maxOfOrNull { library.today.daysBefore(it.at, library.zone) } ?: -1L
+                val availableDays = (oldest + 1).coerceIn(0L, 30L)
+                val required = ((availableDays + 2) / 3).toInt().coerceAtLeast(1)
+                val days = mutableMapOf<String, MutableSet<String>>()
+                val playsThere = mutableMapOf<String, Int>()
+                library.events.forEach { event ->
+                    if (event.localHour !in from until until) return@forEach
+                    if (library.today.daysBefore(event.at, library.zone) !in 0..30) return@forEach
+                    if (byId[event.trackId] == null) return@forEach
+                    days.getOrPut(event.trackId) { mutableSetOf() }.add(event.localDate)
+                    playsThere[event.trackId] = (playsThere[event.trackId] ?: 0) + 1
+                }
+                val result = days.entries
+                    .filter { (_, seen) -> seen.size >= required }
+                    .sortedWith(
+                        compareByDescending<Map.Entry<String, MutableSet<String>>> { it.value.size }
+                            .thenByDescending { playsThere[it.key] ?: 0 },
+                    )
+                    .mapNotNull { (id, _) -> byId[id] }
+                SmartResult(spec.recipe, result.take(spec.params.limit ?: 25),
+                    "${from} h – ${until} h · au moins un jour sur trois" +
+                        if (availableDays > 0) " ($required jour(s) sur $availableDays)" else "")
             }
 
             SmartRecipe.HORS_DES_RADARS -> {

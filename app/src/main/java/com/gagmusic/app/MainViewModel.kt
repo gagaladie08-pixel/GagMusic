@@ -33,6 +33,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+
+/** Forty-eight hours: the window a coup de foudre has to happen in. */
+private const val BURST_WINDOW_MS = 48L * 60 * 60 * 1000
 import kotlinx.coroutines.launch
 
 private const val SOURCE_PLAYLIST = "source_playlist"
@@ -483,7 +486,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun smartStateFlow(): Flow<SmartState> = combine(repository.library, repository.data) { library, data ->
-        SmartState(library.tracks, data.favorites, data.events, data.hidden, data.catalog)
+        SmartState(
+            library.tracks, data.favorites, data.events, data.hidden, data.catalog,
+            slot = java.time.LocalTime.now().hour / 6,
+        )
     }.distinctUntilChanged()
 
     /**
@@ -497,6 +503,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val events: List<ListenEvent>,
         val hidden: Set<String>,
         val catalog: CatalogChoices,
+        /** The six-hour slot of the day: Rendez-Vous changes with it, nothing else does. */
+        val slot: Int = 0,
     )
 
     private var smartCache: Pair<SmartState, Map<SmartRecipe, SmartResult>>? = null
@@ -515,7 +523,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun smartState(): SmartState {
         val data = repository.data.value
-        return SmartState(repository.library.value.tracks, data.favorites, data.events, data.hidden, data.catalog)
+        return SmartState(
+            repository.library.value.tracks, data.favorites, data.events, data.hidden, data.catalog,
+            slot = java.time.LocalTime.now().hour / 6,
+        )
     }
 
     /**
@@ -534,9 +545,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             events = state.events,
             albums = albumGroups(playable, state.catalog),
             hidden = state.hidden,
+            localHour = state.slot * 6 + 3,
         )
         libraryCache = state to library
         return library
+    }
+
+    /** A recipe shown greyed: verified, but not ready to produce anything yet. */
+    data class SmartPendingCard(val recipe: SmartRecipe, val pending: SmartPending) {
+        val title: String get() = recipe.title
+        val reason: String get() = when (pending) {
+            is SmartPending.Waiting -> pending.reason
+            is SmartPending.NeedsChoice -> pending.reason
+        }
     }
 
     /** One card of the playlists screen: a recipe, what it holds, and the row that pins it. */
@@ -586,6 +607,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * a card that would open on an empty list is never drawn. Nothing is named and nothing is
      * created here; a row only exists once the user opened or pinned the card.
      */
+    /**
+     * The recipes that exist or will exist, ready or not.
+     *
+     * Every verified recipe gets an entry: the ready ones show their tracks, the others show
+     * nothing but their reason, greyed at the end of the grid. A recipe still at concept level
+     * is absent — its method is not validated, and a greyed card for it would be the dead list
+     * of concepts the user rejected.
+     */
+    fun smartPending(): List<SmartPendingCard> {
+        val readiness = smartReadiness()
+        return SmartRecipe.available.mapNotNull { recipe ->
+            if (recipeAvailable(recipe, readiness)) null
+            else recipePendingReason(recipe, readiness)?.let { SmartPendingCard(recipe, it) }
+        }
+    }
+
     fun smartCards(table: Map<SmartRecipe, SmartResult>): List<SmartCard> {
         adoptLegacyRecipes(table)
         val readiness = smartReadiness()
@@ -639,6 +676,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // Indexed, not scanned: this runs on every redraw of the playlists tab.
         val playableIds = playable.mapTo(HashSet()) { it.id }
         val played = local.events.mapNotNullTo(HashSet()) { event -> event.trackId.takeIf { it in playableIds } }
+        val today = java.time.LocalDate.now()
+        val daysOfData = local.events.maxOfOrNull { event ->
+            runCatching { today.toEpochDay() - java.time.LocalDate.parse(event.localDate).toEpochDay() }.getOrDefault(0L)
+        }?.let { (it + 1).coerceAtMost(30L).toInt() } ?: 0
+        // Best burst of one title: how many listens fall inside the forty-eight hours that
+        // followed its own first listen. That is what Coup de Foudre measures, so it is what
+        // decides whether that card is ready.
+        val bestBurst = local.events.groupBy { it.trackId }.values.maxOfOrNull { times ->
+            val start = times.minOf { it.at }
+            times.count { it.at - start in 0..BURST_WINDOW_MS }
+        } ?: 0
         return SmartReadiness(
             playable = playable.size,
             listened = played.size,
@@ -646,6 +694,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             favourites = local.favorites.count { id -> id in playableIds },
             releases = shared.albums.size,
             artists = playable.map { it.artistKey }.filter { it.isNotBlank() }.distinct().size,
+            daysOfData = daysOfData,
+            bestBurst = bestBurst,
         )
     }
 
