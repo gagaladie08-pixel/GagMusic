@@ -167,7 +167,7 @@ class GagDatabase(context: Context, name: String = "GagMusic.db") : SQLiteOpenHe
      * recipe: same row, same id, same pin. A list that still references tracks is left alone
      * here; the view model only adopts it when its content is exactly what the recipe computes.
      */
-    fun adoptEmptyRecipeLists(): Int {
+    fun adoptEmptyRecipeLists(liveIds: Set<String> = emptySet()): Int {
         val byName = SmartRecipe.available.associateBy { it.title.normalized() }
         val rows = readableDatabase.rawQuery("SELECT id,name,tracks FROM playlists WHERE recipe IS NULL", null).use { c ->
             buildList { while (c.moveToNext()) add(Triple(c.getString(0), c.getString(1), c.getString(2))) }
@@ -175,8 +175,13 @@ class GagDatabase(context: Context, name: String = "GagMusic.db") : SQLiteOpenHe
         var adopted = 0
         rows.forEach { (id, name, tracks) ->
             val recipe = byName[name.normalized()] ?: return@forEach
+            // Some of these shells were saved with one or more references rather than none,
+            // and the tracks they point to no longer exist: they are empty all the same. The
+            // library state is not known here, so the test is "no reference at all", which is
+            // the safe reading — a shell that still holds a real file keeps its own content.
             val ids = runCatching { JSONArray(tracks) }.getOrNull() ?: return@forEach
-            if (ids.length() != 0) return@forEach
+            val stillHoldsAFile = (0 until ids.length()).any { ids.optString(it) in liveIds }
+            if (stillHoldsAFile) return@forEach
             adoptAsRecipe(id, recipe)
             adopted++
         }

@@ -54,7 +54,7 @@ class MusicRepository(private val context: Context, private val scope: Coroutine
             dataMutex.withLock {
                 // Empty shells left behind by the earlier tour carry a recipe's name with no
                 // recipe: give them back their recipe before anything reads the screen.
-                runCatching { database.adoptEmptyRecipeLists() }
+                runCatching { database.adoptEmptyRecipeLists(_library.value.tracks.mapTo(HashSet()) { it.id }) }
                 updateLocalData()
             }
             loadIndex()
