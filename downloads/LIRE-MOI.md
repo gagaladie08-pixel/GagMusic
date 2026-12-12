@@ -1,4 +1,4 @@
-# GagMusic 0.8.12
+# GagMusic 0.8.13
 
 Le lien direct ne peut pas fonctionner : le dépôt est **privé**, et GitHub répond 404 à
 toute URL de fichier brut sans session. Un dépôt privé n'a pas de téléchargement public,
@@ -6,10 +6,10 @@ c'est une limite de GitHub, pas un bug de cette version.
 
 Deux façons de récupérer l'APK, toutes deux vérifiables :
 
-1. **Depuis l'espace de travail** : le fichier `downloads/GagMusic-0.8.12.zip` est déjà là,
+1. **Depuis l'espace de travail** : le fichier `downloads/GagMusic-0.8.13.zip` est déjà là,
    il n'y a rien à télécharger.
 2. **Depuis GitHub, connecté** : dans l'arborescence du dépôt, ouvrez le dossier
-   `downloads/`, cliquez sur `GagMusic-0.8.12.zip`, puis sur le bouton de téléchargement de
+   `downloads/`, cliquez sur `GagMusic-0.8.13.zip`, puis sur le bouton de téléchargement de
    la page (l'icône « Download raw file »). C'est une session GitHub authentifiée qui sert
    le fichier, donc seul votre compte peut le lire.
 
@@ -18,56 +18,48 @@ répondent 404 sans lui, même connecté dans le navigateur.
 
 | Élément | Valeur |
 |---|---|
-| ZIP | `GagMusic-0.8.12.zip` |
-| APK dedans | `GagMusic-0.8.12-debug.apk` |
-| Taille du ZIP | 53440801 octets |
-| Taille de l'APK | 90 313 186 octets |
-| SHA-256 de l'APK | `0c584a8ef1885c503a8a72cdf4df6c5309ab6a94a87833456ea201f8d14629de` |
-| versionCode / versionName | 28 / 0.8.12 |
+| ZIP | `GagMusic-0.8.13.zip` |
+| APK dedans | `GagMusic-0.8.13-debug.apk` |
+| Taille du ZIP | 53456321 octets |
+| Taille de l'APK | 90 329 569 octets |
+| SHA-256 de l'APK | `d98e70d8f02dcd7115e997f0547a59c660c81970ef0cfc4f76ae3963478d0ddd` |
+| versionCode / versionName | 29 / 0.8.13 |
 | Signature | clé de test publique `CN=GagMusic Test Key` (empreinte SHA-256 `29:ED:92:05:6F:E6:BB:F5:73:3F:59:D3:74:F0:9F:81:47:29:76:D8:58:25:6B:E6:94:E2:3B:30:9E:CF:D9:D8`) |
 
-SHA-256 du ZIP livré (`downloads/GagMusic-0.8.12.zip`) :
-`40a08522ec5257359297be0cb510588224edca1e62331bcd5ffeaa21c15afe75`.
+SHA-256 du ZIP livré (`downloads/GagMusic-0.8.13.zip`) :
+`07a441ec9a4a30e284caaea41737162ccc72d172dd0f1df849d248e9d5ba4bf0`.
 
 L'empreinte à contrôler est celle de l'**APK** : c'est elle qui identifie le programme
-installé. Celle du ZIP dépend de l'emballage — le ZIP contient ce fichier, donc son empreinte
-ne peut pas y figurer ; elle est publiée ici, à côté du fichier.
+installé.
 
 ## Ce qui change
 
-Cette version répare les playlists intelligentes : la capture du 11 décembre montrait des
-cartes en double et un écran qui ne répondait plus.
+Trois recettes ont été redéfinies, et les cartes non disponibles se montrent enfin.
 
-- **Chaque recette n'a plus qu'une carte (0.8.12).** Elle apparaissait deux fois : la carte
-  vivante avec son vrai nombre de titres, et une ancienne liste laissée par le premier
-  parcours, vide et sans badge (« Retour de Flamme · 0 titres »). Une liste enregistrée n'est
-  qu'un support d'épingle, de couverture et de position ; elle n'est plus dessinée.
-- **Les anciennes listes reviennent à leur recette (0.8.12).** Celles que l'ancien parcours
-  avait laissées vides, nommées comme une recette, reprennent leur recette au démarrage. Une
-  liste qui contient des titres n'est reprise que si son contenu est exactement ce que la
-  recette calcule ; sinon elle reste votre liste, intacte.
-- **L'écran ne se fige plus (0.8.12).** Le calcul complet de chaque recette — regroupement
-  des albums, balayage de l'historique — se faisait pour chaque carte pendant l'affichage, et
-  deux recettes cherchaient dans toute la bibliothèque pour chaque écoute. Il se fait
-  maintenant une fois, en arrière-plan, et l'écran ne fait que lire un résultat déjà prêt.
-- **Aucune carte qui ouvre sur du vide (0.8.12).** Une recette n'apparaît que si elle rend au
-  moins un titre : « Retour de Flamme · 0 titres » ne peut plus exister. La décision se prend
-  sur le résultat, plus sur les seuls compteurs.
-- **Une recette n'accepte plus de morceaux (0.8.12).** « Ajouter à une playlist » ne propose
-  que les playlists classiques : une intelligente ne stocke aucun fichier, elle recalculerait
-  le titre ajouté et le ferait disparaître.
-- **Pas de nom à choisir, pas de bouton à chercher (0.8.11).** Une playlist intelligente
-  porte le nom de sa recette et apparaît d'elle-même dès que votre bibliothèque a de quoi la
-  remplir. Elle disparaît d'elle-même si ces conditions ne tiennent plus.
-- **Six recettes restent invisibles (0.8.11).** Passerelle, Odyssée Nova, Caméléon, Atlas Nova,
-  Résonance et Fil Rouge n'ont pas de méthode de calcul validée : aucune ne s'affiche, même
-  vide. Terrain d'Entente attend vos deux références.
-- **Une intelligente ne se modifie pas (0.8.11).** Sur son écran : ni renommage, ni
-  duplication, ni suppression. Les playlists classiques gardent tout cela.
-- **L'Accueil suit (0.8.11).** Une recette épinglée s'y retrouve avec son vrai nombre de
-  titres.
-- **La bonne fenêtre s'ouvre (0.8.10).** Le bouton « Intelligente » menait à un écran mort
-  qui annonçait « 17 concepts, pas encore générés ». Il est supprimé.
+- **Rendez-Vous suit vos créneaux (0.8.13).** La journée est coupée en quatre tranches de
+  six heures, calées sur l'heure du téléphone. Dans la tranche en cours, la liste retient les
+  titres qui reviennent **au moins un jour sur trois** — pas ceux que vous écoutez le plus,
+  mais ceux qui reviennent le plus souvent. 25 titres au maximum, et la carte n'apparaît
+  qu'après **15 jours** d'écoute. Son titre dit le créneau : « Rendez-Vous · 6 h – 12 h ».
+- **Coup de Foudre mesure enfin une intensité (0.8.13).** Ce sont les titres que vous avez
+  réécoutés **au moins 10 fois dans les 48 heures** qui ont suivi leur première écoute, les
+  plus réécoutés d'abord, 50 au maximum. Un titre écouté une fois par semaine pendant un an
+  n'est plus un coup de foudre : c'est une habitude. La règle ne regarde plus vos artistes ni
+  vos cœurs, elle regarde ce que vous faites.
+- **Diamants Cachés parle de vos goûts du moment (0.8.13).** Vos **15 artistes les plus
+  écoutés sur 30 jours**, et chez eux leurs titres **les moins écoutés** — les jamais lancés
+  compris, c'est là que sont les vrais trésors. 50 au maximum, recalculés à chaque ouverture.
+  La carte n'apparaît qu'après **30 jours** d'écoute.
+- **Les cartes qui ne sont pas prêtes se montrent (0.8.13).** Une recette validée mais pas
+  encore disponible apparaît en **grisé, en fin d'onglet**, avec sa raison chiffrée :
+  « Encore 12 jours d'écoute », « Votre meilleur titre en est à 7 écoutes sur 10 ». Plus de
+  silence : vous savez toujours ce qui manque et combien de temps il reste.
+- **Les six recettes non validées n'ont aucune carte (0.8.13).** Passerelle, Odyssée Nova,
+  Caméléon, Atlas Nova, Résonance et Fil Rouge restent invisibles, grisées comprises : leur
+  méthode de calcul n'existe pas encore.
+- **Les filtres séparent vraiment (0.8.13).** « Toutes », « Classiques » et « Intelligentes »
+  ne se chevauchent plus, et le troisième bouton n'est plus rogné : la rangée défile
+  latéralement au lieu de couper son dernier libellé.
 - **L'écran s'ouvre tout seul quand il s'éteint (0.8.9).** Pendant la lecture, si le morceau a
   des paroles synchronisées, l'écran de veille se pose sur le verrouillage dès que la dalle
   s'éteint. Réglages → Paroles en veille → « Dès que l'écran s'éteint pendant la lecture ».
