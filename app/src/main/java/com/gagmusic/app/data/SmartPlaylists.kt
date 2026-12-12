@@ -233,8 +233,15 @@ object Constellation {
             // Newest first, so the most recent fork is resumed before older ones.
             var guard = 0
             while (guard++ < 5_000) {
-                val next = w.heard.lastOrNull { name -> at[name].orEmpty().any { it.track.id !in w.used } } ?: break
+                // Only a name that can still reach somebody NEW is worth going back to: a bridge
+                // already emptied of new names would loop forever without adding a title.
+                val next = w.heard.lastOrNull { name ->
+                    at[name].orEmpty().any { bridge -> bridge.track.id !in w.used && w.fresh(bridge).isNotEmpty() }
+                } ?: break
+                val before = w.path.size
                 descends(w, at, next)
+                // No progress means that name is exhausted: leave it out rather than spin on it.
+                if (w.path.size == before) break
             }
             return w
         }
@@ -284,17 +291,24 @@ object Constellation {
             }
             if (options.isEmpty()) return
             val chosen = options.maxByOrNull { bridge ->
-                val fresh = w.fresh(bridge)
-                val ahead = fresh.count { name -> at[name].orEmpty().any { it.track.id !in w.used && it !== bridge && w.fresh(it).isNotEmpty() } }
-                // The next step first, then a quiet preference for a two-person feat: a trio reads
-                // like a reunion, a duo reads like a conversation.
+                // The walk only follows ONE name — the first new one — so the look-ahead is read
+                // there. Counting every name of a trio made the trio win over a duo that led on,
+                // and that was measured to cut a four-title chain down to three.
+                val next = w.fresh(bridge).firstOrNull()
+                val ahead = next?.let { name ->
+                    at[name].orEmpty().count { other -> other.track.id !in w.used && other !== bridge && w.fresh(other).isNotEmpty() }
+                } ?: 0
+                // Then a quiet preference for a two-person feat: a trio reads like a reunion, a
+                // duo reads like a conversation.
                 ahead * 10 + if (bridge.names.size == 2) 1 else 0
             } ?: return
+            // Read BEFORE the names are marked as heard, then followed: the walk continues from
+            // the first new name and the others wait as crossroads.
+            val step = w.fresh(chosen).firstOrNull() ?: return
             w.used += chosen.track.id
             w.path += chosen.track
             w.fresh(chosen).forEach { w.heard += it }
-            // The first new name is the one the walk follows; the others wait as crossroads.
-            cursor = w.fresh(chosen).firstOrNull() ?: return
+            cursor = step
         }
     }
 }

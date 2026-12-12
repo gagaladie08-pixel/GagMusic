@@ -25,7 +25,7 @@ class SmartPresenceTest {
     /** A library used long enough for every dated recipe, with a title that struck once. */
     private val used = SmartReadiness(
         playable = 40, listened = 25, listens = 120, favourites = 6, releases = 12, artists = 9,
-        daysOfData = 30, bestBurst = BURST_TARGET,
+        daysOfData = 30, bestBurst = BURST_TARGET, feats = 6,
     )
 
     @Test
@@ -58,9 +58,13 @@ class SmartPresenceTest {
     }
 
     @Test
-    fun `constellation exige deux artistes pour tracer un parcours`() {
-        assertFalse(recipeAvailable(SmartRecipe.CONSTELLATION, used.copy(artists = 1)))
-        assertTrue(recipeAvailable(SmartRecipe.CONSTELLATION, used.copy(artists = 2)))
+    fun `constellation exige un feat et pas seulement des artistes`() {
+        // A library of three thousand solo titles has thousands of artists and not one bridge:
+        // the card must stay away instead of opening on an empty walk.
+        assertFalse(recipeAvailable(SmartRecipe.CONSTELLATION, used.copy(feats = 0)))
+        assertTrue(recipeAvailable(SmartRecipe.CONSTELLATION, used.copy(feats = 1)))
+        val pending = recipePendingReason(SmartRecipe.CONSTELLATION, used.copy(feats = 0)) as SmartPending.Waiting
+        assertTrue(pending.reason.contains("feat"))
     }
 
     @Test

@@ -35,6 +35,8 @@ class SmartPlaylistsTest {
     /** A feat: one file, two artists in its tag, the split being the app's own reading. */
     private fun feat(id: String, title: String, vararg artists: String): Track =
         track(id, artists.first(), title).copy(
+            // The tag keeps the whole list, as a real file does, and the split credits are the
+            // ones the catalogue derives from it.
             artist = artists.joinToString(", "),
             credits = artists.map { ArtistCredit(it) },
         )
@@ -288,18 +290,19 @@ class SmartPlaylistsTest {
     }
 
     @Test
-    fun `un artiste deja decouvert ne revient jamais`() {
-        // Lola is already in the chain, so the Lola/India title is only a crossroads: it brings
-        // India, and no title may bring Lola a second time.
+    fun `un feat qui ne relie que des noms deja trouves ne se joue jamais`() {
+        // The rule, in its strongest form: a bridge must bring somebody new. Once Alpha, Lola
+        // and Mike are in the chain, the Mike/Lola title names two people already found — it is
+        // not a step any more, so it stays out and the walk stops where the novelty stops.
         val songs = listOf(
             feat("1", "A/L", "Alpha", "Lola"),
             feat("2", "L/I", "Lola", "India"),
             feat("3", "A/M", "Alpha", "Mike"),
-            feat("4", "M/L", "Mike", "Lola"),   // renvoie vers un nom deja vu
+            feat("4", "M/L", "Mike", "Lola"),   // les deux noms sont deja connus
         )
         val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.CONSTELLATION), library(songs))
-        // Every title still brings somebody new, so all four can be played once.
-        assertEquals(4, result.tracks.map { it.id }.distinct().size)
+        assertTrue("ce feat n amene personne de neuf", result.tracks.none { it.id == "4" })
+        assertEquals(3, result.tracks.size)
     }
 
     // ---- Panorama ------------------------------------------------------------------
