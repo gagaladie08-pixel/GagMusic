@@ -572,6 +572,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             favourites = state.favourites,
             events = state.events,
             albums = albumGroups(playable, state.catalog),
+            choices = state.catalog,
             hidden = state.hidden,
             localHour = state.slot * 6 + 3,
         )
@@ -711,6 +712,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // Best burst of one title: how many listens fall inside the forty-eight hours that
         // followed its own first listen. That is what Coup de Foudre measures, so it is what
         // decides whether that card is ready.
+        // A constellation cannot exist without a feat, and counting the bridges is also the
+        // cheapest way to know: the same scan answers readiness and the greyed card, so the
+        // recipe is never announced on a library where its only promise is impossible.
+        val feats = Constellation.bridges(playable, local.catalog).size
         val bestBurst = local.events.groupBy { it.trackId }.values.maxOfOrNull { times ->
             val start = times.minOf { it.at }
             times.count { it.at - start in 0..BURST_WINDOW_MS }
@@ -724,6 +729,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             artists = playable.map { it.artistKey }.filter { it.isNotBlank() }.distinct().size,
             daysOfData = daysOfData,
             bestBurst = bestBurst,
+            feats = feats,
         )
     }
 

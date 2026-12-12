@@ -33,6 +33,8 @@ data class SmartReadiness(
     val daysOfData: Int = 0,
     /** Best burst of one title: listens within the 48 hours that followed its first one. */
     val bestBurst: Int = 0,
+    /** Titles credited to two people or more: what a constellation travels on. */
+    val feats: Int = 0,
 )
 
 /** Days of history a recipe needs before it can even be counted. */
@@ -58,7 +60,7 @@ fun recipeAvailable(recipe: SmartRecipe, readiness: SmartReadiness): Boolean = w
     SmartRecipe.RENDEZ_VOUS -> readiness.listens > 0 && readiness.daysOfData >= RENDEZ_VOUS_DAYS
     SmartRecipe.HORS_DES_RADARS -> readiness.artists > 0 && readiness.listens > 0 && readiness.daysOfData >= HORS_DES_RADARS_DAYS
     SmartRecipe.PANORAMA -> readiness.releases > 0
-    SmartRecipe.CONSTELLATION -> readiness.artists > 1
+    SmartRecipe.CONSTELLATION -> readiness.feats > 0
     SmartRecipe.BACKSTAGE_PASS -> readiness.playable > 0
     // Two references must be chosen: it cannot appear on its own, only once its settings exist.
     SmartRecipe.TERRAIN_D_ENTENTE -> false
@@ -111,6 +113,11 @@ private fun pendingReasonOf(recipe: SmartRecipe, readiness: SmartReadiness): Sma
         readiness.listens == 0 -> SmartPending.Waiting("Réécoutez un titre qui vous plaît : il faut 10 écoutes dans les 48 h suivant sa découverte.")
         else -> SmartPending.Waiting("Votre meilleur titre en est à ${readiness.bestBurst} écoute(s) sur $BURST_TARGET dans ses 48 premières heures.")
     }
+    SmartRecipe.CONSTELLATION -> SmartPending.Waiting(
+        if (readiness.feats == 0 && readiness.playable > 0)
+            "Aucun feat dans votre bibliothèque : elle relie deux artistes, et un titre solo n’est pas un pont."
+        else "Rien à relier pour l’instant : elle attend un premier feat.",
+    )
     SmartRecipe.HORS_DES_RADARS -> {
         val left = HORS_DES_RADARS_DAYS - readiness.daysOfData
         when {

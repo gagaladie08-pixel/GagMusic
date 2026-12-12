@@ -32,6 +32,13 @@ class SmartPlaylistsTest {
                         albums: List<AlbumGroup> = emptyList(), hour: Int = 9) =
         SmartLibrary(tracks, favourites, events, albums, today = today, zone = zone, localHour = hour)
 
+    /** A feat: one file, two artists in its tag, the split being the app's own reading. */
+    private fun feat(id: String, title: String, vararg artists: String): Track =
+        track(id, artists.first(), title).copy(
+            artist = artists.joinToString(", "),
+            credits = artists.map { ArtistCredit(it) },
+        )
+
     // ---- Diamants Cachés -----------------------------------------------------------
 
     @Test
@@ -207,6 +214,92 @@ class SmartPlaylistsTest {
         val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.HORS_DES_RADARS), library(songs, events))
         assertEquals(12, result.tracks.map { it.artist }.distinct().size)
         assertTrue(result.note.contains("Égalité"))
+    }
+
+    // ---- Constellation --------------------------------------------------------------
+
+    @Test
+    fun `la constellation suit le trajet du feat au feat`() {
+        // The listener's own example, shortened: Gaga/Ari, then Ari/Nicki, then Nicki/Riri.
+        // Each title must be credited to two people, and the chain must walk through them.
+        val songs = listOf(
+            feat("1", "Rain on Me", "Lady Gaga", "Ariana Grande"),
+            feat("2", "Side to Side", "Ariana Grande", "Nicki Minaj"),
+            feat("3", "Fly", "Nicki Minaj", "Rihanna"),
+            track("4", "Umbrella", "Rihanna"),              // solo : jamais un pont
+            feat("5", "Nulle part", "Rihanna", "SZA"),
+        )
+        val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.CONSTELLATION), library(songs))
+        // Everything is reachable, so every feat is played, and the solo title never is.
+        assertEquals(4, result.tracks.size)
+        assertTrue("Umbrella n a rien a faire la", result.tracks.none { it.id == "4" })
+        assertTrue(result.note.contains("constellation"))
+    }
+
+    @Test
+    fun `un feat a trois ouvre deux chemins`() {
+        // Nicki meets both Jessie J and Riri in one title; the branch that leaves Nicki and the
+        // one that comes back to her must both be played.
+        // Ari/Nicki is played by both of them, so Nicki carries Ari's step as well: the trio then
+        // only has Jessie J left to open, and the branch is the difference being pinned here.
+        val songs = listOf(
+            feat("1", "Ari/Nicki", "Ariana Grande", "Nicki Minaj"),
+            feat("2", "Bang Bang", "Ariana Grande", "Nicki Minaj", "Jessie J"),
+            feat("3", "Price Tag", "Jessie J", "B.o.B"),
+            feat("4", "Fly", "Nicki Minaj", "Rihanna"),
+        )
+        val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.CONSTELLATION), library(songs))
+        assertEquals(4, result.tracks.size)
+    }
+
+    @Test
+    fun `un titre solo n est jamais un pont`() {
+        val songs = listOf(track("1", "Halo", "Beyonce"), track("2", "Umbrella", "Rihanna"))
+        val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.CONSTELLATION), library(songs))
+        assertEquals(0, result.tracks.size)
+        assertTrue(result.note.contains("Aucun feat"))
+    }
+
+    @Test
+    fun `un feat ecrit dans le titre est lu, un titre ordinaire ne l est pas`() {
+        val songs = listOf(
+            track("1", "Emotion (feat. Destiny's Child)", "Mariah Carey"),
+            track("2", "Feather", "Sabrina Carpenter"),
+        )
+        val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.CONSTELLATION), library(songs))
+        assertEquals(listOf("1"), result.tracks.map { it.id })
+    }
+
+    @Test
+    fun `chaque ile de feats donne sa constellation`() {
+        // Two unconnected duos: one long chain and one isolated. Both must appear, the longest
+        // first, because a library is never a single network and throwing the rest away was the
+        // one thing the listener refused.
+        val songs = listOf(
+            feat("1", "A/B", "Alpha", "Bravo"),
+            feat("2", "B/C", "Bravo", "Charlie"),
+            feat("3", "C/D", "Charlie", "Delta"),
+            feat("4", "X/Y", "Xray", "Yankee"),
+        )
+        val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.CONSTELLATION), library(songs))
+        assertEquals(4, result.tracks.size)
+        assertEquals("la plus longue en tete", listOf("1", "2", "3"), result.tracks.take(3).map { it.id })
+        assertTrue(result.note.contains("2 constellation"))
+    }
+
+    @Test
+    fun `un artiste deja decouvert ne revient jamais`() {
+        // Lola is already in the chain, so the Lola/India title is only a crossroads: it brings
+        // India, and no title may bring Lola a second time.
+        val songs = listOf(
+            feat("1", "A/L", "Alpha", "Lola"),
+            feat("2", "L/I", "Lola", "India"),
+            feat("3", "A/M", "Alpha", "Mike"),
+            feat("4", "M/L", "Mike", "Lola"),   // renvoie vers un nom deja vu
+        )
+        val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.CONSTELLATION), library(songs))
+        // Every title still brings somebody new, so all four can be played once.
+        assertEquals(4, result.tracks.map { it.id }.distinct().size)
     }
 
     // ---- Panorama ------------------------------------------------------------------

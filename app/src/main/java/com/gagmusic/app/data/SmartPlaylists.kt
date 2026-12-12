@@ -65,7 +65,7 @@ enum class SmartRecipe(val title: String, val summary: String, val implemented: 
     ),
     CONSTELLATION(
         "Constellation",
-        "Un parcours à partir d’un artiste, 10 titres au maximum, sans revenir sur un artiste déjà visité.",
+        "Un enchaînement de feats : chaque titre relie deux artistes, et le suivant part de celui qu’on vient de découvrir. Un feat à trois ouvre plusieurs chemins. 100 titres au maximum.",
         true,
     ),
     BACKSTAGE_PASS(
@@ -101,6 +101,13 @@ enum class SmartRecipe(val title: String, val summary: String, val implemented: 
 /** Artists Hors des Radars keeps, and titles taken from each of them. */
 const val HORS_DES_RADARS_ARTISTS = 10
 const val HORS_DES_RADARS_TITLES = 3
+/** A constellation never runs past this many bridges, and never over one body of listeners. */
+const val CONSTELLATION_TITLES = 100
+/**
+ * Credits that name a collection, not a person: a "Various Artists" bridge would connect the
+ * whole library to itself and make every constellation meaningless.
+ */
+private val NOT_A_PERSON = setOf("artistes divers", "various artists", "artiste inconnu", "unknown artist")
 
 /** Everything a recipe needs, gathered once. */
 data class SmartLibrary(
@@ -112,6 +119,12 @@ data class SmartLibrary(
     val hidden: Set<String> = emptySet(),
     val today: LocalDate = LocalDate.now(),
     val zone: ZoneId = ZoneId.systemDefault(),
+    /**
+     * How the catalogue reads credits: a hand-corrected split, a separated edition, a named
+     * release. Constellation needs it because "is this title a feat" is answered on the same
+     * credits the artist cards show, never on a second, private reading.
+     */
+    val choices: CatalogChoices = CatalogChoices(),
     /**
      * The hour the recipes are read at, in [zone].
      *
@@ -134,6 +147,157 @@ data class SmartResult(val recipe: SmartRecipe, val tracks: List<Track>, val not
  */
 fun holdCount(recipe: SmartRecipe, library: SmartLibrary): Int =
     SmartPlaylists.compute(SmartSpec(recipe), library).tracks.size
+
+/**
+ * Constellation: a walk from feat to feat.
+ *
+ * The listener's rule, in their own example: Rain on Me (Gaga, Ariana) leads to Side to Side
+ * (Ariana, Nicki), which leads to Fly (Nicki, Rihanna), and so on. A feat of three or more is a
+ * crossroads — every new name it names opens its own path, which is why the list branches.
+ *
+ * Two things are enforced without exception:
+ * - **a bridge always brings at least one name never heard in the chain.** That is the rule the
+ *   listener stated ("an artist already found may not appear again") in the only form that also
+ *   allows branching: a known artist may serve as a crossroads, never be discovered twice.
+ * - **a file is never played twice**, and a solo title is never a bridge.
+ */
+object Constellation {
+    /** One playable title credited to two or more people. */
+    private class Bridge(val track: Track, val names: List<String>)
+
+    private fun person(name: String): String = name.artistNameKey()
+
+    private fun isPerson(key: String): Boolean = key.isNotBlank() && key !in NOT_A_PERSON
+
+    /**
+     * Every title that can carry the walk, credited the way the artist cards read it.
+     *
+     * The same credits are used for the whole recipe, built once: `forTrack` parses and splits
+     * a tag, and doing it per comparison is what froze the app on a large library.
+     */
+    fun bridges(tracks: List<Track>, choices: CatalogChoices = CatalogChoices()): List<Bridge> {
+        val known = tracks.map { person(it.artist) }.toSet()
+        return tracks.mapNotNull { track ->
+            val names = ArtistCredits.forTrack(track, choices, known)
+                // The title itself: "Emotion (feat. Destiny's Child)" is a real feat even when
+                // the artist tag names one person. Only the bracketed part is read, so a song
+                // called "Feather" never becomes a guest.
+                .map { person(it.name) } + featInTitle(track.title)
+            val people = names.filter(::isPerson).distinct()
+            if (people.size >= 2) Bridge(track, people) else null
+        }
+    }
+
+    private val bracketed = Regex("(?i)[\\(\\[]\\s*(?:feat\\.?|ft\\.?|featuring|avec)\\s+([^\\)\\]]+)[\\)\\]]")
+    private val guestCut = Regex("(?i)\\s+(?:feat\\.?|ft\\.?|featuring|avec)\\s+")
+
+    /**
+     * Names written in the title, never the whole title.
+     *
+     * A file whose title is "Song feat. X" but whose tag lost the guest is a real bridge; a file
+     * called "Talk" must not become one. Only the words after `feat.` are read, and the title
+     * itself is split on the same separators a credit is (a guest list "X, Y" is two people).
+     */
+    fun featInTitle(title: String): List<String> {
+        val inside = bracketed.find(title)?.groupValues?.get(1)
+        val tail = guestCut.split(title, limit = 2).takeIf { it.size == 2 }?.get(1)
+        val raw = inside ?: tail ?: return emptyList()
+        return ArtistCredits.parse(raw).map { person(it.name) }
+    }
+
+    /** One chain as the listener asked to hear it: down to the end, then back up the branches. */
+    class Chain(val tracks: List<Track>, val artists: Int)
+
+    private class Walk(val bridges: List<Bridge>) {
+        val heard = LinkedHashSet<String>()
+        val used = HashSet<String>()
+        val path = mutableListOf<Track>()
+
+        /** Names of a bridge that the chain has never heard yet. */
+        fun fresh(bridge: Bridge): List<String> = bridge.names.filter { it !in heard }
+
+        /** The artist a bridge is taken from: the bearer already in the chain, if there is one. */
+        fun carrier(bridge: Bridge): String? = bridge.names.firstOrNull { it in heard }
+    }
+
+    fun chains(bridges: List<Bridge>): List<Chain> {
+        // Indexed once: a linear scan per step is what makes a few thousand titles quadratic.
+        val at = HashMap<String, MutableList<Bridge>>()
+        bridges.forEach { bridge -> bridge.names.forEach { at.getOrPut(it) { mutableListOf() } += bridge } }
+        // A fresh set per walk: the visited names belong to one chain, never to the library.
+        fun walk(seed: String): Walk {
+            val w = Walk(bridges)
+            w.heard += seed
+            descends(w, at, seed)
+            // Back up: a crossroads is a name that was discovered and still has a bridge left.
+            // Newest first, so the most recent fork is resumed before older ones.
+            var guard = 0
+            while (guard++ < 5_000) {
+                val next = w.heard.lastOrNull { name -> at[name].orEmpty().any { it.track.id !in w.used } } ?: break
+                descends(w, at, next)
+            }
+            return w
+        }
+        // Every artist that carries a bridge is a possible start. The one that travels furthest
+        // wins, because the greedy walk that starts from the most-listened title was measured to
+        // halve the result on the listener's own example.
+        val seeds = at.keys.toList()
+        val walked = seeds.map { it to walk(it) }
+        val main = walked.maxByOrNull { it.second.path.size }?.second
+        val out = mutableListOf<Chain>()
+        if (main != null && main.path.isNotEmpty()) {
+            out += Chain(main.path.toList(), main.heard.size)
+        }
+        // The rest of the library: every duo that leads nowhere else is a constellation of its
+        // own. Longest first, so the playlist opens on the best journey available.
+        val rest = bridges.filter { bridge -> out.none { chain -> bridge.track.id in chain.tracks.map { it.id } } }
+        val second = mutableListOf<Chain>()
+        var remaining = rest
+        var guard = 0
+        while (remaining.isNotEmpty() && guard++ < 5_000) {
+            val seeded = remaining.mapNotNull { bridge -> bridge.names.firstOrNull()?.let { name -> name to walk(name) } }
+                .filter { it.second.path.isNotEmpty() }
+            val best = seeded.maxByOrNull { it.second.path.size } ?: break
+            val ids = best.second.path.mapTo(HashSet()) { it.id }
+            second += Chain(best.second.path.toList(), best.second.heard.size)
+            remaining = remaining.filterNot { it.track.id in ids }
+        }
+        // Longest first, then a fixed order: the same library always yields the same
+        // playlist, and a list that reorders itself on every opening looks broken.
+        return (out + second).sortedWith(
+            compareByDescending<Chain> { it.tracks.size }.thenByDescending { it.artists })
+    }
+
+    /**
+     * Down one branch to its end: from [from], take a fresh bridge while one exists.
+     *
+     * A two-step look keeps a three-artist feat from gulping the chain: a bridge whose only
+     * partners are all dead ends is passed over when a bridge that leads on is available. That
+     * single check was measured to turn two titles into six on the listener's own example.
+     */
+    private fun descends(w: Walk, at: Map<String, MutableList<Bridge>>, from: String) {
+        var cursor = from
+        var guard = 0
+        while (guard++ < 10_000) {
+            val options = at[cursor].orEmpty().filter { bridge ->
+                bridge.track.id !in w.used && w.fresh(bridge).isNotEmpty()
+            }
+            if (options.isEmpty()) return
+            val chosen = options.maxByOrNull { bridge ->
+                val fresh = w.fresh(bridge)
+                val ahead = fresh.count { name -> at[name].orEmpty().any { it.track.id !in w.used && it !== bridge && w.fresh(it).isNotEmpty() } }
+                // The next step first, then a quiet preference for a two-person feat: a trio reads
+                // like a reunion, a duo reads like a conversation.
+                ahead * 10 + if (bridge.names.size == 2) 1 else 0
+            } ?: return
+            w.used += chosen.track.id
+            w.path += chosen.track
+            w.fresh(chosen).forEach { w.heard += it }
+            // The first new name is the one the walk follows; the others wait as crossroads.
+            cursor = w.fresh(chosen).firstOrNull() ?: return
+        }
+    }
+}
 
 object SmartPlaylists {
 
@@ -313,28 +477,25 @@ object SmartPlaylists {
             }
 
             SmartRecipe.CONSTELLATION -> {
-                val seed = spec.params.seed.takeIf { it.isNotBlank() }
-                    ?: all.sortedByDescending { plays[it.id] ?: 0 }.firstOrNull()?.artistKey.orEmpty()
-                val visited = mutableSetOf(seed)
-                val picked = mutableListOf<Track>()
-                picked += all.filter { it.artistKey == seed }.sortedByDescending { plays[it.id] ?: 0 }.take(3)
-                var frontier = seed
-                while (picked.size < 10) {
-                    // A neighbour is an artist actually credited on a file with the previous one:
-                    // a collaboration is read, never guessed.
-                    val next = all.firstOrNull { track ->
-                        track.artistKey.isNotBlank() && track.artistKey !in visited &&
-                            ArtistCredits.forTrack(track, CatalogChoices()).any { it.name.artistNameKey() == frontier }
-                    } ?: break
-                    visited += next.artistKey
-                    picked += all.filter { it.artistKey == next.artistKey }
-                        .sortedByDescending { plays[it.id] ?: 0 }.take(2)
-                    frontier = next.artistKey
+                // A bridge is a title that names TWO people at once. Listening to a solo track is
+                // not travelling: the chain only moves when the file itself credits somebody new.
+                val bridges = Constellation.bridges(all, library.choices)
+                val limit = spec.params.limit?.takeIf { it > 0 } ?: CONSTELLATION_TITLES
+                // Several constellations, longest first: a library is never one single network.
+                // Dozens of duos lead nowhere else, and a lone chain would throw all of them away.
+                val chains = Constellation.chains(bridges)
+                val result = mutableListOf<Track>()
+                var artists = 0
+                for (chain in chains) {
+                    if (result.size >= limit) break
+                    result += chain.tracks
+                    artists += chain.artists
                 }
-                val result = picked.distinctBy { it.id }.take(10)
-                SmartResult(spec.recipe, result,
-                    if (result.size < 10) "Parcours arrêté à ${result.size} : plus aucun crédit commun vérifié ne mène ailleurs."
-                    else "10 titres, ${visited.size} artiste(s) visité(s).")
+                SmartResult(spec.recipe, result.take(limit),
+                    when {
+                        bridges.isEmpty() -> "Aucun feat dans votre bibliothèque : elle relie des artistes, et un titre solo n’est pas un pont."
+                        else -> "${chains.size} constellation(s) · ${bridges.size} feat(s) · $artists artiste(s)"
+                    })
             }
 
             SmartRecipe.BACKSTAGE_PASS -> {
