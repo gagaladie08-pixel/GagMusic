@@ -163,7 +163,7 @@ fun holdCount(recipe: SmartRecipe, library: SmartLibrary): Int =
  */
 object Constellation {
     /** One playable title credited to two or more people. */
-    private class Bridge(val track: Track, val names: List<String>)
+    class Bridge(val track: Track, val names: List<String>)
 
     private fun person(name: String): String = name.artistNameKey()
 
