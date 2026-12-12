@@ -93,9 +93,11 @@ class SmartPlaylistsTest {
         val songs = listOf(track("1"), track("2"))
         // Six days of data: two days of presence are required (one day out of three).
         // "1" comes back on three different mornings, "2" twice in the same morning only.
+        // The library is six days old, so two days of presence are enough (one day out of three).
         val one = listOf(event("1", 5, hour = 8), event("1", 4, hour = 8), event("1", 3, hour = 8))
+        // Two listens on the same morning count for one day only: the rule counts days.
         val two = listOf(event("2", 5, hour = 7), event("2", 5, hour = 9))
-        val events = one + two + listOf(event("2", 1, hour = 8))  // makes the library six days old
+        val events = one + two
         val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.RENDEZ_VOUS), library(songs, events, hour = 8))
         assertEquals(listOf("1"), result.tracks.map { it.id })
     }

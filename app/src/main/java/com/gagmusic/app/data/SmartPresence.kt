@@ -80,7 +80,14 @@ sealed interface SmartPending {
  * down instead of repeating "not enough data": a number that moves is what makes waiting
  * believable, a sentence that never changes looks like a bug.
  */
-fun recipePendingReason(recipe: SmartRecipe, readiness: SmartReadiness): SmartPending? = when (recipe) {
+fun recipePendingReason(recipe: SmartRecipe, readiness: SmartReadiness): SmartPending? = when {
+    // A recipe that is ready has nothing to explain, whatever its counters say: the two
+    // questions are answered in one place so a card can never be both ready and greyed.
+    recipeAvailable(recipe, readiness) -> null
+    else -> pendingReasonOf(recipe, readiness)
+}
+
+private fun pendingReasonOf(recipe: SmartRecipe, readiness: SmartReadiness): SmartPending? = when (recipe) {
     SmartRecipe.DIAMANTS_CACHES -> {
         val left = DIAMONDS_DAYS - readiness.daysOfData
         when {
