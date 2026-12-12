@@ -1,0 +1,24 @@
+.gradle/
+.cache/
+.kotlin/
+**/build/
+local.properties
+.idea/
+*.iml
+*.apk
+*.aab
+*.jks
+*.keystore
+*.p12
+*.pfx
+# The *test* keystore is committed on purpose: it is public and exists only so that
+# consecutive CI builds share one signature (otherwise Android refuses the update).
+!signing/gagmusic-test.p12
+captures/
+artifacts/
+# Private signing keys, passwords and owner-only recovery bundles — NEVER publish.
+private-signing/
+.DS_Store
+
+__pycache__/
+*.py[cod]
