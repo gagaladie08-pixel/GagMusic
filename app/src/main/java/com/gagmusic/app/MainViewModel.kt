@@ -415,7 +415,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * is asked for — a recipe stores rules, not files, so nothing can go stale and nothing on
      * disk is touched. Hidden tracks never appear: `playableTracks` excludes them.
      */
-    fun smartResult(playlist: LocalPlaylist): SmartResult? = playlist.smart?.let { smartResultFor(it, smartPublished.value) }
+    fun smartResult(playlist: LocalPlaylist): SmartResult? = playlist.smart?.let { smartResultFor(it, smartPublished.value.table) }
 
     /**
      * What one recipe holds, from a table the caller already has.
@@ -741,7 +741,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * Catalogue order, never sorted by size: the cards are a catalogue, and a card that jumps
      * around between two openings would be unsettling.
      */
-    fun presentSmartRecipes(): List<SmartRecipe> = smartCards(smartPublished.value).map { it.recipe }
+    fun presentSmartRecipes(): List<SmartRecipe> = smartPublished.value.cards.map { it.recipe }
 
     /** The recipe a stored smart row stands for, or null when it was removed from the catalogue. */
     private fun recipeOf(playlist: LocalPlaylist): SmartRecipe? = playlist.smart?.recipe
@@ -755,7 +755,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun smartPlaylistVisible(playlist: LocalPlaylist): Boolean {
         val recipe = recipeOf(playlist) ?: return true
-        return smartCards(smartPublished.value).any { it.recipe == recipe }
+        return smartPublished.value.cards.any { it.recipe == recipe }
     }
 
     /**
