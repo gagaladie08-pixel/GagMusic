@@ -29,22 +29,95 @@ class SmartPlaylistsTest {
     }
 
     private fun library(tracks: List<Track>, events: List<ListenEvent> = emptyList(), favourites: Set<String> = emptySet(),
-                        albums: List<AlbumGroup> = emptyList()) =
-        SmartLibrary(tracks, favourites, events, albums, today = today, zone = zone)
+                        albums: List<AlbumGroup> = emptyList(), hour: Int = 9) =
+        SmartLibrary(tracks, favourites, events, albums, today = today, zone = zone, localHour = hour)
 
     // ---- Diamants Cachés -----------------------------------------------------------
 
     @Test
-    fun `huit ecoutes exclut un titre et la fenetre est de quatorze jours`() {
-        val songs = listOf(track("1"), track("2"), track("3"))
-        // "1" is its artist's most played title with eight plays — above five, so it is out.
-        // "2" is played three times, never in the last fortnight, so it is in. "3" is played
-        // once but 5 days ago: too recent for this recipe.
-        val events = (1..8).map { event("1", 20L + it) } +
-            (1..3).map { event("2", 20L + it) } +
-            listOf(event("3", 5))
+    fun `les titres les moins ecoutes des artistes du moment, inedits compris`() {
+        // Three artists; only two were played in the last 30 days, so the third is out of the
+        // reference. Within the two kept, the least played titles come first and a title the
+        // listener never launched is admitted — that is the whole point of a hidden gem.
+        val songs = listOf(
+            track("1", "A", "often"), track("2", "A", "rare"), track("3", "A", "never"),
+            track("4", "B", "sometimes"), track("5", "C", "old"),
+        )
+        val events = (1..9).map { event("1", 3L + it) } + listOf(event("2", 10)) + listOf(event("4", 12))
         val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.DIAMANTS_CACHES), library(songs, events))
-        assertEquals(listOf("2"), result.tracks.map { it.id })
+        assertEquals(listOf("3", "2", "4", "1"), result.tracks.map { it.id })
+        assertEquals("le titre de l artiste jamais ecoute reste dehors", false, result.tracks.any { it.id == "5" })
+    }
+
+    @Test
+    fun `diamants caches s arrete a cinquante titres`() {
+        val songs = (1..60).map { track("$it", "A", "album") }
+        val events = listOf(event("1", 2))
+        val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.DIAMANTS_CACHES), library(songs, events))
+        assertEquals(50, result.tracks.size)
+    }
+
+    // ---- Coup de Foudre ------------------------------------------------------------
+
+    @Test
+    fun `dix ecoutes dans les quarante-huit heures font un coup de foudre`() {
+        val songs = listOf(track("1"), track("2"), track("3"))
+        // "1" is played ten times within its own first two days: a burst.
+        // "2" is played twelve times, but spread over a month: a habit, not a coup de foudre.
+        // "3" is played nine times in two days: one listen short of the threshold.
+        val burst = (0..9).map { event("1", 20L, hour = 8 + it % 12) }
+        // One listen a week for three months: no burst, however many listens in total.
+        val spread = (0..11).map { event("2", (it * 7).toLong(), hour = 12) }
+        val almost = (0..8).map { event("3", 20L, hour = 9 + it) }
+        val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.COUP_DE_FOUDRE), library(songs, burst + spread + almost))
+        assertEquals(listOf("1"), result.tracks.map { it.id })
+    }
+
+    @Test
+    fun `coup de foudre ne regarde plus les artistes ni les favoris`() {
+        // The rule became behavioural: an artist never favourited still qualifies if a title
+        // was played ten times in two days, and a favourite artist yields nothing without it.
+        val songs = listOf(track("1", "Inconnu"), track("2", "Adore"))
+        val burst = (0..9).map { event("1", 20L, hour = 9 + it) }
+        val result = SmartPlaylists.compute(
+            SmartSpec(SmartRecipe.COUP_DE_FOUDRE),
+            library(songs, burst, favourites = setOf("2")),
+        )
+        assertEquals(listOf("1"), result.tracks.map { it.id })
+    }
+
+    // ---- Rendez-Vous ---------------------------------------------------------------
+
+    @Test
+    fun `rendez vous exige de revenir un jour sur trois dans le creneau`() {
+        val songs = listOf(track("1"), track("2"))
+        // Six days of data: two days of presence are required (one day out of three).
+        // "1" comes back on three different mornings, "2" twice in the same morning only.
+        val one = listOf(event("1", 5, hour = 8), event("1", 4, hour = 8), event("1", 3, hour = 8))
+        val two = listOf(event("2", 5, hour = 7), event("2", 5, hour = 9))
+        val events = one + two + listOf(event("2", 1, hour = 8))  // makes the library six days old
+        val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.RENDEZ_VOUS), library(songs, events, hour = 8))
+        assertEquals(listOf("1"), result.tracks.map { it.id })
+    }
+
+    @Test
+    fun `rendez vous ne sert que le creneau de l heure courante`() {
+        val songs = listOf(track("1"), track("2"))
+        // "1" belongs to the morning slot, "2" to the evening one, both regularly.
+        val morning = (1..6).map { event("1", it.toLong(), hour = 8) }
+        val evening = (1..6).map { event("2", it.toLong(), hour = 20) }
+        val atEight = SmartPlaylists.compute(SmartSpec(SmartRecipe.RENDEZ_VOUS), library(songs, morning + evening, hour = 8))
+        val atTwenty = SmartPlaylists.compute(SmartSpec(SmartRecipe.RENDEZ_VOUS), library(songs, morning + evening, hour = 20))
+        assertEquals(listOf("1"), atEight.tracks.map { it.id })
+        assertEquals(listOf("2"), atTwenty.tracks.map { it.id })
+    }
+
+    @Test
+    fun `rendez vous ne prend que vingt-cinq titres`() {
+        val songs = (1..40).map { track("$it") }
+        val events = (1..40).flatMap { id -> (1..6).map { day -> event("$id", day.toLong(), hour = 8) } }
+        val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.RENDEZ_VOUS), library(songs, events, hour = 8))
+        assertEquals(25, result.tracks.size)
     }
 
     // ---- Retour de Flamme ----------------------------------------------------------
