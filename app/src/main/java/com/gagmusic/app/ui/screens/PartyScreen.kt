@@ -1,8 +1,10 @@
 package com.gagmusic.app.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -11,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
@@ -25,11 +28,14 @@ import com.gagmusic.app.data.PartyMessage
 import com.gagmusic.app.data.PartyRole
 import com.gagmusic.app.data.PartyRules
 import com.gagmusic.app.data.PartySession
+import com.gagmusic.app.playback.AudioTap
+import com.gagmusic.app.playback.TapStats
 import com.gagmusic.app.ui.components.GagCard
 import com.gagmusic.app.ui.components.Notice
 import com.gagmusic.app.ui.components.PageTitle
 import com.gagmusic.app.ui.rememberKeptListState
 import com.gagmusic.app.ui.theme.LocalUniverse
+import kotlinx.coroutines.delay
 
 @Composable
 fun PartyScreen(vm: PartyViewModel, modifier: Modifier = Modifier) {
@@ -89,6 +95,7 @@ fun PartyScreen(vm: PartyViewModel, modifier: Modifier = Modifier) {
                 }
             }
         }
+        item { CaptureCard() }
     }
 }
 
@@ -126,4 +133,40 @@ private fun messageText(message: PartyMessage): String = when (message) {
     PartyMessage.INVALID_CODE -> "Ce code n’est pas valide : il compte $PARTY_CODE_LENGTH caractères, lettres et chiffres."
     PartyMessage.UNREACHABLE -> "Impossible de joindre cette session pour l’instant."
     PartyMessage.SESSION_FULL -> "Cette session est complète ($PARTY_MAX_MEMBERS personnes au maximum)."
+}
+
+/**
+ * Proof that the host's sound can be read from the player, before any network exists.
+ * Play a track: the rate should sit near 172 Ko/s for CD-quality stereo and the bar should move.
+ */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@Composable
+private fun CaptureCard() {
+    var stats by remember { mutableStateOf(TapStats()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            stats = AudioTap.poll()
+            delay(500)
+        }
+    }
+    val format = stats.format
+    val line = when {
+        !stats.supported -> "Ce morceau est en haute résolution : son format ne peut pas encore être capté."
+        format == null -> "Lancez un morceau pour tester la capture."
+        stats.bytesPerSecond == 0 -> "Lecteur en pause : rien n’est capté."
+        else -> "${format.sampleRate} Hz · ${if (format.channelCount == 2) "stéréo" else "${format.channelCount} canaux"} · ${stats.bytesPerSecond / 1024} Ko/s capté"
+    }
+    GagCard(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).testTag("party_capture")) {
+        Column(Modifier.padding(18.dp)) {
+            Text("Son capté sur ce téléphone", style = MaterialTheme.typography.labelLarge)
+            Spacer(Modifier.height(6.dp))
+            Text(line, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("party_capture_line"))
+            Spacer(Modifier.height(10.dp))
+            Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(LocalUniverse.current.primary.copy(alpha = .15f))) {
+                Box(Modifier.fillMaxWidth(stats.peak).fillMaxHeight().background(LocalUniverse.current.accent))
+            }
+            Spacer(Modifier.height(8.dp))
+            Text("Test seulement : rien n’est envoyé, le son est simplement lu depuis le lecteur.", style = MaterialTheme.typography.bodySmall)
+        }
+    }
 }

@@ -232,7 +232,7 @@ class PlaybackService : MediaSessionService() {
             android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF),
             androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
         )
-        player = ExoPlayer.Builder(this).build().apply {
+        player = ExoPlayer.Builder(this, TapRenderersFactory(this)).build().apply {
             setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             setHandleAudioBecomingNoisy(true)
             setWakeMode(C.WAKE_MODE_LOCAL)
