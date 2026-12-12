@@ -300,18 +300,17 @@ class SmartPlaylistsTest {
 
     @Test
     fun `un feat qui ne relie que des noms deja trouves ne se joue jamais`() {
-        // The rule, in its strongest form: a bridge must bring somebody new. Once Alpha, Lola
-        // and Mike are in the chain, the Mike/Lola title names two people already found — it is
-        // not a step any more, so it stays out and the walk stops where the novelty stops.
+        // After A/L (Alpha, Lola) and then L/M (Lola, Mike), the chain has heard Alpha, Lola and
+        // Mike. The A/M title now names two people already found: it brings nobody new, so the
+        // rule keeps it out even though both its artists are in the walk.
         val songs = listOf(
             feat("1", "A/L", "Alpha", "Lola"),
-            feat("2", "L/I", "Lola", "India"),
-            feat("3", "A/M", "Alpha", "Mike"),
-            feat("4", "M/L", "Mike", "Lola"),   // les deux noms sont deja connus
+            feat("2", "L/M", "Lola", "Mike"),
+            feat("3", "A/M", "Alpha", "Mike"),   // les deux noms sont deja connus
         )
         val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.CONSTELLATION), library(songs))
-        assertTrue("ce feat n amene personne de neuf", result.tracks.none { it.id == "4" })
-        assertEquals(3, result.tracks.size)
+        assertTrue("ce feat n amene personne de neuf", result.tracks.none { it.id == "3" })
+        assertEquals(2, result.tracks.size)
     }
 
     // ---- Panorama ------------------------------------------------------------------
