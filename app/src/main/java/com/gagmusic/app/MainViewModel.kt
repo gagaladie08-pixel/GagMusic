@@ -32,13 +32,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private const val SOURCE_PLAYLIST = "source_playlist"
 
 /** Forty-eight hours: the window a coup de foudre has to happen in. */
 private const val BURST_WINDOW_MS = 48L * 60 * 60 * 1000
-import kotlinx.coroutines.launch
-
-private const val SOURCE_PLAYLIST = "source_playlist"
 
 data class PlaybackUi(
     val connected: Boolean = false,
