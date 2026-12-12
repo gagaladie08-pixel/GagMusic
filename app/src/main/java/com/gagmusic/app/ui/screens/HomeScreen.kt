@@ -32,12 +32,10 @@ fun HomeScreen(tracks: List<Track>, data: LocalData, vm: MainViewModel, onLibrar
     val byId = remember(tracks) { tracks.associateBy { it.id } }
     val recent = remember(tracks, data.events) { data.events.filter { inLocalDayWindow(it, 3) }.mapNotNull { byId[it.trackId] }.distinctBy { it.id }.take(40) }
     val counts = remember(data.events) { data.events.groupingBy { it.trackId }.eachCount() }
-    // Read from the published table, never computed while drawing. A pinned recipe that no
+    // Read from the published view, never computed while drawing. A pinned recipe that no
     // longer holds anything leaves this list at the same moment it leaves the playlists tab.
-    val smartTable by vm.smartTable.collectAsStateWithLifecycle()
-    val pinnedCards = remember(smartTable, data.playlists, data.favorites, data.events, data.hidden, data.catalog) {
-        vm.smartCards(smartTable).filter { it.pinned }
-    }
+    val smartView by vm.smartView.collectAsStateWithLifecycle()
+    val pinnedCards = remember(smartView) { smartView.cards.filter { it.pinned } }
     LazyColumn(Modifier.fillMaxSize(), state = rememberKeptListState("home")) {
         item {
             Column(Modifier.padding(20.dp)) {

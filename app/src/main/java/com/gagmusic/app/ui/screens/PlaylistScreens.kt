@@ -57,12 +57,11 @@ fun PlaylistIndex(
         data.playlists.filterNot { it.isSmart }.associate { it.id to vm.contentsOf(it) }
     }
     // Smart playlists are not created and not named: they exist while their ingredients do.
-    // The results are published by the view model, already computed off the main thread. This
-    // screen only reads them: asking for a computation here is what froze the app before.
-    val smartTable by vm.smartTable.collectAsStateWithLifecycle()
-    // The warm-up publishes off the main thread and the first frame may arrive before it: the
-    // table is built once, here, instead of showing a grid that fills up a second later.
-    LaunchedEffect(Unit) { vm.ensureSmartTable() }
+    // Everything about them is published whole, computed off the main thread. This screen
+    // draws it and nothing else: no computation, no comparison, no album grouping — asking for
+    // any of that here is exactly what made the tab stop answering.
+    val smartView by vm.smartView.collectAsStateWithLifecycle()
+    val smartTable = smartView.table
     var kindFilter by rememberSaveable { mutableIntStateOf(prefs.getInt("playlist_filter", 0)) }
     val classics = data.playlists.filter { !it.isSmart }
     // A stored smart row is only a place to keep a pin, a cover and a scroll position. Its
@@ -71,15 +70,10 @@ fun PlaylistIndex(
     val filteredByKind = data.playlists.filterNot { it.isSmart }.filter { playlist ->
         when (kindFilter) { 1 -> true; 2 -> false; else -> true }
     }
-    // The inputs of the decision are keys: a heart, a listen or a hidden file changes whether
-    // a recipe still holds anything. The data object itself is not one — it is rewritten for
-    // an artwork or an artist note the recipes never read, and that must not redraw the grid.
-    val smartCards = remember(smartTable, data.playlists, data.favorites, data.events, data.hidden, data.catalog) {
-        vm.smartCards(smartTable)
-    }
-    // Verified recipes that cannot produce anything yet: shown last, greyed, with the reason.
-    // A recipe still at concept level has no entry here at all.
-    val pendingCards = remember(smartTable, data.playlists, data.favorites, data.events, data.hidden, data.catalog) { vm.smartPending() }
+    // The cards, ready and greyed, were decided with the results: one pass, one library,
+    // published together. Drawing them cannot start a computation.
+    val smartCards = smartView.cards
+    val pendingCards = smartView.pending
     val present = smartCards.map { it.recipe } + pendingCards.map { it.recipe }
     // The kind filter only makes sense when both kinds are actually on screen.
     val bothKinds = classics.isNotEmpty() && present.isNotEmpty()
@@ -186,7 +180,14 @@ fun PlaylistIndex(
                 SmartPendingTile(card)
             }
         }
-        if (lists.isEmpty() && visiblePresent.isEmpty() && visiblePending.isEmpty()) item(span = { GridItemSpan(2) }) { EmptyState(if (query.isBlank()) "Faites place à vos envies" else "Aucun résultat", "Créez une playlist, ajoutez vos morceaux et retrouvez-la hors ligne. Aucun fichier n’est copié.", Icons.Outlined.PlaylistAdd, action = { Button(onCreate) { Text("Créer une playlist") } }) }
+        if (!smartView.ready) item(span = { GridItemSpan(2) }) {
+            Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(12.dp))
+                Text("Préparation de vos playlists intelligentes…", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        if (smartView.ready && lists.isEmpty() && visiblePresent.isEmpty() && visiblePending.isEmpty()) item(span = { GridItemSpan(2) }) { EmptyState(if (query.isBlank()) "Faites place à vos envies" else "Aucun résultat", "Créez une playlist, ajoutez vos morceaux et retrouvez-la hors ligne. Aucun fichier n’est copié.", Icons.Outlined.PlaylistAdd, action = { Button(onCreate) { Text("Créer une playlist") } }) }
         item(span = { GridItemSpan(2) }) { Notice("Les playlists intelligentes n’ont pas de nom à choisir et ne se créent pas : chacune porte le nom de sa recette et apparaît dès que votre bibliothèque a de quoi la remplir — le cœur, l’historique, les sorties regroupées. Elle disparaît d’elle-même si ces conditions ne tiennent plus, et ne copie aucun fichier.") }
     }
     info?.let { AlertDialog(onDismissRequest = { info = null }, title = { Text("Informations") }, text = { Text(it) }, confirmButton = { TextButton({ info = null }) { Text("Fermer") } }) }
@@ -203,8 +204,9 @@ fun PlaylistDetail(playlist: LocalPlaylist, tracks: List<Track>, data: LocalData
     val smart = playlist.smart
     // The published table first: it is already computed off the main thread. A recipe with
     // settings of its own has no entry there and is computed for itself.
-    val smartTable by vm.smartTable.collectAsStateWithLifecycle()
-    val smartResult = remember(smart, smartTable) { smart?.let { spec -> vm.smartResultFor(spec, smartTable) } }
+    val smartView by vm.smartView.collectAsStateWithLifecycle()
+    val smartResults = smartView.table
+    val smartResult = remember(smart, smartResults) { smart?.let { spec -> vm.smartResultFor(spec, smartResults) } }
     val byId = remember(tracks, data.hidden) { playableTracks(tracks, data.hidden).associateBy { it.id } }
     val available = remember(playlist.trackIds, byId, smartResult) {
         smartResult?.tracks ?: playlist.trackIds.mapNotNull { byId[it] }
@@ -219,7 +221,7 @@ fun PlaylistDetail(playlist: LocalPlaylist, tracks: List<Track>, data: LocalData
                     // user recognises, and duplicating it would create a second identical card.
                     if (smart == null) DropdownMenuItem({ Text("Renommer") }, { menu = false; rename = true })
                     if (smart == null) DropdownMenuItem({ Text("Réorganiser les morceaux") }, { menu = false; reorder = true })
-                    else DropdownMenuItem({ Text("Recalculer maintenant") }, { menu = false; vm.message("${smartTable[smart.recipe]?.tracks?.size ?: 0} titre(s) recalculés") })
+                    else DropdownMenuItem({ Text("Recalculer maintenant") }, { menu = false; vm.message("${smartResults[smart.recipe]?.tracks?.size ?: 0} titre(s) recalculés") })
                     DropdownMenuItem({ Text("Choisir une couverture locale") }, { menu = false; onCover() })
                     DropdownMenuItem({ Text(if (playlist.pinnedAt != null) "Désépingler de l’Accueil" else "Épingler à l’Accueil") }, { menu = false; vm.savePlaylist(playlist.copy(pinnedAt = if (playlist.pinnedAt != null) null else System.currentTimeMillis())) })
                     if (smart == null) DropdownMenuItem({ Text("Dupliquer") }, { menu = false

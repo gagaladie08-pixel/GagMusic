@@ -31,6 +31,9 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -443,26 +446,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * The shared table, computed here only if nobody has yet.
+     * Everything the playlists screen shows about recipes, decided away from the drawing.
      *
-     * The first frames of the playlist screen can arrive before the background warm-up has
-     * published anything; showing nothing at that moment would make the cards blink in after
-     * a second, which reads as a bug. This is a one-off: the table is kept until the data
-     * changes, and every later read is a lookup.
+     * One value, published whole: the results, the cards that can play, the cards that cannot
+     * yet. The screen reads it and draws it — it never asks for a computation, never compares
+     * a library, never groups an album. That separation is the whole point: computing inside a
+     * composable, even once, is what froze the tab.
      */
-    fun ensureSmartTable(): Map<SmartRecipe, SmartResult> {
-        smartPublished.value.takeIf { it.isNotEmpty() }?.let { return it }
-        val computed = computeTable(smartState())
-        smartPublished.value = computed
-        return computed
-    }
+    data class SmartView(
+        val table: Map<SmartRecipe, SmartResult> = emptyMap(),
+        val cards: List<SmartCard> = emptyList(),
+        val pending: List<SmartPendingCard> = emptyList(),
+        /** True once a first pass has been published: before that, an empty grid means "waiting". */
+        val ready: Boolean = false,
+    )
 
     /** The shared table as it stands, without ever computing on the caller's thread. */
-    fun smartResults(): Map<SmartRecipe, SmartResult> = smartPublished.value
+    fun smartResults(): Map<SmartRecipe, SmartResult> = smartPublished.value.table
 
-    private val smartPublished = MutableStateFlow<Map<SmartRecipe, SmartResult>>(emptyMap())
+    private val smartPublished = MutableStateFlow(SmartView())
     /** The recipes as the screens read them: a plain value, recomputed away from the drawing. */
-    val smartTable = smartPublished.asStateFlow()
+    val smartView = smartPublished.asStateFlow()
+
+    /** One pass: results, then the two kinds of card, from the same library. */
+    private fun viewOf(state: SmartState): SmartView {
+        val table = computeTable(state)
+        return SmartView(
+            table = table,
+            cards = smartCards(table),
+            pending = smartPending(),
+            ready = true,
+        )
+    }
 
     /**
      * Keeps the table current without ever pressing on the frame being drawn.
@@ -474,23 +489,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      */
     private fun warmSmartTable() {
         viewModelScope.launch {
+            // The library is empty for the first frames, and a pass on an empty library would
+            // be published as if it were the answer. Wait for the first real content instead.
+            if (!awaitLibrary()) return@launch
             smartStateFlow().collect { state ->
-                if (smartCache?.first == state) {
-                    smartPublished.value = smartCache!!.second
-                    return@collect
+                // The comparison and the work both happen off the main thread: a library of
+                // several thousand titles must never be walked on the frame being drawn.
+                val view = withContext(Dispatchers.Default) {
+                    if (smartCache?.first?.sameAs(state) == true && smartPublished.value.ready) {
+                        // Same inputs: only the cards could have moved, and they are cheap.
+                        SmartView(smartCache!!.second, smartCards(smartCache!!.second), smartPending(), true)
+                    } else viewOf(state)
                 }
-                val computed = withContext(Dispatchers.Default) { computeTable(state) }
-                if (smartPublished.value != computed) smartPublished.value = computed
+                smartPublished.value = view
             }
         }
     }
+
+    /** True once the library holds anything, or once the scan said there is nothing to hold. */
+    private suspend fun awaitLibrary(): Boolean = repository.library
+        .map { it.tracks.isNotEmpty() || (!it.loading && it.permission) }
+        .first { it }
+
 
     private fun smartStateFlow(): Flow<SmartState> = combine(repository.library, repository.data) { library, data ->
         SmartState(
             library.tracks, data.favorites, data.events, data.hidden, data.catalog,
             slot = java.time.LocalTime.now().hour / 6,
         )
-    }.distinctUntilChanged()
+    }.distinctUntilChanged { a, b -> a.sameAs(b) }
+        .flowOn(Dispatchers.Default)
 
     /**
      * Identity of the data the recipes read. The flows publish a new value on every write and
@@ -517,9 +545,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * freeze in a quieter form. Identity answers almost always; value catches the rest.
      */
     private fun SmartState.sameAs(other: SmartState): Boolean =
-        this === other || (tracks === other.tracks && favourites === other.favourites &&
-            events === other.events && hidden === other.hidden && catalog === other.catalog) ||
-            this == other
+        this === other ||
+            (tracks === other.tracks && favourites === other.favourites && events === other.events &&
+                hidden === other.hidden && catalog === other.catalog && slot == other.slot)
 
     private fun smartState(): SmartState {
         val data = repository.data.value
