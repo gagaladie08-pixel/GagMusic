@@ -22,3 +22,4 @@ private-signing/
 
 __pycache__/
 *.py[cod]
+node_modules/
