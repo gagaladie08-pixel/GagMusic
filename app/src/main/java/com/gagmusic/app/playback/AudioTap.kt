@@ -28,9 +28,13 @@ object AudioTap {
     @Volatile private var supported = true
     @Volatile var listener: PcmListener? = null
 
+    /** The format of the sound now flowing, or null when nothing (or an unsupported format) plays. */
+    val currentFormat: TapFormat? get() = format
+
     internal fun configured(format: TapFormat?) {
         this.format = format
         supported = format != null
+        listener?.onFormat(format)
     }
 
     internal fun feed(pcm: ByteArray, size: Int) {

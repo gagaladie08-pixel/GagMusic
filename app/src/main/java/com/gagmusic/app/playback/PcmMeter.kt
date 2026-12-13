@@ -17,6 +17,9 @@ data class TapStats(
 /** Receives the host's sound. It must consume the bytes before returning: the buffer is reused. */
 interface PcmListener {
     fun onPcm(pcm: ByteArray, size: Int)
+
+    /** The format changed (a new track, another sample rate), or became unsupported (null). */
+    fun onFormat(format: TapFormat?) {}
 }
 
 /**
