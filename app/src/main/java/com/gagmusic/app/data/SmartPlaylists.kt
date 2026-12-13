@@ -58,11 +58,6 @@ enum class SmartRecipe(val title: String, val summary: String, val implemented: 
         "Jusqu’à 10 artistes parmi les moins écoutés sur 30 jours, 3 titres maximum par artiste. Seuls les artistes déjà écoutés au moins une fois, puis délaissés, entrent ; à égalité, tous les ex æquo sont gardés.",
         true,
     ),
-    PANORAMA(
-        "Panorama",
-        "Un représentant par album, EP ou mixtape local, éditions regroupées comptées une seule fois : le plus écouté, sinon le premier de l’album.",
-        true,
-    ),
     CONSTELLATION(
         "Constellation",
         "Un enchaînement de feats : chaque titre relie deux artistes, et le suivant part de celui qu’on vient de découvrir. Un feat à trois ouvre plusieurs chemins. 100 titres au maximum.",
@@ -82,6 +77,18 @@ enum class SmartRecipe(val title: String, val summary: String, val implemented: 
         "Triptyque",
         "Pour chaque artiste : un titre apprécié, un discret, un jamais joué. Seuls les trios complets sont gardés.",
         true,
+    ),
+    /**
+     * Abandoned with the user, not waiting for anything.
+     *
+     * Kept in the catalogue so that a stored row or a pin never reads back as "no recipe", and so
+     * that the count of seventeen entries stays honest. It shows no card at all — a greyed card
+     * would promise a list nobody asked for any more.
+     */
+    PANORAMA(
+        "Panorama",
+        "Un représentant par album, EP ou mixtape local. Abandonnée avec l’utilisateur.",
+        false,
     ),
     PASSERELLE("Passerelle", "Deux titres de départ et d’arrivée reliés par un artiste, un crédit ou un genre commun.", false),
     ODYSSEE_NOVA("Odyssée Nova", "25 titres en cinq actes : Prologue, Élan, Détour, Apogée, Finale.", false),
@@ -509,20 +516,6 @@ object SmartPlaylists {
                         else -> "${chosen.size} artiste(s) parmi les moins écoutés sur 30 jours · ${result.size} titre(s) à redécouvrir." +
                             if (extra > 0) " Égalité au seuil : ${chosen.size} artistes gardés au lieu de $wanted, plutôt que de trancher." else ""
                     })
-            }
-
-            SmartRecipe.PANORAMA -> {
-                // One representative per release, and the regrouped editions count once because
-                // the album list is already the grouped one.
-                // The representative is the most played title; on a tie the earliest track wins,
-                // so the same album always yields the same title instead of a moving one.
-                val result = library.albums.mapNotNull { album ->
-                    album.tracks.sortedWith(
-                        compareByDescending<Track> { plays[it.id] ?: 0 }.thenBy { if (it.number > 0) it.number else Int.MAX_VALUE },
-                    ).firstOrNull()
-                }
-                SmartResult(spec.recipe, result.cap(),
-                    "${library.albums.size} sortie(s) locale(s), éditions regroupées comptées une fois.")
             }
 
             SmartRecipe.CONSTELLATION -> {

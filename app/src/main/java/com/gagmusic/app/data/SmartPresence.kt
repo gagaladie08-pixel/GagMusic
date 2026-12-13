@@ -59,7 +59,6 @@ fun recipeAvailable(recipe: SmartRecipe, readiness: SmartReadiness): Boolean = w
     SmartRecipe.RETOUR_DE_FLAMME -> readiness.listens > 0
     SmartRecipe.RENDEZ_VOUS -> readiness.listens > 0 && readiness.daysOfData >= RENDEZ_VOUS_DAYS
     SmartRecipe.HORS_DES_RADARS -> readiness.artists > 0 && readiness.listens > 0 && readiness.daysOfData >= HORS_DES_RADARS_DAYS
-    SmartRecipe.PANORAMA -> readiness.releases > 0
     SmartRecipe.CONSTELLATION -> readiness.feats > 0
     SmartRecipe.BACKSTAGE_PASS -> readiness.playable > 0
     // Two references must be chosen: it cannot appear on its own, only once its settings exist.

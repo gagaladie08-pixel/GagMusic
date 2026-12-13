@@ -7,6 +7,7 @@ import com.gagmusic.app.data.SmartRecipe
 import com.gagmusic.app.data.recipeAvailable
 import com.gagmusic.app.data.recipeMissingReason
 import com.gagmusic.app.data.recipePendingReason
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -40,7 +41,7 @@ class SmartPresenceTest {
         listOf(
             SmartRecipe.SIGNATURE_NOVA, SmartRecipe.DIAMANTS_CACHES, SmartRecipe.COUP_DE_FOUDRE,
             SmartRecipe.RETOUR_DE_FLAMME, SmartRecipe.RENDEZ_VOUS, SmartRecipe.HORS_DES_RADARS,
-            SmartRecipe.PANORAMA, SmartRecipe.CONSTELLATION, SmartRecipe.BACKSTAGE_PASS, SmartRecipe.TRIPTYQUE,
+            SmartRecipe.CONSTELLATION, SmartRecipe.BACKSTAGE_PASS, SmartRecipe.TRIPTYQUE,
         ).forEach { assertTrue("${it.title} devrait apparaître", recipeAvailable(it, used)) }
     }
 
@@ -52,9 +53,12 @@ class SmartPresenceTest {
     }
 
     @Test
-    fun `panorama n apparait pas sans sortie locale`() {
-        assertFalse(recipeAvailable(SmartRecipe.PANORAMA, used.copy(releases = 0)))
-        assertTrue(recipeAvailable(SmartRecipe.PANORAMA, used.copy(releases = 1)))
+    fun `panorama est abandonnee et ne rend ni carte ni liste`() {
+        // Abandoned with the listener, not waiting: no card at all, not even a greyed one, and
+        // no walk through the library. A recipe nobody wants must not keep a place in the tab.
+        assertFalse(recipeAvailable(SmartRecipe.PANORAMA, used.copy(releases = 12)))
+        assertEquals(null, recipePendingReason(SmartRecipe.PANORAMA, used))
+        assertTrue(SmartRecipe.PANORAMA in SmartRecipe.later)
     }
 
     @Test

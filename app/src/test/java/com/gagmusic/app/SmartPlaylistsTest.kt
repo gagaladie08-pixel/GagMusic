@@ -313,20 +313,6 @@ class SmartPlaylistsTest {
         assertEquals(2, result.tracks.size)
     }
 
-    // ---- Panorama ------------------------------------------------------------------
-
-    @Test
-    fun `un representant par sortie et le plus ecoute gagne`() {
-        // Two separate editions, one of which holds two titles: the most played title represents it.
-        val songs = listOf(track("1", album = "X", albumId = 1), track("2", album = "X", albumId = 1), track("3", album = "Y", albumId = 2))
-        val albums = albumGroups(songs, CatalogChoices(separated = setOf(songs[0].editionKey, songs[2].editionKey)))
-        val events = listOf(event("1", 1), event("2", 1), event("2", 2))
-        val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.PANORAMA), library(songs, events, albums = albums))
-        assertEquals("une sortie, un titre", albums.size, result.tracks.size)
-        // "2" is played twice against once for "1": it represents its release, and "1" is absent.
-        assertEquals(listOf("2", "3").sorted(), result.tracks.map { it.id }.sorted())
-    }
-
     @Test
     fun `un titre masque ne revient jamais dans une recette`() {
         val songs = listOf(track("1"), track("2"))
@@ -369,9 +355,13 @@ class SmartPlaylistsTest {
     }
 
     @Test
-    fun `onze recettes sont implementables et six restent au concept`() {
-        assertEquals(11, SmartRecipe.available.size)
-        assertEquals(6, SmartRecipe.later.size)
+    fun `dix recettes sont implementables, sept au concept, aucune n est oubliee`() {
+        // Panorama left the tenable recipes with the listener, not by accident: it is counted
+        // with the concepts so that its name still reads back, and so that the catalogue keeps
+        // its seventeen entries instead of silently losing one.
+        assertEquals(10, SmartRecipe.available.size)
+        assertEquals(7, SmartRecipe.later.size)
         assertEquals(17, SmartRecipe.entries.size)
+        assertEquals(SmartRecipe.PANORAMA, SmartRecipe.fromName("PANORAMA"))
     }
 }
