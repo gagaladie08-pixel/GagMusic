@@ -1,0 +1,106 @@
+package com.gagmusic.app.data
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.nio.ByteBuffer
+
+/** What the relay can tell the app. */
+sealed interface RelayMessage {
+    data class Created(val code: String, val selfId: String, val members: List<PartyMember>) : RelayMessage
+    data class Joined(val code: String, val selfId: String, val members: List<PartyMember>) : RelayMessage
+    data class Members(val members: List<PartyMember>) : RelayMessage
+    object Ended : RelayMessage
+    data class Pong(val clientTimeMs: Long, val serverTimeMs: Long) : RelayMessage
+    data class Error(val reason: String) : RelayMessage
+}
+
+/** A batch of AAC frames (about 100 ms) with the relay's clock at the moment the host's packet reached it. */
+class AudioPacket(val serverTimeMs: Long, val sequence: Int, val frames: ByteArray)
+
+/** The words spoken with the relay, kept free of any network code so they can be tested on the JVM. */
+object PartyProtocol {
+    const val AUDIO_HEADER_BYTES = 12
+
+    fun create(name: String): String = JSONObject().put("t", "create").put("name", name).toString()
+    fun join(code: String, name: String): String = JSONObject().put("t", "join").put("code", code).put("name", name).toString()
+    fun ping(clientTimeMs: Long): String = JSONObject().put("t", "ping").put("c", clientTimeMs).toString()
+
+    /** Null when the text is not something this app understands: unknown messages are ignored, never fatal. */
+    fun parse(text: String): RelayMessage? = try {
+        val json = JSONObject(text)
+        when (json.optString("t")) {
+            "created" -> RelayMessage.Created(json.getString("code"), json.getString("id"), members(json.getJSONArray("members")))
+            "joined" -> RelayMessage.Joined(json.getString("code"), json.getString("id"), members(json.getJSONArray("members")))
+            "members" -> RelayMessage.Members(members(json.getJSONArray("members")))
+            "ended" -> RelayMessage.Ended
+            "pong" -> RelayMessage.Pong(json.optLong("c"), json.getLong("s"))
+            "error" -> RelayMessage.Error(json.optString("reason", "unknown"))
+            else -> null
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    /** Splits the relay's binary message into its date, its number and the frames. */
+    fun parseAudio(data: ByteArray): AudioPacket? {
+        if (data.size <= AUDIO_HEADER_BYTES) return null
+        val buffer = ByteBuffer.wrap(data)
+        return AudioPacket(buffer.getLong(0), buffer.getInt(8), data.copyOfRange(AUDIO_HEADER_BYTES, data.size))
+    }
+
+    /** The failure to show for an error the relay reported. */
+    fun failureFor(reason: String): Throwable = when (reason) {
+        "full" -> PartyFullException()
+        "not_found" -> PartyNotFoundException()
+        "bad_code" -> PartyInvalidCodeException()
+        else -> PartyUnreachableException()
+    }
+
+    private fun members(array: JSONArray): List<PartyMember> =
+        (0 until array.length()).map { index ->
+            val item = array.getJSONObject(index)
+            PartyMember(item.getString("id"), item.getString("name"), item.optBoolean("isHost", false))
+        }
+}
+
+/**
+ * Works out how far the relay's clock is ahead of this phone's, from the round trip of a few pings.
+ * The sample with the shortest round trip is the most trustworthy: the reply travelled fast both ways,
+ * so the relay's reading was taken close to the middle of the trip.
+ */
+class ClockSync {
+    private var bestRoundTrip = Long.MAX_VALUE
+    private var offset = 0L
+    var ready = false
+        private set
+
+    /** [sentMs] and [receivedMs] are read on this phone, [serverMs] is the relay's clock in its reply. */
+    fun addSample(sentMs: Long, receivedMs: Long, serverMs: Long) {
+        val roundTrip = receivedMs - sentMs
+        if (roundTrip < 0 || roundTrip > bestRoundTrip) return
+        bestRoundTrip = roundTrip
+        offset = serverMs - (sentMs + roundTrip / 2)
+        ready = true
+    }
+
+    /** The relay's date expressed on this phone's clock, or null before the first reply. */
+    fun toLocal(serverMs: Long): Long? = if (ready) serverMs - offset else null
+}
+
+/** The address of the relay, as someone would paste it from the host's website. */
+object RelayUrl {
+    private val HOST = Regex("^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*(:\\d{1,5})?(/\\S*)?$")
+
+    /** A secure address ("wss://…"), or null when the text cannot be one. Unencrypted addresses are refused. */
+    fun normalize(input: String): String? {
+        val text = input.trim().trimEnd('/')
+        val lower = text.lowercase()
+        val rest = when {
+            lower.startsWith("wss://") -> text.substring(6)
+            lower.startsWith("https://") -> text.substring(8)
+            text.contains("://") -> return null
+            else -> text
+        }
+        return if (rest.isNotEmpty() && HOST.matches(rest)) "wss://$rest" else null
+    }
+}

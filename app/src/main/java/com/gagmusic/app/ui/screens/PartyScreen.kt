@@ -40,13 +40,15 @@ import kotlinx.coroutines.delay
 @Composable
 fun PartyScreen(vm: PartyViewModel, modifier: Modifier = Modifier) {
     val state by vm.state.collectAsStateWithLifecycle()
+    val relayUrl by vm.relayUrl.collectAsStateWithLifecycle()
     val session = state.session
-    var name by rememberSaveable { mutableStateOf("") }
+    var name by rememberSaveable { mutableStateOf(vm.savedName) }
     var code by rememberSaveable { mutableStateOf("") }
+    var server by rememberSaveable { mutableStateOf(vm.relayUrl.value?.removePrefix("wss://") ?: "") }
     LazyColumn(modifier.fillMaxSize().testTag("party_screen"), state = rememberKeptListState("party"), contentPadding = PaddingValues(bottom = 24.dp)) {
         item { PageTitle("Listening Party", "Le même morceau, en même temps · $PARTY_MAX_MEMBERS personnes au maximum") }
-        // The link between phones does not exist yet: say it instead of letting a code look useful.
-        if (!vm.isNetworkReady) item { Notice("La connexion entre téléphones n’est pas encore active : une session reste sur cet appareil et personne ne peut la rejoindre pour l’instant.", Modifier.testTag("party_offline_notice")) }
+        // Without a relay address nothing can leave this phone: say it instead of letting a code look useful.
+        if (relayUrl == null) item { Notice("Aucun serveur n’est réglé : une session reste sur cet appareil et personne ne peut la rejoindre. Entrez l’adresse du serveur en bas de la page.", Modifier.testTag("party_offline_notice")) }
         state.message?.let { message -> item { Notice(messageText(message), Modifier.testTag("party_message")) } }
         if (session == null) {
             item {
@@ -59,10 +61,10 @@ fun PartyScreen(vm: PartyViewModel, modifier: Modifier = Modifier) {
                     Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodyMedium)
             }
             item {
-                Button({ vm.create(name) }, Modifier.padding(horizontal = 20.dp, vertical = 12.dp).testTag("party_create")) {
+                Button({ vm.create(name) }, Modifier.padding(horizontal = 20.dp, vertical = 12.dp).testTag("party_create"), enabled = !state.joining) {
                     Icon(Icons.Outlined.Groups, null, Modifier.size(20.dp))
                     Spacer(Modifier.width(10.dp))
-                    Text("Créer une session")
+                    Text(if (state.joining) "Connexion…" else "Créer une session")
                 }
             }
             item { SectionTitle("Rejoindre une session") }
@@ -75,6 +77,18 @@ fun PartyScreen(vm: PartyViewModel, modifier: Modifier = Modifier) {
                 OutlinedButton({ vm.join(code, name) }, Modifier.padding(horizontal = 20.dp, vertical = 4.dp).testTag("party_join"),
                     enabled = code.length == PARTY_CODE_LENGTH && !state.joining) {
                     Text(if (state.joining) "Connexion…" else "Rejoindre")
+                }
+            }
+            if (state.joining) item { Text("Un serveur gratuit endormi peut mettre environ une minute à répondre.", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall) }
+            item { SectionTitle("Serveur") }
+            item {
+                OutlinedTextField(server, { server = it.trim() }, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).testTag("party_server"),
+                    singleLine = true, label = { Text("Adresse du serveur") }, placeholder = { Text("mon-relais.onrender.com") },
+                    supportingText = { Text(if (relayUrl == null) "Aucune adresse enregistrée" else "Enregistrée : $relayUrl") })
+            }
+            item {
+                OutlinedButton({ vm.saveRelayUrl(server) }, Modifier.padding(horizontal = 20.dp, vertical = 4.dp).testTag("party_server_save")) {
+                    Text("Enregistrer l’adresse")
                 }
             }
         } else {
@@ -122,7 +136,7 @@ private fun SessionCard(session: PartySession) {
             Spacer(Modifier.height(8.dp))
             Text(
                 if (session.role == PartyRole.HOST) "Donnez ce code à vos proches : ils rejoignent et entendent ce que vous écoutez."
-                else "Le son vient de l’hôte : vous n’avez besoin d’aucun fichier.",
+                else "Le son vient de l’hôte : vous n’avez besoin d’aucun fichier. Il arrive avec environ 4 secondes de décalage, pour que tout le monde l’entende au même moment.",
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
@@ -131,8 +145,12 @@ private fun SessionCard(session: PartySession) {
 
 private fun messageText(message: PartyMessage): String = when (message) {
     PartyMessage.INVALID_CODE -> "Ce code n’est pas valide : il compte $PARTY_CODE_LENGTH caractères, lettres et chiffres."
-    PartyMessage.UNREACHABLE -> "Impossible de joindre cette session pour l’instant."
+    PartyMessage.NOT_FOUND -> "Aucune session ne correspond à ce code. Vérifiez-le avec l’hôte."
+    PartyMessage.UNREACHABLE -> "Impossible de joindre le serveur pour l’instant."
     PartyMessage.SESSION_FULL -> "Cette session est complète ($PARTY_MAX_MEMBERS personnes au maximum)."
+    PartyMessage.INVALID_SERVER -> "Cette adresse n’est pas valide. Exemple : mon-relais.onrender.com"
+    PartyMessage.ENDED -> "L’hôte a terminé la session."
+    PartyMessage.CONNECTION_LOST -> "La connexion au serveur a été perdue."
 }
 
 /**

@@ -81,6 +81,8 @@ class AacEncoder(
             }
         } catch (_: InterruptedException) {
             // stop() asked the worker to leave.
+        } catch (_: Exception) {
+            // A codec or audio failure must end the party's sound quietly: on a worker thread it would close the app.
         } finally {
             codec?.let { release(it) }
         }

@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gagmusic.app.PartyViewModel
+import com.gagmusic.app.PartyViewModelFactory
 import com.gagmusic.app.INITIAL_TAB
 import com.gagmusic.app.MainViewModel
 import com.gagmusic.app.PlayerPresentation
@@ -45,7 +46,7 @@ private val mainTabs = listOf(MainTab("Accueil", Icons.Outlined.Home), MainTab("
 
 @Composable
 fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications: () -> Unit, onSystemSettings: () -> Unit, onDeleteFiles: (List<Track>) -> Unit, onChooseImage: (String, String) -> Unit) {
-    val partyVm: PartyViewModel = viewModel()
+    val partyVm: PartyViewModel = viewModel(factory = PartyViewModelFactory(androidx.compose.ui.platform.LocalContext.current.applicationContext as android.app.Application))
     val library by vm.repository.library.collectAsStateWithLifecycle()
     val data by vm.repository.data.collectAsStateWithLifecycle()
     val playback by vm.playback.collectAsStateWithLifecycle()

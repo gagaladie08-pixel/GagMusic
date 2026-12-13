@@ -1,5 +1,7 @@
 package com.gagmusic.app.data
 
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlin.random.Random
 
 /**
@@ -8,9 +10,8 @@ import kotlin.random.Random
  * A party is a small room (five people at most) identified by a short code. The host is the only
  * one who owns the music; the guests receive the sound live and never need the files.
  *
- * What this file does NOT do: it does not move any sound. The link between phones goes through a
- * [PartyTransport]; until a real one exists, [NoNetworkPartyTransport] says so plainly instead of
- * pretending that someone joined.
+ * Sound does not travel through this file: the link between phones is a [PartyTransport], and without
+ * a relay address [NoNetworkPartyTransport] says so plainly instead of pretending that someone joined.
  */
 const val PARTY_MAX_MEMBERS = 5
 const val PARTY_CODE_LENGTH = 5
@@ -27,7 +28,7 @@ data class PartySession(val code: String, val role: PartyRole, val members: List
     val host: PartyMember? get() = members.firstOrNull { it.isHost }
 }
 
-enum class PartyMessage { INVALID_CODE, UNREACHABLE, SESSION_FULL }
+enum class PartyMessage { INVALID_CODE, NOT_FOUND, UNREACHABLE, SESSION_FULL, INVALID_SERVER, ENDED, CONNECTION_LOST }
 
 data class PartyState(
     val session: PartySession? = null,
@@ -36,20 +37,57 @@ data class PartyState(
 )
 
 class PartyFullException : Exception("La session est complète")
-class PartyUnreachableException : Exception("Aucune connexion entre téléphones n’est active")
+class PartyNotFoundException : Exception("Aucune session avec ce code")
+class PartyInvalidCodeException : Exception("Code invalide")
+class PartyUnreachableException : Exception("Le serveur est injoignable")
 
-/** How phones reach each other. The real one (live audio between phones) comes later. */
+/** What the relay gives back when a session is created or joined. */
+data class PartyEntry(val code: String, val selfId: String, val members: List<PartyMember>)
+
+sealed interface PartyEvent {
+    data class MembersChanged(val members: List<PartyMember>) : PartyEvent
+    /** The host closed the session. */
+    object Ended : PartyEvent
+    /** The link to the relay dropped. */
+    object Lost : PartyEvent
+}
+
+/** How phones reach each other. One transport serves one session: it is closed when the session ends. */
 interface PartyTransport {
-    /** False while no real link exists: the screen then tells the user nobody can join yet. */
-    val isConnected: Boolean
-    suspend fun join(code: String, name: String): Result<List<PartyMember>>
+    val events: Flow<PartyEvent>
+    suspend fun create(name: String): Result<PartyEntry>
+    suspend fun join(code: String, name: String): Result<PartyEntry>
+    fun sendAudio(packet: ByteArray)
+    fun setAudioListener(listener: ((AudioPacket) -> Unit)?)
+    /** The relay's date expressed on this phone's clock, or null until it is known. */
+    fun toLocalTime(serverTimeMs: Long): Long?
     fun close()
 }
 
-/** Honest placeholder: a session can be created on this phone, but nobody can reach it. */
-class NoNetworkPartyTransport : PartyTransport {
-    override val isConnected: Boolean = false
-    override suspend fun join(code: String, name: String): Result<List<PartyMember>> = Result.failure(PartyUnreachableException())
+/** What happens to the sound: the host encodes and sends it, a guest decodes and plays it. */
+interface PartyAudio {
+    fun startSending(send: (ByteArray) -> Unit)
+    fun startPlaying(toLocalMs: (Long) -> Long?)
+    fun play(packet: AudioPacket)
+    fun stop()
+}
+
+object NoPartyAudio : PartyAudio {
+    override fun startSending(send: (ByteArray) -> Unit) = Unit
+    override fun startPlaying(toLocalMs: (Long) -> Long?) = Unit
+    override fun play(packet: AudioPacket) = Unit
+    override fun stop() = Unit
+}
+
+/** Used while no relay address is set: a session stays on this phone and nobody can join it. */
+class NoNetworkPartyTransport(private val random: Random = Random.Default) : PartyTransport {
+    override val events: Flow<PartyEvent> = emptyFlow()
+    override suspend fun create(name: String): Result<PartyEntry> =
+        Result.success(PartyEntry(PartyRules.generateCode(random), "host", listOf(PartyMember("host", name, isHost = true))))
+    override suspend fun join(code: String, name: String): Result<PartyEntry> = Result.failure(PartyUnreachableException())
+    override fun sendAudio(packet: ByteArray) = Unit
+    override fun setAudioListener(listener: ((AudioPacket) -> Unit)?) = Unit
+    override fun toLocalTime(serverTimeMs: Long): Long? = null
     override fun close() = Unit
 }
 
