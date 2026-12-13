@@ -39,7 +39,7 @@ class AdtsHeaderTest {
     @Test fun bytesThatAreNotAnAdtsHeaderAreRefused() {
         assertNull(AdtsHeader.parse(ByteArray(10)))
         assertNull(AdtsHeader.parse(bytes(0xFF, 0xF1, 0x50)))                       // too short
-        assertNull(AdtsHeader.parse(bytes(0xFF, 0xF9, 0x50, 0x80, 0x0D, 0x7F, 0xFC))) // layer bits set
+        assertNull(AdtsHeader.parse(bytes(0xFF, 0xF3, 0x50, 0x80, 0x0D, 0x7F, 0xFC))) // layer bits not 00
         assertNull(AdtsHeader.parse(bytes(0xFF, 0xF1, 0x7C, 0x80, 0x0D, 0x7F, 0xFC))) // sample-rate index 15
     }
 
