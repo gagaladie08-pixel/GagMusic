@@ -40,14 +40,14 @@ class PcmConvertTest {
         // 0x7FFFFF, -0x800000, 0x000100 written little-endian.
         val input = rawBytes(0xFF, 0xFF, 0x7F, 0x00, 0x00, 0x80, 0x00, 0x01, 0x00)
         val converted = PcmConvert.int24To16Bit(input, input.size)
-        assertArrayEquals(shortArrayOf(32767, -32768, 256), shorts(converted))
+        assertArrayEquals(shortArrayOf(32767, -32768, 1), shorts(converted))
     }
 
     @Test fun thirtyTwoBitSamplesKeepTheirHighBytes() {
         // 0x7FFF0000, -0x80000000, 0x00010000 written little-endian.
         val input = rawBytes(0x00, 0x00, 0xFF, 0x7F, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x01, 0x00)
         val converted = PcmConvert.int32To16Bit(input, input.size)
-        assertArrayEquals(shortArrayOf(32767, -32768, 256), shorts(converted))
+        assertArrayEquals(shortArrayOf(32767, -32768, 1), shorts(converted))
     }
 
     @Test fun aBacklogUnderTheLimitKeepsEveryChunk() {
