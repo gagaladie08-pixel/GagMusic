@@ -11,6 +11,9 @@ import com.gagmusic.app.data.PartyMember
 import com.gagmusic.app.data.PartyMessage
 import com.gagmusic.app.data.PartyNotFoundException
 import com.gagmusic.app.data.PartyRole
+import com.gagmusic.app.data.PartyWrongPasswordException
+import com.gagmusic.app.data.PlaybackInfo
+import com.gagmusic.app.data.TrackInfo
 import com.gagmusic.app.data.PartyTransport
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -38,10 +41,15 @@ class PartyViewModelTest {
         override val events: Flow<PartyEvent> = shared
         var joinCalls = 0
         var closed = 0
+        var lastPassword: String? = null
+        val tracks = mutableListOf<TrackInfo>()
+        val playbacks = mutableListOf<PlaybackInfo>()
         val sent = mutableListOf<ByteArray>()
         var listener: ((AudioPacket) -> Unit)? = null
-        override suspend fun create(name: String) = created
-        override suspend fun join(code: String, name: String): Result<PartyEntry> { joinCalls++; return joined }
+        override suspend fun create(name: String, password: String): Result<PartyEntry> { lastPassword = password; return created }
+        override suspend fun join(code: String, name: String, password: String): Result<PartyEntry> { joinCalls++; lastPassword = password; return joined }
+        override fun publishTrack(info: TrackInfo) { tracks += info }
+        override fun publishPlayback(info: PlaybackInfo) { playbacks += info }
         override fun sendAudio(packet: ByteArray) { sent += packet }
         override fun setAudioListener(listener: ((AudioPacket) -> Unit)?) { this.listener = listener }
         override fun toLocalTime(serverTimeMs: Long): Long? = serverTimeMs - 1000
@@ -67,7 +75,10 @@ class PartyViewModelTest {
         link: PartyTransport,
         audio: PartyAudio = FakeAudio(),
         settings: MemoryPartySettings = MemoryPartySettings(),
-    ) = PartyViewModel(settings, { link }, audio, CoroutineScope(Dispatchers.Unconfined))
+        now: Long = 100_000,
+    ) = PartyViewModel(settings, { link }, audio, CoroutineScope(Dispatchers.Unconfined), { now })
+
+    private fun track(title: String = "Titre", cover: ByteArray? = byteArrayOf(1, 2)) = TrackInfo("m1", title, "Artiste", 200_000, cover, "ligne", "")
 
     @Test fun withoutAnAddressTheSessionStaysOnThePhoneAndSaysSo() = runBlocking {
         val vm = PartyViewModel(MemoryPartySettings(), { NoNetworkPartyTransport() }, FakeAudio(), CoroutineScope(Dispatchers.Unconfined))
@@ -203,5 +214,92 @@ class PartyViewModelTest {
         vm.createNow("  Awa ")
         assertEquals("Awa", settings.displayName)
         assertEquals("Awa", vm.savedName)
+    }
+
+    @Test fun thePasswordGoesToTheRelayButIsNeverKept() = runBlocking {
+        val link = transport()
+        val settings = MemoryPartySettings()
+        val vm = viewModel(link, settings = settings)
+        vm.createNow("Awa", "secret")
+        assertEquals("secret", link.lastPassword)
+        vm.leave()
+        vm.joinNow("ABC23", "Bob", "autre")
+        assertEquals("autre", link.lastPassword)
+        assertNull(settings.relayUrl)
+        assertEquals("Bob", settings.displayName)
+    }
+
+    @Test fun aWrongPasswordIsReported() = runBlocking {
+        val link = transport()
+        link.joined = Result.failure(PartyWrongPasswordException())
+        val vm = viewModel(link)
+        vm.joinNow("ABC23", "Bob", "faux")
+        assertEquals(PartyMessage.WRONG_PASSWORD, vm.state.value.message)
+        assertNull(vm.state.value.session)
+    }
+
+    @Test fun theHostWaitsInTheLobbyUntilTheFirstGuestThenKeepsThePlayer() = runBlocking {
+        val link = transport()
+        val vm = viewModel(link)
+        vm.createNow("Awa")
+        assertFalse(vm.state.value.live)
+        link.shared.tryEmit(PartyEvent.MembersChanged(listOf(host, guest)))
+        assertTrue(vm.state.value.live)
+        link.shared.tryEmit(PartyEvent.MembersChanged(listOf(host)))
+        assertTrue(vm.state.value.live) // everyone left: the player stays, the host is not thrown back to a waiting page
+    }
+
+    @Test fun aGuestIsInThePlayerAtOnce() = runBlocking {
+        val vm = viewModel(transport())
+        vm.joinNow("ABC23", "Bob")
+        assertTrue(vm.state.value.live)
+    }
+
+    @Test fun onlyTheHostPublishesWhatIsPlaying() = runBlocking {
+        val link = transport()
+        val vm = viewModel(link)
+        vm.publishTrack(track())                  // no session yet
+        vm.createNow("Awa")
+        vm.publishTrack(track())
+        vm.publishPlayback(PlaybackInfo(true, 1000, 200_000))
+        assertEquals(1, link.tracks.size)
+        assertEquals(1, link.playbacks.size)
+        vm.leave()
+        vm.joinNow("ABC23", "Bob")
+        vm.publishTrack(track())                  // a guest never decides what is played
+        assertEquals(1, link.tracks.size)
+    }
+
+    @Test fun aGuestSeesTheHostsSongAtTheMomentItsSoundArrives() = runBlocking {
+        val link = transport()
+        val vm = viewModel(link, now = 100_000)
+        vm.joinNow("ABC23", "Bob")
+        // Heard by the relay at 97 000 -> 96 000 on this phone -> played at 100 000, which is now.
+        link.shared.tryEmit(PartyEvent.TrackChanged(97_000, track("Hello")))
+        assertEquals("Hello", vm.guestNow.value.track?.title)
+        assertEquals(200_000L, vm.guestNow.value.durationMs)
+        link.shared.tryEmit(PartyEvent.PlaybackChanged(97_000, PlaybackInfo(true, 5_000, 200_000)))
+        assertTrue(vm.guestNow.value.playing)
+        assertEquals(7_000L, vm.guestNow.value.positionAt(102_000))
+    }
+
+    @Test fun anOldChangeAppliesAtOnceAndTheTimelineStaysRight() = runBlocking {
+        val link = transport()
+        val vm = viewModel(link, now = 100_000)
+        vm.joinNow("ABC23", "Bob")
+        link.shared.tryEmit(PartyEvent.TrackChanged(1_000, track("Ancien")))
+        link.shared.tryEmit(PartyEvent.PlaybackChanged(1_000, PlaybackInfo(true, 5_000, 200_000)))
+        assertEquals("Ancien", vm.guestNow.value.track?.title)
+        // Anchored in the past: the position keeps counting from there instead of starting again at 5 s.
+        assertEquals(5_000L + (100_000 - 4_000), vm.guestNow.value.positionAt(100_000))
+    }
+
+    @Test fun endingTheSessionClearsWhatTheGuestSaw() = runBlocking {
+        val link = transport()
+        val vm = viewModel(link, now = 100_000)
+        vm.joinNow("ABC23", "Bob")
+        link.shared.tryEmit(PartyEvent.TrackChanged(97_000, track()))
+        link.shared.tryEmit(PartyEvent.Ended)
+        assertNull(vm.guestNow.value.track)
     }
 }

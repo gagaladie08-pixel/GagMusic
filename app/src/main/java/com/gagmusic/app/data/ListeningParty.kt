@@ -15,6 +15,13 @@ import kotlin.random.Random
  */
 const val PARTY_MAX_MEMBERS = 5
 const val PARTY_CODE_LENGTH = 5
+const val PARTY_MAX_PASSWORD = 32
+
+/**
+ * Sound reaches a guest this long after the relay received it, and so does everything shown on screen
+ * (title, cover, lyrics, position): the picture must not run ahead of the music.
+ */
+const val PARTY_DELAY_MS = 4_000L
 
 /** No I, L, O, 0 or 1: a code read aloud or typed on a phone must not be ambiguous. */
 const val PARTY_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
@@ -28,17 +35,34 @@ data class PartySession(val code: String, val role: PartyRole, val members: List
     val host: PartyMember? get() = members.firstOrNull { it.isHost }
 }
 
-enum class PartyMessage { INVALID_CODE, NOT_FOUND, UNREACHABLE, SESSION_FULL, INVALID_SERVER, ENDED, CONNECTION_LOST }
+enum class PartyMessage { INVALID_CODE, NOT_FOUND, WRONG_PASSWORD, UNREACHABLE, SESSION_FULL, INVALID_SERVER, ENDED, CONNECTION_LOST }
 
 data class PartyState(
     val session: PartySession? = null,
     val joining: Boolean = false,
     val message: PartyMessage? = null,
+    /** The player screen is open: always for a guest, for the host once someone has joined. */
+    val live: Boolean = false,
 )
+
+/** What a guest currently sees of the host's player. The position is extrapolated from [anchorLocalMs]. */
+data class GuestNow(
+    val track: TrackInfo? = null,
+    val playing: Boolean = false,
+    val positionMs: Long = 0,
+    val anchorLocalMs: Long = 0,
+    val durationMs: Long = 0,
+) {
+    fun positionAt(nowLocalMs: Long): Long {
+        val moved = if (playing) positionMs + (nowLocalMs - anchorLocalMs) else positionMs
+        return moved.coerceIn(0, if (durationMs > 0) durationMs else Long.MAX_VALUE)
+    }
+}
 
 class PartyFullException : Exception("La session est complète")
 class PartyNotFoundException : Exception("Aucune session avec ce code")
 class PartyInvalidCodeException : Exception("Code invalide")
+class PartyWrongPasswordException : Exception("Mot de passe incorrect")
 class PartyUnreachableException : Exception("Le serveur est injoignable")
 
 /** What the relay gives back when a session is created or joined. */
@@ -50,14 +74,20 @@ sealed interface PartyEvent {
     object Ended : PartyEvent
     /** The link to the relay dropped. */
     object Lost : PartyEvent
+    /** The host changed song. [serverTimeMs] is the relay's clock when it heard it. */
+    data class TrackChanged(val serverTimeMs: Long, val info: TrackInfo) : PartyEvent
+    data class PlaybackChanged(val serverTimeMs: Long, val info: PlaybackInfo) : PartyEvent
 }
 
 /** How phones reach each other. One transport serves one session: it is closed when the session ends. */
 interface PartyTransport {
     val events: Flow<PartyEvent>
-    suspend fun create(name: String): Result<PartyEntry>
-    suspend fun join(code: String, name: String): Result<PartyEntry>
+    suspend fun create(name: String, password: String): Result<PartyEntry>
+    suspend fun join(code: String, name: String, password: String): Result<PartyEntry>
     fun sendAudio(packet: ByteArray)
+    /** Host only: what is playing, and where the player is. */
+    fun publishTrack(info: TrackInfo)
+    fun publishPlayback(info: PlaybackInfo)
     fun setAudioListener(listener: ((AudioPacket) -> Unit)?)
     /** The relay's date expressed on this phone's clock, or null until it is known. */
     fun toLocalTime(serverTimeMs: Long): Long?
@@ -82,10 +112,12 @@ object NoPartyAudio : PartyAudio {
 /** Used while no relay address is set: a session stays on this phone and nobody can join it. */
 class NoNetworkPartyTransport(private val random: Random = Random.Default) : PartyTransport {
     override val events: Flow<PartyEvent> = emptyFlow()
-    override suspend fun create(name: String): Result<PartyEntry> =
+    override suspend fun create(name: String, password: String): Result<PartyEntry> =
         Result.success(PartyEntry(PartyRules.generateCode(random), "host", listOf(PartyMember("host", name, isHost = true))))
-    override suspend fun join(code: String, name: String): Result<PartyEntry> = Result.failure(PartyUnreachableException())
+    override suspend fun join(code: String, name: String, password: String): Result<PartyEntry> = Result.failure(PartyUnreachableException())
     override fun sendAudio(packet: ByteArray) = Unit
+    override fun publishTrack(info: TrackInfo) = Unit
+    override fun publishPlayback(info: PlaybackInfo) = Unit
     override fun setAudioListener(listener: ((AudioPacket) -> Unit)?) = Unit
     override fun toLocalTime(serverTimeMs: Long): Long? = null
     override fun close() = Unit
@@ -101,6 +133,9 @@ object PartyRules {
 
     fun isValidCode(code: String): Boolean =
         code.length == PARTY_CODE_LENGTH && code.all { it in PARTY_CODE_ALPHABET }
+
+    /** The password is kept as typed (spaces may be meant), only cut to the length the relay accepts. */
+    fun cleanPassword(input: String): String = input.take(PARTY_MAX_PASSWORD)
 
     fun cleanName(input: String, fallback: String = "Moi"): String =
         input.trim().replace(Regex("\\s+"), " ").take(24).ifBlank { fallback }

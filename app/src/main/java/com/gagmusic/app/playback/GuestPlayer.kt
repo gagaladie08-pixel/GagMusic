@@ -23,7 +23,7 @@ import java.util.concurrent.TimeUnit
 class GuestPlayer(
     private val toLocalMs: (Long) -> Long?,
     private val nowMs: () -> Long,
-    private val delayMs: Long = 4_000,
+    private val delayMs: Long = com.gagmusic.app.data.PARTY_DELAY_MS,
 ) {
     private val packets = LinkedBlockingQueue<AudioPacket>(MAX_QUEUED_PACKETS)
     @Volatile private var running = false

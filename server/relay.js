@@ -2,14 +2,16 @@
 //
 // Protocole (WebSocket) :
 //   texte JSON  : create / join / ping  (client -> serveur)
+//                 track / playback  (hôte -> serveur : le morceau en cours et l'état du lecteur)
 //                 created / joined / members / ended / error / pong  (serveur -> client)
+//                 track / playback  (serveur -> invités, datés ; un nouvel arrivant reçoit les derniers)
 //   binaire     : l'hôte envoie des trames AAC (ADTS) ; chaque invité reçoit
 //                 [8 octets : heure du serveur en ms][4 octets : numéro de trame][trames ADTS]
 //
 // L'heure du serveur sert à synchroniser les invités entre eux : ils jouent la même trame au même
 // instant, quel que soit le moment où elle leur est arrivée. Le relais ne décode ni ne garde le son.
 import http from 'node:http';
-import { randomInt, randomUUID } from 'node:crypto';
+import { createHash, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 
 export const MAX_MEMBERS = 5;
@@ -23,6 +25,9 @@ const MAX_FAILED_JOINS = 5;
 const MAX_FRAME_BYTES = 256 * 1024;
 const MAX_QUEUED_BYTES = 1_000_000; // au-delà, un invité trop lent saute des trames au lieu de tout ralentir
 const HEARTBEAT_MS = 30_000;
+const MAX_PASSWORD = 32;
+const MAX_COVER_CHARS = 120_000; // une pochette réduite en base64 ; plus grosse, elle est écartée
+const MIN_PLAYBACK_GAP_MS = 200;
 
 export const isValidCode = (code) =>
   typeof code === 'string' && code.length === CODE_LENGTH && [...code].every((c) => CODE_ALPHABET.includes(c));
@@ -31,6 +36,28 @@ const cleanName = (name, fallback) => {
   const text = typeof name === 'string' ? name.trim().replace(/\s+/g, ' ').slice(0, 24) : '';
   return text || fallback;
 };
+
+const digest = (text) => createHash('sha256').update(text).digest();
+const text = (value, max) => (typeof value === 'string' ? value.slice(0, max) : '');
+const count = (value) => (Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0);
+
+// Ce que les invités ont le droit de recevoir : des champs connus, de taille bornée, rien d'autre.
+const cleanTrack = (m) => ({
+  t: 'track',
+  id: text(m.id, 200),
+  title: text(m.title, 200),
+  artist: text(m.artist, 200),
+  durationMs: count(m.durationMs),
+  cover: typeof m.cover === 'string' && m.cover.length <= MAX_COVER_CHARS ? m.cover : '',
+  lyrics: text(m.lyrics, 30_000),
+  timing: text(m.timing, 60_000),
+});
+const cleanPlayback = (m) => ({
+  t: 'playback',
+  playing: m.playing === true,
+  positionMs: count(m.positionMs),
+  durationMs: count(m.durationMs),
+});
 
 const generateCode = (taken) => {
   for (let attempt = 0; attempt < 50; attempt++) {
@@ -91,7 +118,8 @@ export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now } = {}) 
       const code = generateCode(rooms);
       if (!code) return send(client, { t: 'error', reason: 'busy' });
       client.name = cleanName(message.name, 'Hôte');
-      const room = { code, host: client, guests: new Map(), seq: 0 };
+      const password = text(message.password, MAX_PASSWORD);
+      const room = { code, host: client, guests: new Map(), seq: 0, password: password ? digest(password) : null, track: null, playback: null };
       rooms.set(code, room);
       client.room = room;
       return send(client, { t: 'created', code, id: client.id, members: membersOf(room) });
@@ -108,12 +136,35 @@ export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now } = {}) 
       if (!isValidCode(code)) return fail('bad_code');
       const room = rooms.get(code);
       if (!room) return fail('not_found');
+      if (room.password) {
+        const given = digest(text(message.password, MAX_PASSWORD));
+        if (!timingSafeEqual(given, room.password)) return fail('wrong_password');
+      }
       if (1 + room.guests.size >= MAX_MEMBERS) return fail('full');
       client.name = cleanName(message.name, 'Invité');
       room.guests.set(client.id, client);
       client.room = room;
       send(client, { t: 'joined', code, id: client.id, members: membersOf(room) });
-      return broadcastMembers(room);
+      broadcastMembers(room);
+      // Un nouvel arrivant voit tout de suite le morceau en cours, sans attendre le prochain changement.
+      if (room.track) send(client, room.track);
+      if (room.playback) send(client, room.playback);
+      return;
+    }
+
+    if (message.t === 'track' || message.t === 'playback') {
+      const room = client.room;
+      if (!room || room.host !== client) return; // seul l'hôte décide de ce qui est joué
+      if (message.t === 'playback') {
+        const at = performance.now();
+        if (at - client.lastPlaybackAt < MIN_PLAYBACK_GAP_MS) return; // un hôte qui inonde est ignoré
+        client.lastPlaybackAt = at;
+      }
+      const forwarded = message.t === 'track' ? cleanTrack(message) : cleanPlayback(message);
+      forwarded.s = now();
+      if (message.t === 'track') { room.track = forwarded; room.playback = null; } else room.playback = forwarded;
+      for (const guest of room.guests.values()) send(guest, forwarded);
+      return;
     }
 
     return send(client, { t: 'error', reason: 'bad_request' });
@@ -134,7 +185,7 @@ export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now } = {}) 
   };
 
   wss.on('connection', (ws) => {
-    const client = { ws, id: randomUUID().slice(0, 8), name: '', room: null, failedJoins: 0, alive: true };
+    const client = { ws, id: randomUUID().slice(0, 8), name: '', room: null, failedJoins: 0, alive: true, lastPlaybackAt: -Infinity };
     ws.on('pong', () => { client.alive = true; });
     ws.on('message', (data, isBinary) => (isBinary ? onBinary(client, data) : onText(client, data.toString())));
     ws.on('close', () => leave(client));

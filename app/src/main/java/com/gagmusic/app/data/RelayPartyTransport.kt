@@ -49,9 +49,17 @@ class RelayPartyTransport(
     @Volatile private var reply: CompletableDeferred<RelayMessage>? = null
     @Volatile private var audioListener: ((AudioPacket) -> Unit)? = null
 
-    override suspend fun create(name: String): Result<PartyEntry> = request(PartyProtocol.create(name))
+    override suspend fun create(name: String, password: String): Result<PartyEntry> = request(PartyProtocol.create(name, password))
 
-    override suspend fun join(code: String, name: String): Result<PartyEntry> = request(PartyProtocol.join(code, name))
+    override suspend fun join(code: String, name: String, password: String): Result<PartyEntry> = request(PartyProtocol.join(code, name, password))
+
+    override fun publishTrack(info: TrackInfo) {
+        if (open) socket?.send(PartyProtocol.track(info))
+    }
+
+    override fun publishPlayback(info: PlaybackInfo) {
+        if (open) socket?.send(PartyProtocol.playback(info))
+    }
 
     override fun sendAudio(packet: ByteArray) {
         if (open) socket?.send(packet.toByteString())
@@ -119,6 +127,8 @@ class RelayPartyTransport(
                 is RelayMessage.Created, is RelayMessage.Joined, is RelayMessage.Error -> reply?.complete(message)
                 is RelayMessage.Members -> mutableEvents.tryEmit(PartyEvent.MembersChanged(message.members))
                 RelayMessage.Ended -> mutableEvents.tryEmit(PartyEvent.Ended)
+                is RelayMessage.Track -> mutableEvents.tryEmit(PartyEvent.TrackChanged(message.serverTimeMs, message.info))
+                is RelayMessage.Playback -> mutableEvents.tryEmit(PartyEvent.PlaybackChanged(message.serverTimeMs, message.info))
                 is RelayMessage.Pong -> synchronized(clock) { clock.addSample(message.clientTimeMs, nowMs(), message.serverTimeMs) }
             }
         }

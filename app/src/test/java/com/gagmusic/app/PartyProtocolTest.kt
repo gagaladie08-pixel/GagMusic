@@ -6,7 +6,11 @@ import com.gagmusic.app.data.PartyInvalidCodeException
 import com.gagmusic.app.data.PartyMember
 import com.gagmusic.app.data.PartyNotFoundException
 import com.gagmusic.app.data.PartyProtocol
+import com.gagmusic.app.data.GuestNow
 import com.gagmusic.app.data.PartyUnreachableException
+import com.gagmusic.app.data.PartyWrongPasswordException
+import com.gagmusic.app.data.PlaybackInfo
+import com.gagmusic.app.data.TrackInfo
 import com.gagmusic.app.data.RelayMessage
 import com.gagmusic.app.data.RelayUrl
 import org.json.JSONObject
@@ -115,5 +119,57 @@ class PartyProtocolTest {
         for (bad in listOf("", "   ", "ws://relais.example", "http://relais.example", "ftp://relais.example", "wss://", "a b.com", "-mauvais.com", "relais..com")) {
             assertNull("«$bad» devrait être refusée", RelayUrl.normalize(bad))
         }
+    }
+
+    @Test fun aPasswordIsSentOnlyWhenThereIsOne() {
+        assertFalse(JSONObject(PartyProtocol.create("Awa")).has("password"))
+        assertEquals("secret", JSONObject(PartyProtocol.create("Awa", "secret")).getString("password"))
+        assertFalse(JSONObject(PartyProtocol.join("ABC23", "Bob")).has("password"))
+        assertEquals("secret", JSONObject(PartyProtocol.join("ABC23", "Bob", "secret")).getString("password"))
+    }
+
+    @Test fun aWrongPasswordBecomesItsOwnFailure() {
+        assertTrue(PartyProtocol.failureFor("wrong_password") is PartyWrongPasswordException)
+    }
+
+    private fun relayed(json: String, serverMs: Long) = JSONObject(json).put("s", serverMs).toString()
+
+    @Test fun aTrackSurvivesTheTripWithItsCoverAndLyrics() {
+        val cover = byteArrayOf(0, 1, 2, 127, -128, -1)
+        val info = TrackInfo("m1", "Titre", "Artiste", 215_000, cover, "ligne 1\nligne 2", "0:1000")
+        val message = PartyProtocol.parse(relayed(PartyProtocol.track(info), 1_700_000_000_000)) as RelayMessage.Track
+        assertEquals(1_700_000_000_000, message.serverTimeMs)
+        assertEquals("Titre", message.info.title)
+        assertEquals("Artiste", message.info.artist)
+        assertEquals(215_000L, message.info.durationMs)
+        assertEquals("ligne 1\nligne 2", message.info.lyrics)
+        assertEquals("0:1000", message.info.timing)
+        assertArrayEquals(cover, message.info.cover)
+    }
+
+    @Test fun aTrackWithoutAnUsableCoverStillArrives() {
+        val none = PartyProtocol.parse(relayed(PartyProtocol.track(TrackInfo("m", "T", "A", 1, null, "", "")), 5)) as RelayMessage.Track
+        assertNull(none.info.cover)
+        val broken = PartyProtocol.parse("""{"t":"track","s":5,"title":"T","cover":"%%pas du base64%%"}""") as RelayMessage.Track
+        assertNull(broken.info.cover)
+        assertEquals("T", broken.info.title)
+    }
+
+    @Test fun thePlayerStateSurvivesTheTrip() {
+        val message = PartyProtocol.parse(relayed(PartyProtocol.playback(PlaybackInfo(true, 12_345, 215_000)), 42)) as RelayMessage.Playback
+        assertEquals(42L, message.serverTimeMs)
+        assertEquals(PlaybackInfo(true, 12_345, 215_000), message.info)
+    }
+
+    @Test fun aGuestsPositionAdvancesOnlyWhilePlaying() {
+        val playing = GuestNow(playing = true, positionMs = 5_000, anchorLocalMs = 1_000, durationMs = 200_000)
+        assertEquals(7_500L, playing.positionAt(3_500))
+        assertEquals(5_000L, playing.copy(playing = false).positionAt(3_500))
+    }
+
+    @Test fun aGuestsPositionStaysInsideTheSong() {
+        val song = GuestNow(playing = true, positionMs = 199_000, anchorLocalMs = 0, durationMs = 200_000)
+        assertEquals(200_000L, song.positionAt(10_000))
+        assertEquals(0L, GuestNow(playing = true, positionMs = 0, anchorLocalMs = 5_000, durationMs = 200_000).positionAt(1_000))
     }
 }

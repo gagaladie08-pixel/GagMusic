@@ -3,6 +3,22 @@ package com.gagmusic.app.data
 import org.json.JSONArray
 import org.json.JSONObject
 import java.nio.ByteBuffer
+import java.util.Base64
+
+/** The song the host is playing, as guests see it. [cover] is a small JPEG; guests never need the files. */
+class TrackInfo(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val durationMs: Long,
+    val cover: ByteArray?,
+    val lyrics: String,
+    /** Word and line timings of [lyrics], in the app's own format, so guests highlight the same line. */
+    val timing: String,
+)
+
+/** Where the host's player is: guests extrapolate the position from it while [playing]. */
+data class PlaybackInfo(val playing: Boolean, val positionMs: Long, val durationMs: Long)
 
 /** What the relay can tell the app. */
 sealed interface RelayMessage {
@@ -11,6 +27,8 @@ sealed interface RelayMessage {
     data class Members(val members: List<PartyMember>) : RelayMessage
     object Ended : RelayMessage
     data class Pong(val clientTimeMs: Long, val serverTimeMs: Long) : RelayMessage
+    data class Track(val serverTimeMs: Long, val info: TrackInfo) : RelayMessage
+    data class Playback(val serverTimeMs: Long, val info: PlaybackInfo) : RelayMessage
     data class Error(val reason: String) : RelayMessage
 }
 
@@ -21,8 +39,15 @@ class AudioPacket(val serverTimeMs: Long, val sequence: Int, val frames: ByteArr
 object PartyProtocol {
     const val AUDIO_HEADER_BYTES = 12
 
-    fun create(name: String): String = JSONObject().put("t", "create").put("name", name).toString()
-    fun join(code: String, name: String): String = JSONObject().put("t", "join").put("code", code).put("name", name).toString()
+    fun create(name: String, password: String = ""): String =
+        JSONObject().put("t", "create").put("name", name).apply { if (password.isNotEmpty()) put("password", password) }.toString()
+    fun join(code: String, name: String, password: String = ""): String =
+        JSONObject().put("t", "join").put("code", code).put("name", name).apply { if (password.isNotEmpty()) put("password", password) }.toString()
+    fun track(info: TrackInfo): String = JSONObject().put("t", "track").put("id", info.id).put("title", info.title).put("artist", info.artist)
+        .put("durationMs", info.durationMs).put("cover", info.cover?.let { Base64.getEncoder().encodeToString(it) } ?: "")
+        .put("lyrics", info.lyrics).put("timing", info.timing).toString()
+    fun playback(info: PlaybackInfo): String = JSONObject().put("t", "playback").put("playing", info.playing)
+        .put("positionMs", info.positionMs).put("durationMs", info.durationMs).toString()
     fun ping(clientTimeMs: Long): String = JSONObject().put("t", "ping").put("c", clientTimeMs).toString()
 
     /** Null when the text is not something this app understands: unknown messages are ignored, never fatal. */
@@ -35,6 +60,11 @@ object PartyProtocol {
             "ended" -> RelayMessage.Ended
             "pong" -> RelayMessage.Pong(json.optLong("c"), json.getLong("s"))
             "error" -> RelayMessage.Error(json.optString("reason", "unknown"))
+            "track" -> RelayMessage.Track(json.getLong("s"), TrackInfo(
+                json.optString("id"), json.optString("title"), json.optString("artist"), json.optLong("durationMs"),
+                json.optString("cover").takeIf { it.isNotEmpty() }?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() },
+                json.optString("lyrics"), json.optString("timing")))
+            "playback" -> RelayMessage.Playback(json.getLong("s"), PlaybackInfo(json.optBoolean("playing"), json.optLong("positionMs"), json.optLong("durationMs")))
             else -> null
         }
     } catch (_: Exception) {
@@ -53,6 +83,7 @@ object PartyProtocol {
         "full" -> PartyFullException()
         "not_found" -> PartyNotFoundException()
         "bad_code" -> PartyInvalidCodeException()
+        "wrong_password" -> PartyWrongPasswordException()
         else -> PartyUnreachableException()
     }
 

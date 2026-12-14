@@ -8,7 +8,7 @@ Il ne décode et ne garde aucun son : il copie les trames reçues de l'hôte ver
 ```
 cd server
 npm install
-npm test      # 13 tests
+npm test      # 26 tests
 npm start     # écoute sur le port 8080 (variable PORT pour en changer)
 ```
 
@@ -16,11 +16,13 @@ npm start     # écoute sur le port 8080 (variable PORT pour en changer)
 
 | Sens | Message | Rôle |
 |---|---|---|
-| client → serveur | `{"t":"create","name":"Awa"}` | l'hôte crée une session |
-| client → serveur | `{"t":"join","code":"ABC23","name":"Bob"}` | un invité rejoint |
+| client → serveur | `{"t":"create","name":"Awa","password":"…"}` | l'hôte crée une session (mot de passe facultatif) |
+| client → serveur | `{"t":"join","code":"ABC23","name":"Bob","password":"…"}` | un invité rejoint |
+| hôte → serveur | `{"t":"track",…}` · `{"t":"playback",…}` | le morceau en cours (titre, pochette, paroles) et l'état du lecteur |
+| serveur → invités | `track`, `playback` datés (`s`) | un nouvel arrivant reçoit les derniers |
 | client → serveur | `{"t":"ping","c":123}` | mesure du décalage d'horloge |
 | serveur → client | `created`, `joined`, `members`, `ended`, `pong` | état de la session |
-| serveur → client | `{"t":"error","reason":"bad_code" \| "not_found" \| "full" \| "busy" \| "bad_request"}` | refus |
+| serveur → client | `{"t":"error","reason":"bad_code" \| "not_found" \| "full" \| "wrong_password" \| "busy" \| "bad_request"}` | refus |
 | hôte → serveur | binaire : trames AAC (ADTS) | le son |
 | serveur → invités | binaire : `[8 o. heure serveur ms][4 o. n° de trame][trames ADTS]` | le son, daté |
 
