@@ -35,11 +35,37 @@ WebRTC a été écarté : la bibliothèque Android injecte le son par le chemin 
 - **Adresse du serveur** : saisie dans l'onglet (« Serveur »), enregistrée sur le téléphone, toujours
   en `wss://` (les adresses non chiffrées sont refusées).
 
+## Parcours de l'onglet
+
+1. **Accueil** : deux choix, *Créer* ou *Rejoindre*. L'adresse du serveur et le test de capture sont rangés dans « Avancé ».
+2. **Créer** : nom d'utilisateur et **mot de passe de session facultatif** (pas de comptes : le mot de passe
+   ne sert qu'à protéger cette session, il n'est ni enregistré sur le téléphone ni renvoyé aux invités ;
+   le serveur n'en garde qu'une empreinte SHA-256 en mémoire).
+3. **Salle d'attente** (hôte) : code à partager. Elle s'ouvre sur le lecteur dès que le premier invité arrive,
+   et le lecteur reste ouvert si tout le monde repart.
+4. **Rejoindre** : code, nom, mot de passe si la session en a un.
+5. **Session** : membres en haut, pochette au centre, paroles synchronisées (les trois lignes de l'app),
+   titre et artiste. L'hôte a un lecteur réduit (précédent, lecture/pause, suivant, barre de position) qui pilote
+   son vrai lecteur ; l'invité voit le même écran sans commandes, avec une barre de progression.
+
+L'hôte envoie au relais le **morceau** (titre, artiste, durée, pochette réduite à 400 px en JPEG, paroles et
+minutage) puis l'**état du lecteur** (lecture/pause, position) à chaque changement et toutes les 3 s. L'invité
+extrapole la position entre deux messages. Tout ce qui s'affiche est décalé de 4 s (`PARTY_DELAY_MS`), comme le
+son, pour que l'image ne devance pas la musique. Un invité qui arrive en cours de route reçoit le dernier
+morceau et le dernier état.
+
+Les paroles de l'hôte sont montrées aux invités : acceptable pour un petit groupe privé, à reconsidérer avant
+toute diffusion plus large.
+
+Pas encore fait : messages écrits, voix en direct (elle exigerait la permission micro, aujourd'hui interdite
+par le projet, et un trajet à faible latence distinct de la musique).
+
 ## Ce qui est testé, et ce qui ne l'est pas
 
 Testé automatiquement : règles de session, protocole, horloge, adresse, en-têtes ADTS, regroupement
-des trames, serveur (13 tests). **Pas encore éprouvé sur un téléphone** : l'encodage et la lecture
-réels, la synchronisation entre invités, le comportement avec l'écran éteint.
+des trames, état du lecteur côté invité, serveur (26 tests). **Pas encore éprouvé sur un téléphone** :
+l'encodage et la lecture réels, la synchronisation entre invités, l'affichage des écrans de session,
+le comportement avec l'écran éteint.
 
 ## Limites connues
 
@@ -51,6 +77,8 @@ réels, la synchronisation entre invités, le comportement avec l'écran éteint
 
 ## Étape suivante
 
-1. Déployer le relais (`render.yaml`) et tester avec deux téléphones.
-2. Réglages de qualité (128 / 256 kbit/s) pour économiser le trafic.
-3. Lecture des invités dans un service de premier plan.
+1. Essayer avec deux téléphones (le relais est sur Render, `render.yaml`).
+2. Messages écrits.
+3. Réglages de qualité (128 / 256 kbit/s) pour économiser le trafic.
+4. Lecture des invités dans un service de premier plan.
+5. Voix en direct, après décision sur la permission micro.
