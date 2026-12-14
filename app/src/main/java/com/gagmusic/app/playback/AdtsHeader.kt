@@ -16,6 +16,22 @@ object AdtsHeader {
     /** AAC-LC in one or two channels; anything else cannot be sent. */
     fun supports(format: TapFormat): Boolean = format.channelCount in 1..2 && format.sampleRate in SAMPLE_RATES
 
+    fun sampleRateIndex(sampleRate: Int): Int = SAMPLE_RATES.indexOf(sampleRate)
+
+    /**
+     * The two-byte AudioSpecificConfig of an AAC-LC stream: object type, rate index and channels.
+     * A decoder configured with only `is-adts` and no `csd-0` may stay silent on real phones;
+     * MediaExtractor always hands the decoder both, and so does the guest player now.
+     */
+    fun audioSpecificConfig(sampleRate: Int, channelCount: Int): ByteArray {
+        val rate = sampleRateIndex(sampleRate)
+        require(rate >= 0 && channelCount in 1..2) { "Format AAC non pris en charge : $sampleRate Hz, $channelCount canaux" }
+        return byteArrayOf(
+            ((2 shl 3) or (rate shr 1)).toByte(),
+            (((rate and 1) shl 7) or (channelCount shl 3)).toByte(),
+        )
+    }
+
     /** The header for a frame whose payload is [payloadSize] bytes long. */
     fun build(payloadSize: Int, sampleRate: Int, channelCount: Int): ByteArray {
         val rate = SAMPLE_RATES.indexOf(sampleRate)

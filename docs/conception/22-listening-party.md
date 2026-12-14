@@ -17,8 +17,9 @@ sans aucun fichier. Quand l'hôte quitte, la session se termine.
 - **Capture du son (prototype).** `AudioTapProcessor` copie le son décodé d'ExoPlayer sans le modifier
   (avant le volume système) et sans micro : le manifeste reste sans `RECORD_AUDIO`. La carte
   « Son capté sur ce téléphone » affiche le format, le débit et un niveau, pour vérifier la capture
-  sur un vrai téléphone avant de construire le réseau. Seul le PCM 16 bits est capté ; un morceau en
-  haute résolution joue normalement mais est signalé comme non capté.
+  sur un vrai téléphone avant de construire le réseau. Le PCM 16 bits est capté tel quel ; le flottant
+  et le PCM 24/32 bits sont convertis en 16 bits pour la copie envoyée aux invités (le son de l'hôte
+  n'est jamais modifié), au lieu d'être abandonnés en silence.
 
 ## Choix du transport : un relais, son AAC
 
@@ -31,7 +32,11 @@ WebRTC a été écarté : la bibliothèque Android injecte le son par le chemin 
   Il ne décode ni ne garde rien. Un invité trop lent saute des trames sans ralentir les autres.
 - **Invité** : `GuestPlayer` décode (MediaCodec) et joue (AudioTrack) chaque trame 4 s après son arrivée
   au relais, sur l'horloge du relais (`ClockSync`, mesurée par pings). Un invité qui arrive plus tard
-  applique la même règle : tous tombent sur le même instant.
+  applique la même règle : tous tombent sur le même instant. Le décodeur est configuré comme le fait
+  MediaExtractor pour un flux ADTS : drapeau `is-adts` **et** descripteur `csd-0` (AudioSpecificConfig) —
+  avec le seul drapeau, de nombreux décodeurs réels acceptent la configuration puis ne produisent aucun
+  échantillon. Encodeur et lecteur se reconstruisent après un refus de codec au lieu de s'arrêter en
+  silence jusqu'à la session suivante (et journalisent l'erreur).
 - **Adresse du serveur** : saisie dans l'onglet (« Serveur »), enregistrée sur le téléphone, toujours
   en `wss://` (les adresses non chiffrées sont refusées).
 
@@ -70,10 +75,13 @@ et un trajet à faible latence distinct de la musique).
 
 ## Ce qui est testé, et ce qui ne l'est pas
 
-Testé automatiquement : règles de session, protocole, horloge, adresse, en-têtes ADTS, regroupement
-des trames, état du lecteur côté invité, serveur (31 tests), messages écrits. **Pas encore éprouvé sur un téléphone** :
+Testé automatiquement : règles de session, protocole, horloge, adresse, en-têtes ADTS, descripteur
+AudioSpecificConfig, conversion PCM flottant/24/32 bits vers 16 bits, regroupement des trames, borne
+d'arriéré du lecteur invité, état du lecteur côté invité, serveur (31 tests), messages écrits. **Pas encore éprouvé sur un téléphone** :
 l'encodage et la lecture réels, la synchronisation entre invités, l'affichage des écrans de session,
-le comportement avec l'écran éteint.
+le comportement avec l'écran éteint. Premier essai réel : paroles, pochette et messages reçus par les
+invités, mais aucun son — le relais et la capture ont été vérifiés sains, la panne se situait dans les
+codecs des téléphones, d'où le descripteur `csd-0` et la reconstruction après erreur ci-dessus.
 
 ## Limites connues
 

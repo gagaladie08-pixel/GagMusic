@@ -5,7 +5,10 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import android.media.MediaCodec
 import android.media.MediaFormat
+import android.util.Log
 import com.gagmusic.app.data.AudioPacket
+import java.io.IOException
+import java.nio.ByteBuffer
 import java.util.ArrayDeque
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -52,89 +55,105 @@ class GuestPlayer(
         var track: AudioTrack? = null
         var format: TapFormat? = null
         var startAtMs: Long? = null
-        var startedAtMs = 0L
         var playing = false
         var timeUs = 0L
-        var skippedMs = 0L
         var lastCheckMs = 0L
         val pcm = ArrayDeque<ByteArray>()
         val info = MediaCodec.BufferInfo()
+
+        fun resetSound() {
+            decoder?.let { releaseCodec(it) }
+            track?.let { releaseTrack(it) }
+            decoder = null
+            track = null
+            format = null
+            pcm.clear()
+            playing = false
+            timeUs = 0
+            startAtMs = null
+        }
+
         try {
             while (running) {
-                val wait = if (!playing && startAtMs != null) (startAtMs - nowMs()).coerceIn(1, 100) else 100L
-                val packet = packets.poll(wait, TimeUnit.MILLISECONDS)
-                if (packet != null) {
-                    for (frame in AdtsHeader.split(packet.frames)) {
-                        val header = AdtsHeader.parse(frame) ?: continue
-                        val frameFormat = TapFormat(header.sampleRate, header.channelCount)
-                        if (frameFormat != format) {
-                            decoder?.let { releaseCodec(it) }
-                            track?.let { releaseTrack(it) }
-                            decoder = createDecoder(frameFormat)
-                            track = createTrack(frameFormat)
-                            format = frameFormat
-                            pcm.clear()
-                            playing = false
-                            timeUs = 0
-                            skippedMs = 0
-                            startAtMs = null
+                // A codec or track a phone refuses must not end the sound for the whole session:
+                // log it, throw the sound chain away and rebuild it on the next packet.
+                try {
+                    val wait = if (!playing && startAtMs != null) (startAtMs - nowMs()).coerceIn(1, 100) else 100L
+                    val packet = packets.poll(wait, TimeUnit.MILLISECONDS)
+                    if (packet != null) {
+                        for (frame in AdtsHeader.split(packet.frames)) {
+                            val header = AdtsHeader.parse(frame) ?: continue
+                            val frameFormat = TapFormat(header.sampleRate, header.channelCount)
+                            if (frameFormat != format) {
+                                resetSound()
+                                decoder = createDecoder(frameFormat)
+                                track = createTrack(frameFormat)
+                                format = frameFormat
+                            }
+                            val codec = decoder ?: continue
+                            if (startAtMs == null) {
+                                // The date this first frame must be heard at, on this phone's clock. A
+                                // converted date wildly outside the expected window means the clock
+                                // measurement is off: fall back to the arrival date plus the delay
+                                // rather than wait minutes in silence for a moment that never comes.
+                                val arrivalMs = nowMs()
+                                val scheduled = (toLocalMs(packet.serverTimeMs) ?: arrivalMs) + delayMs
+                                startAtMs = if (scheduled < arrivalMs || scheduled > arrivalMs + delayMs + CLOCK_SLACK_MS) {
+                                    arrivalMs + delayMs
+                                } else {
+                                    scheduled
+                                }
+                            }
+                            decode(codec, frame, timeUs, info, pcm)
+                            timeUs += SAMPLES_PER_FRAME * 1_000_000L / frameFormat.sampleRate
                         }
-                        val codec = decoder ?: continue
-                        if (startAtMs == null) {
-                            // The date this first frame must be heard at, on this phone's clock.
-                            startAtMs = (toLocalMs(packet.serverTimeMs) ?: nowMs()) + delayMs
-                        }
-                        decode(codec, frame, timeUs, info, pcm)
-                        timeUs += SAMPLES_PER_FRAME * 1_000_000L / frameFormat.sampleRate
+                    } else {
+                        // Nothing arrived (host paused): already-decoded sound must not wait for the
+                        // next packet to be heard.
+                        decoder?.let { drain(it, info, pcm) }
                     }
-                }
-                val audio = track ?: continue
-                val start = startAtMs ?: continue
-                if (!playing && nowMs() >= start) {
-                    audio.play()
-                    playing = true
-                    startedAtMs = nowMs()
-                    lastCheckMs = startedAtMs
-                }
-                if (playing) {
-                    if (nowMs() - lastCheckMs >= CHECK_EVERY_MS) {
+                    val audio = track ?: continue
+                    val start = startAtMs ?: continue
+                    if (!playing && nowMs() >= start) {
+                        audio.play()
+                        playing = true
                         lastCheckMs = nowMs()
-                        skippedMs += catchUp(audio, format ?: continue, nowMs() - startedAtMs, skippedMs, pcm)
                     }
-                    while (running && pcm.isNotEmpty()) {
-                        val chunk = pcm.poll() ?: break
-                        if (audio.write(chunk, 0, chunk.size) < 0) break // blocks until the player has room
+                    if (playing) {
+                        if (nowMs() - lastCheckMs >= CHECK_EVERY_MS) {
+                            lastCheckMs = nowMs()
+                            val currentFormat = format ?: continue
+                            dropOldGuestBacklog(pcm, currentFormat.sampleRate * currentFormat.channelCount * 2)
+                        }
+                        while (running && pcm.isNotEmpty()) {
+                            val chunk = pcm.poll() ?: break
+                            var offset = 0
+                            while (offset < chunk.size) {
+                                if (!running) break
+                                val written = audio.write(chunk, offset, chunk.size - offset)
+                                if (written <= 0) throw IOException("AudioTrack.write a écrit $written octets")
+                                offset += written
+                            }
+                        }
+                    }
+                } catch (_: InterruptedException) {
+                    break // stop() asked the worker to leave.
+                } catch (e: Exception) {
+                    Log.e(TAG, "Lecture invité interrompue ($e) : reconstruction du décodeur", e)
+                    resetSound()
+                    try {
+                        Thread.sleep(RETRY_DELAY_MS)
+                    } catch (_: InterruptedException) {
+                        break
                     }
                 }
             }
         } catch (_: InterruptedException) {
             // stop() asked the worker to leave.
-        } catch (_: Exception) {
-            // A codec or audio failure must end the party's sound quietly: on a worker thread it would close the app.
         } finally {
             decoder?.let { releaseCodec(it) }
             track?.let { releaseTrack(it) }
         }
-    }
-
-    /**
-     * If the phone has fallen behind the schedule (a stall, a busy moment), skip the sound it could not
-     * play so that it rejoins the others instead of staying late. Returns the milliseconds skipped.
-     */
-    private fun catchUp(track: AudioTrack, format: TapFormat, elapsedMs: Long, skippedMs: Long, pcm: ArrayDeque<ByteArray>): Long {
-        val playedMs = track.playbackHeadPosition * 1000L / format.sampleRate
-        val lateMs = elapsedMs - (playedMs + skippedMs)
-        if (lateMs < LATE_AFTER_MS) return 0
-        val bytesPerMs = format.sampleRate * format.channelCount * 2 / 1000
-        var toSkip = (lateMs * bytesPerMs).toInt()
-        var skippedBytes = 0
-        // Only whole chunks are dropped, and only if enough is waiting: never skip into silence.
-        while (pcm.isNotEmpty() && pcm.peek().size <= toSkip) {
-            val size = pcm.poll().size
-            toSkip -= size
-            skippedBytes += size
-        }
-        return skippedBytes / bytesPerMs.toLong()
     }
 
     private fun decode(codec: MediaCodec, frame: ByteArray, timeUs: Long, info: MediaCodec.BufferInfo, out: ArrayDeque<ByteArray>) {
@@ -175,24 +194,39 @@ class GuestPlayer(
 
     private fun createDecoder(format: TapFormat): MediaCodec {
         val media = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, format.sampleRate, format.channelCount).apply {
+            // Exactly what MediaExtractor hands a decoder for an ADTS stream: the ADTS flag *and*
+            // the AudioSpecificConfig as csd-0. With the flag alone, plenty of real decoders accept
+            // the configuration and then never produce a single sample.
             setInteger(MediaFormat.KEY_IS_ADTS, 1)
+            setByteBuffer("csd-0", ByteBuffer.wrap(AdtsHeader.audioSpecificConfig(format.sampleRate, format.channelCount)))
+            setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 8192)
         }
-        return MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_AUDIO_AAC).also {
-            it.configure(media, null, null, 0)
-            it.start()
+        val codec = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+        try {
+            codec.configure(media, null, null, 0)
+            codec.start()
+            return codec
+        } catch (e: Exception) {
+            runCatching { codec.release() }
+            throw e
         }
     }
 
     private fun createTrack(format: TapFormat): AudioTrack {
         val mask = if (format.channelCount == 1) AudioFormat.CHANNEL_OUT_MONO else AudioFormat.CHANNEL_OUT_STEREO
-        val minimum = AudioTrack.getMinBufferSize(format.sampleRate, mask, AudioFormat.ENCODING_PCM_16BIT)
         val oneSecond = format.sampleRate * format.channelCount * 2
-        return AudioTrack.Builder()
+        val minimum = AudioTrack.getMinBufferSize(format.sampleRate, mask, AudioFormat.ENCODING_PCM_16BIT)
+        val track = AudioTrack.Builder()
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
             .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(format.sampleRate).setChannelMask(mask).build())
-            .setBufferSizeInBytes(maxOf(minimum, oneSecond))
+            .setBufferSizeInBytes(maxOf(if (minimum > 0) minimum else oneSecond, oneSecond))
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
+        if (track.state != AudioTrack.STATE_INITIALIZED) {
+            track.release()
+            throw IOException("AudioTrack non initialisé pour le format $format")
+        }
+        return track
     }
 
     private fun releaseCodec(codec: MediaCodec) {
@@ -206,10 +240,15 @@ class GuestPlayer(
     }
 
     private companion object {
+        const val TAG = "GagGuestPlayer"
         const val SAMPLES_PER_FRAME = 1024L
+
         /** About a minute of 100 ms packets: more than that means the phone is hopelessly behind. */
         const val MAX_QUEUED_PACKETS = 600
         const val CHECK_EVERY_MS = 2_000L
-        const val LATE_AFTER_MS = 400L
+        const val RETRY_DELAY_MS = 200L
+
+        /** How far the relay-clock conversion may stray from the expected date before it is distrusted. */
+        const val CLOCK_SLACK_MS = 5_000L
     }
 }

@@ -6,7 +6,7 @@ data class TapFormat(val sampleRate: Int, val channelCount: Int)
 /** What the "Son capté" card shows. */
 data class TapStats(
     val format: TapFormat? = null,
-    /** False when the current track is in a format that cannot be tapped yet (high-resolution PCM). */
+    /** False when the current track's encoding cannot be tapped (unknown or big-endian PCM). */
     val supported: Boolean = true,
     val bytesPerSecond: Int = 0,
     /** Loudest sample since the previous reading, from 0 (silence) to 1 (full scale). */

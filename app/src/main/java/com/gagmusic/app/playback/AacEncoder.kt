@@ -1,8 +1,10 @@
 package com.gagmusic.app.playback
 
+import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
+import android.util.Log
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
@@ -62,41 +64,84 @@ class AacEncoder(
         val info = MediaCodec.BufferInfo()
         try {
             while (running) {
-                val chunk = queue.poll(100, TimeUnit.MILLISECONDS)
-                val format = wanted
-                if (format != active) {
+                // One failed iteration (a codec a phone refuses, a socket that hiccups) rebuilds the
+                // encoder and tries the next sound instead of ending the party's sound for good:
+                // a worker thread that dies quietly leaves the guests in silence until the next session.
+                try {
+                    val chunk = queue.poll(100, TimeUnit.MILLISECONDS)
+                    val format = wanted
+                    if (format != active) {
+                        codec?.let { release(it) }
+                        codec = null
+                        active = format
+                        timeUs = 0
+                        if (format != null && AdtsHeader.supports(format)) codec = create(format)
+                    }
+                    val encoder = codec ?: continue
+                    val current = active ?: continue
+                    if (chunk != null) {
+                        feed(encoder, chunk, timeUs, info, current)
+                        timeUs += chunk.size * 1_000_000L / (current.sampleRate * current.channelCount * 2L)
+                    }
+                    drain(encoder, info, current)
+                } catch (_: InterruptedException) {
+                    break // stop() asked the worker to leave.
+                } catch (e: Exception) {
+                    Log.e(TAG, "Encodage interrompu ($e) : reconstruction de l'encodeur", e)
                     codec?.let { release(it) }
                     codec = null
-                    active = format
+                    active = null
                     timeUs = 0
-                    if (format != null && AdtsHeader.supports(format)) codec = create(format)
+                    queue.clear()
+                    try {
+                        Thread.sleep(RETRY_DELAY_MS)
+                    } catch (_: InterruptedException) {
+                        break
+                    }
                 }
-                val encoder = codec ?: continue
-                val current = active ?: continue
-                if (chunk != null) {
-                    feed(encoder, chunk, timeUs, info, current)
-                    timeUs += chunk.size * 1_000_000L / (current.sampleRate * current.channelCount * 2L)
-                }
-                drain(encoder, info, current)
             }
         } catch (_: InterruptedException) {
             // stop() asked the worker to leave.
-        } catch (_: Exception) {
-            // A codec or audio failure must end the party's sound quietly: on a worker thread it would close the app.
         } finally {
             codec?.let { release(it) }
         }
     }
 
     private fun create(format: TapFormat): MediaCodec {
-        val media = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, format.sampleRate, format.channelCount).apply {
-            setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
-            setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
-            setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16 * 1024)
+        // AAC-LC allows at most 6144 bits per channel per 1024-sample frame, i.e. 6 bits per sample:
+        // asking a low-rate stream for the full bitrate makes some encoders refuse to configure.
+        val cappedBitrate = minOf(bitrate, format.sampleRate * format.channelCount * 6).coerceAtLeast(32_000)
+        fun media(withHints: Boolean): MediaFormat = MediaFormat.createAudioFormat(
+            MediaFormat.MIMETYPE_AUDIO_AAC, format.sampleRate, format.channelCount,
+        ).apply {
+            setInteger(MediaFormat.KEY_BIT_RATE, cappedBitrate)
+            if (withHints) {
+                // Some devices read only one of the two profile keys; give them both.
+                setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+                setInteger("profile", MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+                setInteger(
+                    MediaFormat.KEY_CHANNEL_MASK,
+                    if (format.channelCount == 1) AudioFormat.CHANNEL_OUT_MONO else AudioFormat.CHANNEL_OUT_STEREO,
+                )
+            }
         }
-        return MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC).also {
-            it.configure(media, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            it.start()
+        val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+        try {
+            codec.configure(media(true), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            codec.start()
+            return codec
+        } catch (e: Exception) {
+            Log.w(TAG, "Premier essai de configuration refusé ($e) : nouvel essai minimal", e)
+            release(codec)
+            val retry = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+            try {
+                retry.configure(media(false), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                retry.start()
+                return retry
+            } catch (failure: Exception) {
+                release(retry)
+                throw failure
+            }
         }
     }
 
@@ -147,6 +192,9 @@ class AacEncoder(
     }
 
     private companion object {
+        const val TAG = "GagAacEncoder"
+        const val RETRY_DELAY_MS = 150L
+
         /** About two seconds of sound: enough to ride out a slow moment, small enough to never pile up. */
         const val QUEUE_CHUNKS = 400
     }

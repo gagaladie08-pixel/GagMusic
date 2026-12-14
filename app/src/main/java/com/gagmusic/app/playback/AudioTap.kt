@@ -48,14 +48,25 @@ object AudioTap {
     }
 }
 
-/** Passes every sample through untouched while copying it to [AudioTap]. */
+/**
+ * Passes every sample through untouched while copying it to [AudioTap].
+ *
+ * The copy handed to the listener is always 16-bit PCM ([PcmConvert]); the sound on its way to
+ * the headphones is the original buffer, unchanged. Float and high-resolution PCM are tapped too:
+ * giving up on them left the guests with silence while the host heard everything normally.
+ */
 @UnstableApi
 class AudioTapProcessor : BaseAudioProcessor() {
     private var scratch = ByteArray(0)
+    private var encoding = C.ENCODING_PCM_16BIT
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
-        // Only plain 16-bit PCM is tapped for now; anything else plays normally and is reported as unsupported.
-        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) {
+        encoding = inputAudioFormat.encoding
+        val tapped = when (encoding) {
+            C.ENCODING_PCM_16BIT, C.ENCODING_PCM_FLOAT, C.ENCODING_PCM_24BIT, C.ENCODING_PCM_32BIT -> true
+            else -> false // 8-bit and big-endian variants play normally and are reported as unsupported
+        }
+        if (!tapped) {
             AudioTap.configured(null)
             return AudioProcessor.AudioFormat.NOT_SET
         }
@@ -68,7 +79,13 @@ class AudioTapProcessor : BaseAudioProcessor() {
         if (size == 0) return
         if (scratch.size < size) scratch = ByteArray(size)
         inputBuffer.duplicate().get(scratch, 0, size)
-        AudioTap.feed(scratch, size)
+        val converted = when (encoding) {
+            C.ENCODING_PCM_FLOAT -> PcmConvert.floatTo16Bit(scratch, size)
+            C.ENCODING_PCM_24BIT -> PcmConvert.int24To16Bit(scratch, size)
+            C.ENCODING_PCM_32BIT -> PcmConvert.int32To16Bit(scratch, size)
+            else -> null
+        }
+        if (converted != null) AudioTap.feed(converted, converted.size) else AudioTap.feed(scratch, size)
         replaceOutputBuffer(size).put(inputBuffer).flip()
     }
 }

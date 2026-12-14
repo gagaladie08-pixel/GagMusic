@@ -446,7 +446,7 @@ private fun CaptureCard() {
     }
     val format = stats.format
     val line = when {
-        !stats.supported -> "Ce morceau est en haute résolution : son format ne peut pas encore être capté."
+        !stats.supported -> "Ce morceau est dans un format qui ne peut pas être capté."
         format == null -> "Lancez un morceau pour tester la capture."
         stats.bytesPerSecond == 0 -> "Lecteur en pause : rien n’est capté."
         else -> "${format.sampleRate} Hz · ${if (format.channelCount == 2) "stéréo" else "${format.channelCount} canaux"} · ${stats.bytesPerSecond / 1024} Ko/s capté"

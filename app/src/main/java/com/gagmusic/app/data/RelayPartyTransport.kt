@@ -1,6 +1,7 @@
 package com.gagmusic.app.data
 
 import android.os.SystemClock
+import android.util.Log
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -66,7 +67,11 @@ class RelayPartyTransport(
     }
 
     override fun sendAudio(packet: ByteArray) {
-        if (open) socket?.send(packet.toByteString())
+        // OkHttp answers false when the message could not be queued (socket closing, send queue
+        // full): the sound was already encoded, so say so in the logs instead of dropping it silently.
+        if (open && socket?.send(packet.toByteString()) == false) {
+            Log.w(TAG, "Paquet audio non envoyé : la file de la WebSocket est pleine ou fermée")
+        }
     }
 
     override fun setAudioListener(listener: ((AudioPacket) -> Unit)?) {
@@ -154,6 +159,8 @@ class RelayPartyTransport(
     }
 
     private companion object {
+        const val TAG = "GagPartyTransport"
+
         /** A sleeping free server needs about a minute to wake up. */
         const val REPLY_TIMEOUT_MS = 70_000L
     }

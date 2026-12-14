@@ -70,4 +70,16 @@ class AdtsHeaderTest {
     @Test(expected = IllegalArgumentException::class) fun anUnsupportedRateCannotBeBuilt() {
         AdtsHeader.build(10, 12345, 2)
     }
+
+    @Test fun theAudioSpecificConfigMatchesWhatMediaExtractorHandsDecoders() {
+        // AAC-LC: object type 2, then the rate index, then the channel count.
+        assertArrayEquals(bytes(0x12, 0x10), AdtsHeader.audioSpecificConfig(44100, 2))
+        assertArrayEquals(bytes(0x11, 0x90), AdtsHeader.audioSpecificConfig(48000, 2))
+        assertArrayEquals(bytes(0x12, 0x08), AdtsHeader.audioSpecificConfig(44100, 1))
+        assertArrayEquals(bytes(0x13, 0x90), AdtsHeader.audioSpecificConfig(22050, 2))
+    }
+
+    @Test(expected = IllegalArgumentException::class) fun anUnsupportedRateHasNoAudioSpecificConfig() {
+        AdtsHeader.audioSpecificConfig(12345, 2)
+    }
 }
