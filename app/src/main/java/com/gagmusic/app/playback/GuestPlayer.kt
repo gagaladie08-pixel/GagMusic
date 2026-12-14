@@ -78,7 +78,8 @@ class GuestPlayer(
                 // A codec or track a phone refuses must not end the sound for the whole session:
                 // log it, throw the sound chain away and rebuild it on the next packet.
                 try {
-                    val wait = if (!playing && startAtMs != null) (startAtMs - nowMs()).coerceIn(1, 100) else 100L
+                    val pendingStartMs = startAtMs
+                    val wait = if (!playing && pendingStartMs != null) (pendingStartMs - nowMs()).coerceIn(1, 100) else 100L
                     val packet = packets.poll(wait, TimeUnit.MILLISECONDS)
                     if (packet != null) {
                         for (frame in AdtsHeader.split(packet.frames)) {
