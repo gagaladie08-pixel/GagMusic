@@ -111,7 +111,7 @@ Dit franchement, pour éviter les attentes fausses :
 | Fonction | État |
 |---|---|
 | Playlists intelligentes (17 modèles) | Concepts écrits, **non générés** |
-| Onglet **Listening Party** | Créer / rejoindre une session avec un code (5 personnes max). **Aucun son n'est encore transmis** : la liaison entre téléphones reste à construire |
+| Onglet **Listening Party** | Créer / rejoindre une session (5 personnes max). Le son de l'hôte passe par un relais (dossier `server/`) et est joué chez les invités avec ~4 s de décalage. **Non éprouvé sur téléphone** |
 | Onglet **YouTube** | Écran d'attente, aucun téléchargement |
 | Édition des tags dans l'audio | Non intégrée (les fichiers restent intacts) |
 | Fusion d'albums par action manuelle | Heuristiques locales seulement |
