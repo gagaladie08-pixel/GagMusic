@@ -29,6 +29,7 @@ sealed interface RelayMessage {
     data class Pong(val clientTimeMs: Long, val serverTimeMs: Long) : RelayMessage
     data class Track(val serverTimeMs: Long, val info: TrackInfo) : RelayMessage
     data class Playback(val serverTimeMs: Long, val info: PlaybackInfo) : RelayMessage
+    data class Chat(val line: PartyChatLine) : RelayMessage
     data class Error(val reason: String) : RelayMessage
 }
 
@@ -48,6 +49,7 @@ object PartyProtocol {
         .put("lyrics", info.lyrics).put("timing", info.timing).toString()
     fun playback(info: PlaybackInfo): String = JSONObject().put("t", "playback").put("playing", info.playing)
         .put("positionMs", info.positionMs).put("durationMs", info.durationMs).toString()
+    fun chat(text: String): String = JSONObject().put("t", "chat").put("text", text).toString()
     fun ping(clientTimeMs: Long): String = JSONObject().put("t", "ping").put("c", clientTimeMs).toString()
 
     /** Null when the text is not something this app understands: unknown messages are ignored, never fatal. */
@@ -65,6 +67,7 @@ object PartyProtocol {
                 json.optString("cover").takeIf { it.isNotEmpty() }?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() },
                 json.optString("lyrics"), json.optString("timing")))
             "playback" -> RelayMessage.Playback(json.getLong("s"), PlaybackInfo(json.optBoolean("playing"), json.optLong("positionMs"), json.optLong("durationMs")))
+            "chat" -> RelayMessage.Chat(PartyChatLine(json.optInt("n"), json.getString("from"), json.optString("name"), json.getString("text"), json.optLong("s")))
             else -> null
         }
     } catch (_: Exception) {

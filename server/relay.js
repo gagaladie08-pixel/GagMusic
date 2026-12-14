@@ -5,6 +5,7 @@
 //                 track / playback  (hôte -> serveur : le morceau en cours et l'état du lecteur)
 //                 created / joined / members / ended / error / pong  (serveur -> client)
 //                 track / playback  (serveur -> invités, datés ; un nouvel arrivant reçoit les derniers)
+//                 chat              (tout membre -> serveur -> tous, sans délai ; les 30 derniers sont rejoués aux arrivants)
 //   binaire     : l'hôte envoie des trames AAC (ADTS) ; chaque invité reçoit
 //                 [8 octets : heure du serveur en ms][4 octets : numéro de trame][trames ADTS]
 //
@@ -28,6 +29,10 @@ const HEARTBEAT_MS = 30_000;
 const MAX_PASSWORD = 32;
 const MAX_COVER_CHARS = 120_000; // une pochette réduite en base64 ; plus grosse, elle est écartée
 const MIN_PLAYBACK_GAP_MS = 200;
+const MAX_CHAT_CHARS = 500;
+const CHAT_HISTORY = 30;      // derniers messages rejoués à un nouvel arrivant
+const CHAT_WINDOW_MS = 5_000; // anti-inondation : 5 messages par fenêtre de 5 s et par personne
+const CHAT_WINDOW_MAX = 5;
 
 export const isValidCode = (code) =>
   typeof code === 'string' && code.length === CODE_LENGTH && [...code].every((c) => CODE_ALPHABET.includes(c));
@@ -74,7 +79,7 @@ export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now } = {}) 
   const httpServer = http.createServer((req, res) => {
     // Les hébergeurs interrogent souvent "/" pour savoir si le service est vivant.
     res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
-    res.end('GagMusic relay ok\n');
+    res.end('GagMusic relay ok - messages\n');
   });
   const wss = new WebSocketServer({ server: httpServer, maxPayload: MAX_FRAME_BYTES });
 
@@ -119,7 +124,7 @@ export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now } = {}) 
       if (!code) return send(client, { t: 'error', reason: 'busy' });
       client.name = cleanName(message.name, 'Hôte');
       const password = text(message.password, MAX_PASSWORD);
-      const room = { code, host: client, guests: new Map(), seq: 0, password: password ? digest(password) : null, track: null, playback: null };
+      const room = { code, host: client, guests: new Map(), seq: 0, password: password ? digest(password) : null, track: null, playback: null, chat: [], chatSeq: 0 };
       rooms.set(code, room);
       client.room = room;
       return send(client, { t: 'created', code, id: client.id, members: membersOf(room) });
@@ -149,6 +154,24 @@ export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now } = {}) 
       // Un nouvel arrivant voit tout de suite le morceau en cours, sans attendre le prochain changement.
       if (room.track) send(client, room.track);
       if (room.playback) send(client, room.playback);
+      for (const line of room.chat) send(client, line);
+      return;
+    }
+
+    if (message.t === 'chat') {
+      const room = client.room;
+      if (!room) return;
+      const body = typeof message.text === 'string' ? message.text.replace(/\s+/g, ' ').trim().slice(0, MAX_CHAT_CHARS) : '';
+      if (!body) return;
+      const at = performance.now();
+      client.chatTimes = client.chatTimes.filter((time) => at - time < CHAT_WINDOW_MS);
+      if (client.chatTimes.length >= CHAT_WINDOW_MAX) return; // trop de messages d'affilée : ignoré
+      client.chatTimes.push(at);
+      // Le nom vient du serveur, jamais du message : personne ne peut écrire au nom d'un autre.
+      const line = { t: 'chat', n: room.chatSeq++, from: client.id, name: client.name, text: body, s: now() };
+      room.chat.push(line);
+      if (room.chat.length > CHAT_HISTORY) room.chat.shift();
+      for (const member of [room.host, ...room.guests.values()]) send(member, line);
       return;
     }
 
@@ -185,7 +208,7 @@ export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now } = {}) 
   };
 
   wss.on('connection', (ws) => {
-    const client = { ws, id: randomUUID().slice(0, 8), name: '', room: null, failedJoins: 0, alive: true, lastPlaybackAt: -Infinity };
+    const client = { ws, id: randomUUID().slice(0, 8), name: '', room: null, failedJoins: 0, alive: true, lastPlaybackAt: -Infinity, chatTimes: [] };
     ws.on('pong', () => { client.alive = true; });
     ws.on('message', (data, isBinary) => (isBinary ? onBinary(client, data) : onText(client, data.toString())));
     ws.on('close', () => leave(client));

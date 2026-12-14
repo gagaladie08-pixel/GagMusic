@@ -314,3 +314,77 @@ test('un hôte qui inonde d\'états de lecture est ralenti', async () => {
   await pause(300);
   assert.ok(guest.texts.filter((m) => m.t === 'playback').length < 20);
 });
+
+test('un message écrit arrive à tout le monde, avec le nom donné par le serveur', async () => {
+  const { host, guest } = await roomWithGuest();
+  guest.send({ t: 'chat', text: '  Salut   à tous  ', name: 'Pirate', from: 'xxxx' });
+  const atHost = await host.next('chat');
+  const atGuest = await guest.next('chat'); // l'expéditeur le reçoit aussi
+  assert.equal(atHost.text, 'Salut à tous');
+  assert.equal(atHost.name, 'Bob');
+  assert.notEqual(atHost.from, 'xxxx');
+  assert.deepEqual(atGuest, atHost);
+});
+
+test('un message vide, trop long ou hors session est traité sans danger', async () => {
+  const { host, guest } = await roomWithGuest();
+  guest.send({ t: 'chat', text: '   ' });
+  guest.send({ t: 'chat', text: 42 });
+  guest.send({ t: 'chat', text: 'x'.repeat(2000) });
+  const only = await host.next('chat');
+  assert.equal(only.text.length, 500);
+  await pause();
+  assert.equal(host.texts.filter((m) => m.t === 'chat').length, 0);
+
+  const alone = await connect();
+  alone.send({ t: 'chat', text: 'personne ne m\'écoute' });
+  await pause();
+  assert.equal(alone.texts.filter((m) => m.t === 'chat').length, 0);
+});
+
+test('trop de messages d\'affilée : les suivants sont ignorés', async () => {
+  const { host, guest } = await roomWithGuest();
+  for (let i = 0; i < 9; i++) guest.send({ t: 'chat', text: `m${i}` });
+  await pause(200);
+  const received = host.texts.filter((m) => m.t === 'chat');
+  assert.equal(received.length, 5);
+  assert.deepEqual(received.map((m) => m.text), ['m0', 'm1', 'm2', 'm3', 'm4']);
+});
+
+test('un nouvel arrivant reçoit les derniers messages dans l\'ordre', async () => {
+  const { host, code } = await newRoom();
+  host.send({ t: 'chat', text: 'premier' });
+  host.send({ t: 'chat', text: 'second' });
+  await host.next('chat'); await host.next('chat');
+  const late = await connect();
+  late.send({ t: 'join', code, name: 'Retard' });
+  await late.next('joined');
+  const first = await late.next('chat');
+  const second = await late.next('chat');
+  assert.deepEqual([first.text, second.text], ['premier', 'second']);
+  assert.ok(second.n > first.n);
+});
+
+test('l\'historique est limité aux 30 derniers messages', async () => {
+  const { host, code } = await newRoom();
+  const talker = await connect();
+  talker.send({ t: 'join', code, name: 'Bavard' });
+  await talker.next('joined');
+  // 5 par fenêtre de 5 s et par personne : on alterne avec 7 expéditeurs fictifs impossibles ici,
+  // donc on remplit l'historique en plusieurs fois, en attendant que la fenêtre se libère.
+  const late = await connect();
+  let sent = 0;
+  while (sent < 32) {
+    const sender = sent % 2 === 0 ? host : talker;
+    sender.send({ t: 'chat', text: `n${sent}` });
+    sent++;
+    if (sent % 8 === 0) await pause(100);
+  }
+  await pause(300);
+  late.send({ t: 'join', code, name: 'Retard' });
+  await late.next('joined');
+  await pause(150);
+  const lines = late.texts.filter((m) => m.t === 'chat');
+  assert.ok(lines.length <= 30);
+  assert.ok(lines.length > 0);
+});

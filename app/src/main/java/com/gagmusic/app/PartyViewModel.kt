@@ -8,6 +8,8 @@ import com.gagmusic.app.data.GuestNow
 import com.gagmusic.app.data.NoNetworkPartyTransport
 import com.gagmusic.app.data.NoPartyAudio
 import com.gagmusic.app.data.PartyAudio
+import com.gagmusic.app.data.PARTY_CHAT_KEPT
+import com.gagmusic.app.data.PartyChatLine
 import com.gagmusic.app.data.PartyEntry
 import com.gagmusic.app.data.PartyEvent
 import com.gagmusic.app.data.PartyFullException
@@ -64,6 +66,10 @@ class PartyViewModel(
     /** What a guest sees of the host's player, already delayed to match the sound. */
     val guestNow: StateFlow<GuestNow> = mutableGuestNow.asStateFlow()
 
+    private val mutableChat = MutableStateFlow<List<PartyChatLine>>(emptyList())
+    /** The written messages of this session, oldest first. Chat is never delayed: it is not tied to the sound. */
+    val chat: StateFlow<List<PartyChatLine>> = mutableChat.asStateFlow()
+
     /** Bumped each time a session ends, so a delayed update from the old session is never applied to a new one. */
     private var epoch = 0
 
@@ -105,6 +111,14 @@ class PartyViewModel(
         if (mutableState.value.session?.role == PartyRole.HOST) transport?.publishPlayback(info)
     }
 
+    /** Sends a written message to everyone in the session. False when there is nothing to send. */
+    fun sendChat(text: String): Boolean {
+        val cleaned = PartyRules.cleanChat(text)
+        if (cleaned.isEmpty() || mutableState.value.session == null) return false
+        transport?.sendChat(cleaned)
+        return true
+    }
+
     internal suspend fun createNow(name: String, password: String = "") {
         if (busy()) return
         val cleaned = PartyRules.cleanName(name)
@@ -141,8 +155,9 @@ class PartyViewModel(
     private fun busy() = mutableState.value.session != null || mutableState.value.joining
 
     private fun enter(link: PartyTransport, entry: PartyEntry, role: PartyRole) {
-        mutableState.value = PartyState(session = PartySession(entry.code, role, entry.members), live = role == PartyRole.GUEST || entry.members.size >= 2)
+        mutableState.value = PartyState(session = PartySession(entry.code, role, entry.members, entry.selfId), live = role == PartyRole.GUEST || entry.members.size >= 2)
         mutableGuestNow.value = GuestNow()
+        mutableChat.value = emptyList()
         eventsJob = scope.launch { link.events.collect { onEvent(it) } }
         if (role == PartyRole.HOST) {
             audio.startSending(link::sendAudio)
@@ -182,6 +197,10 @@ class PartyViewModel(
                         durationMs = if (event.info.durationMs > 0) event.info.durationMs else it.durationMs)
                 }
             }
+            is PartyEvent.ChatReceived -> mutableChat.update { lines ->
+                // A line the relay replays to a late joiner must not appear twice.
+                if (lines.any { it.number == event.line.number }) lines else (lines + event.line).takeLast(PARTY_CHAT_KEPT)
+            }
             PartyEvent.Ended -> closeSession(PartyMessage.ENDED)
             PartyEvent.Lost -> closeSession(PartyMessage.CONNECTION_LOST)
         }
@@ -208,6 +227,7 @@ class PartyViewModel(
     private fun closeSession(message: PartyMessage?) {
         epoch++
         mutableGuestNow.value = GuestNow()
+        mutableChat.value = emptyList()
         audio.stop()
         eventsJob?.cancel()
         eventsJob = null

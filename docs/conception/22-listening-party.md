@@ -57,13 +57,21 @@ morceau et le dernier état.
 Les paroles de l'hôte sont montrées aux invités : acceptable pour un petit groupe privé, à reconsidérer avant
 toute diffusion plus large.
 
-Pas encore fait : messages écrits, voix en direct (elle exigerait la permission micro, aujourd'hui interdite
-par le projet, et un trajet à faible latence distinct de la musique).
+**Messages écrits.** Le bouton « Messages » (avec le nombre de messages non lus) remplace le lecteur par la
+conversation ; « Lecteur » ou le bouton retour revient à la pochette. Chaque membre, hôte compris, peut écrire.
+Les messages ne sont **pas retardés** : ils n'ont rien à voir avec le son, donc ils arrivent aussitôt. Le serveur
+met lui-même le nom de l'expéditeur (personne ne peut écrire au nom d'un autre), limite chaque message à
+500 caractères et chaque personne à 5 messages par 5 secondes, garde les 30 derniers pour les nouveaux
+arrivants et les oublie à la fin de la session. L'application en garde 100 au plus et n'affiche jamais deux
+fois le même message.
+
+Pas encore fait : voix en direct (elle exigerait la permission micro, aujourd'hui interdite par le projet,
+et un trajet à faible latence distinct de la musique).
 
 ## Ce qui est testé, et ce qui ne l'est pas
 
 Testé automatiquement : règles de session, protocole, horloge, adresse, en-têtes ADTS, regroupement
-des trames, état du lecteur côté invité, serveur (26 tests). **Pas encore éprouvé sur un téléphone** :
+des trames, état du lecteur côté invité, serveur (31 tests), messages écrits. **Pas encore éprouvé sur un téléphone** :
 l'encodage et la lecture réels, la synchronisation entre invités, l'affichage des écrans de session,
 le comportement avec l'écran éteint.
 
@@ -78,7 +86,6 @@ le comportement avec l'écran éteint.
 ## Étape suivante
 
 1. Essayer avec deux téléphones (le relais est sur Render, `render.yaml`).
-2. Messages écrits.
-3. Réglages de qualité (128 / 256 kbit/s) pour économiser le trafic.
-4. Lecture des invités dans un service de premier plan.
-5. Voix en direct, après décision sur la permission micro.
+2. Réglages de qualité (128 / 256 kbit/s) pour économiser le trafic.
+3. Lecture des invités dans un service de premier plan.
+4. Voix en direct, après décision sur la permission micro.

@@ -4,6 +4,7 @@ import com.gagmusic.app.data.AudioPacket
 import com.gagmusic.app.data.MemoryPartySettings
 import com.gagmusic.app.data.NoNetworkPartyTransport
 import com.gagmusic.app.data.PartyAudio
+import com.gagmusic.app.data.PartyChatLine
 import com.gagmusic.app.data.PartyEntry
 import com.gagmusic.app.data.PartyEvent
 import com.gagmusic.app.data.PartyFullException
@@ -44,12 +45,14 @@ class PartyViewModelTest {
         var lastPassword: String? = null
         val tracks = mutableListOf<TrackInfo>()
         val playbacks = mutableListOf<PlaybackInfo>()
+        val chats = mutableListOf<String>()
         val sent = mutableListOf<ByteArray>()
         var listener: ((AudioPacket) -> Unit)? = null
         override suspend fun create(name: String, password: String): Result<PartyEntry> { lastPassword = password; return created }
         override suspend fun join(code: String, name: String, password: String): Result<PartyEntry> { joinCalls++; lastPassword = password; return joined }
         override fun publishTrack(info: TrackInfo) { tracks += info }
         override fun publishPlayback(info: PlaybackInfo) { playbacks += info }
+        override fun sendChat(text: String) { chats += text }
         override fun sendAudio(packet: ByteArray) { sent += packet }
         override fun setAudioListener(listener: ((AudioPacket) -> Unit)?) { this.listener = listener }
         override fun toLocalTime(serverTimeMs: Long): Long? = serverTimeMs - 1000
@@ -301,5 +304,77 @@ class PartyViewModelTest {
         link.shared.tryEmit(PartyEvent.TrackChanged(97_000, track()))
         link.shared.tryEmit(PartyEvent.Ended)
         assertNull(vm.guestNow.value.track)
+    }
+
+    private fun line(number: Int, from: String = "h1", name: String = "Awa", text: String = "Salut") = PartyChatLine(number, from, name, text, 1_000L + number)
+
+    @Test fun aMessageIsCleanedBeforeItIsSent() = runBlocking {
+        val link = transport()
+        val vm = viewModel(link)
+        vm.joinNow("ABC23", "Bob")
+        assertTrue(vm.sendChat("  Salut   à \n tous  "))
+        assertEquals(listOf("Salut à tous"), link.chats)
+    }
+
+    @Test fun anEmptyMessageOrOneOutsideASessionIsNotSent() = runBlocking {
+        val link = transport()
+        val vm = viewModel(link)
+        assertFalse(vm.sendChat("Bonjour"))
+        vm.joinNow("ABC23", "Bob")
+        assertFalse(vm.sendChat("   "))
+        assertTrue(link.chats.isEmpty())
+    }
+
+    @Test fun aLongMessageIsCutToWhatTheRelayAccepts() = runBlocking {
+        val link = transport()
+        val vm = viewModel(link)
+        vm.createNow("Awa")
+        vm.sendChat("x".repeat(2_000))
+        assertEquals(500, link.chats.single().length)
+    }
+
+    @Test fun receivedMessagesAreKeptInOrderAndTheHostSeesThemToo() = runBlocking {
+        val link = transport()
+        val vm = viewModel(link)
+        vm.createNow("Awa")
+        link.shared.tryEmit(PartyEvent.ChatReceived(line(0, "g1", "Bob", "Coucou")))
+        link.shared.tryEmit(PartyEvent.ChatReceived(line(1, "h1", "Awa", "Salut")))
+        assertEquals(listOf("Coucou", "Salut"), vm.chat.value.map { it.text })
+        assertEquals("Bob", vm.chat.value.first().name)
+    }
+
+    @Test fun aReplayedMessageDoesNotAppearTwice() = runBlocking {
+        val link = transport()
+        val vm = viewModel(link)
+        vm.joinNow("ABC23", "Bob")
+        link.shared.tryEmit(PartyEvent.ChatReceived(line(3)))
+        link.shared.tryEmit(PartyEvent.ChatReceived(line(3)))
+        assertEquals(1, vm.chat.value.size)
+    }
+
+    @Test fun onlyTheLastHundredMessagesAreKept() = runBlocking {
+        val link = transport()
+        val vm = viewModel(link)
+        vm.joinNow("ABC23", "Bob")
+        repeat(130) { link.shared.tryEmit(PartyEvent.ChatReceived(line(it, text = "m$it"))) }
+        assertEquals(100, vm.chat.value.size)
+        assertEquals("m30", vm.chat.value.first().text)
+        assertEquals("m129", vm.chat.value.last().text)
+    }
+
+    @Test fun theChatIsEmptiedWhenTheSessionEnds() = runBlocking {
+        val link = transport()
+        val vm = viewModel(link)
+        vm.joinNow("ABC23", "Bob")
+        link.shared.tryEmit(PartyEvent.ChatReceived(line(0)))
+        vm.leave()
+        assertTrue(vm.chat.value.isEmpty())
+    }
+
+    @Test fun theSessionKnowsWhichPersonIsMe() = runBlocking {
+        val link = transport()
+        val vm = viewModel(link)
+        vm.joinNow("ABC23", "Bob")
+        assertEquals("me", vm.state.value.session?.selfId)
     }
 }

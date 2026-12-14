@@ -7,6 +7,7 @@ import com.gagmusic.app.data.PartyMember
 import com.gagmusic.app.data.PartyNotFoundException
 import com.gagmusic.app.data.PartyProtocol
 import com.gagmusic.app.data.GuestNow
+import com.gagmusic.app.data.PartyChatLine
 import com.gagmusic.app.data.PartyUnreachableException
 import com.gagmusic.app.data.PartyWrongPasswordException
 import com.gagmusic.app.data.PlaybackInfo
@@ -49,6 +50,21 @@ class PartyProtocolTest {
         assertEquals(RelayMessage.Ended, PartyProtocol.parse("""{"t":"ended"}"""))
         assertEquals(RelayMessage.Pong(42, 1_700_000_000_123), PartyProtocol.parse("""{"t":"pong","c":42,"s":1700000000123}"""))
         assertEquals(RelayMessage.Error("full"), PartyProtocol.parse("""{"t":"error","reason":"full"}"""))
+    }
+
+    @Test fun aWrittenMessageIsSentAsTextOnly() {
+        val json = JSONObject(PartyProtocol.chat("Salut \"toi\""))
+        assertEquals("chat", json.getString("t"))
+        assertEquals("Salut \"toi\"", json.getString("text"))
+        assertEquals(2, json.length())
+    }
+
+    @Test fun aReceivedMessageCarriesTheRelaysNameAndNumber() {
+        assertEquals(
+            RelayMessage.Chat(PartyChatLine(4, "g1", "Bob", "Coucou", 1_700_000_000_000)),
+            PartyProtocol.parse("""{"t":"chat","n":4,"from":"g1","name":"Bob","text":"Coucou","s":1700000000000}"""),
+        )
+        assertNull(PartyProtocol.parse("""{"t":"chat","n":4}"""))
     }
 
     @Test fun anythingUnexpectedIsIgnoredNotFatal() {

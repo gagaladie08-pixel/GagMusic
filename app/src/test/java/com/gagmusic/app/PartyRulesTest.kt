@@ -78,4 +78,10 @@ class PartyRulesTest {
         assertFalse(after.isFull)
         assertNotNull(PartyRules.withMember(after, PartyMember("new", "Nouveau")))
     }
+
+    @Test fun aMessageIsOneCleanLineCutAtFiveHundredCharacters() {
+        assertEquals("Salut à tous", PartyRules.cleanChat("  Salut \n  à\ttous "))
+        assertEquals("", PartyRules.cleanChat(" \n "))
+        assertEquals(500, PartyRules.cleanChat("a".repeat(900)).length)
+    }
 }

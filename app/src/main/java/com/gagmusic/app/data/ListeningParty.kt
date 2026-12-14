@@ -16,6 +16,8 @@ import kotlin.random.Random
 const val PARTY_MAX_MEMBERS = 5
 const val PARTY_CODE_LENGTH = 5
 const val PARTY_MAX_PASSWORD = 32
+const val PARTY_MAX_CHAT = 500
+const val PARTY_CHAT_KEPT = 100
 
 /**
  * Sound reaches a guest this long after the relay received it, and so does everything shown on screen
@@ -30,7 +32,10 @@ enum class PartyRole { HOST, GUEST }
 
 data class PartyMember(val id: String, val name: String, val isHost: Boolean = false)
 
-data class PartySession(val code: String, val role: PartyRole, val members: List<PartyMember>) {
+/** One written message. [fromId] and [name] are the relay's, never the sender's own claim. */
+data class PartyChatLine(val number: Int, val fromId: String, val name: String, val text: String, val serverTimeMs: Long)
+
+data class PartySession(val code: String, val role: PartyRole, val members: List<PartyMember>, val selfId: String = "") {
     val isFull: Boolean get() = members.size >= PARTY_MAX_MEMBERS
     val host: PartyMember? get() = members.firstOrNull { it.isHost }
 }
@@ -77,6 +82,7 @@ sealed interface PartyEvent {
     /** The host changed song. [serverTimeMs] is the relay's clock when it heard it. */
     data class TrackChanged(val serverTimeMs: Long, val info: TrackInfo) : PartyEvent
     data class PlaybackChanged(val serverTimeMs: Long, val info: PlaybackInfo) : PartyEvent
+    data class ChatReceived(val line: PartyChatLine) : PartyEvent
 }
 
 /** How phones reach each other. One transport serves one session: it is closed when the session ends. */
@@ -88,6 +94,8 @@ interface PartyTransport {
     /** Host only: what is playing, and where the player is. */
     fun publishTrack(info: TrackInfo)
     fun publishPlayback(info: PlaybackInfo)
+    /** Any member: a written message for everyone, the sender included. */
+    fun sendChat(text: String)
     fun setAudioListener(listener: ((AudioPacket) -> Unit)?)
     /** The relay's date expressed on this phone's clock, or null until it is known. */
     fun toLocalTime(serverTimeMs: Long): Long?
@@ -118,6 +126,7 @@ class NoNetworkPartyTransport(private val random: Random = Random.Default) : Par
     override fun sendAudio(packet: ByteArray) = Unit
     override fun publishTrack(info: TrackInfo) = Unit
     override fun publishPlayback(info: PlaybackInfo) = Unit
+    override fun sendChat(text: String) = Unit
     override fun setAudioListener(listener: ((AudioPacket) -> Unit)?) = Unit
     override fun toLocalTime(serverTimeMs: Long): Long? = null
     override fun close() = Unit
@@ -136,6 +145,9 @@ object PartyRules {
 
     /** The password is kept as typed (spaces may be meant), only cut to the length the relay accepts. */
     fun cleanPassword(input: String): String = input.take(PARTY_MAX_PASSWORD)
+
+    /** A message as it will be sent: one line of text, no stray spaces, cut to the length the relay accepts. */
+    fun cleanChat(input: String): String = input.replace(Regex("\\s+"), " ").trim().take(PARTY_MAX_CHAT)
 
     fun cleanName(input: String, fallback: String = "Moi"): String =
         input.trim().replace(Regex("\\s+"), " ").take(24).ifBlank { fallback }

@@ -61,6 +61,10 @@ class RelayPartyTransport(
         if (open) socket?.send(PartyProtocol.playback(info))
     }
 
+    override fun sendChat(text: String) {
+        if (open) socket?.send(PartyProtocol.chat(text))
+    }
+
     override fun sendAudio(packet: ByteArray) {
         if (open) socket?.send(packet.toByteString())
     }
@@ -129,6 +133,7 @@ class RelayPartyTransport(
                 RelayMessage.Ended -> mutableEvents.tryEmit(PartyEvent.Ended)
                 is RelayMessage.Track -> mutableEvents.tryEmit(PartyEvent.TrackChanged(message.serverTimeMs, message.info))
                 is RelayMessage.Playback -> mutableEvents.tryEmit(PartyEvent.PlaybackChanged(message.serverTimeMs, message.info))
+                is RelayMessage.Chat -> mutableEvents.tryEmit(PartyEvent.ChatReceived(message.line))
                 is RelayMessage.Pong -> synchronized(clock) { clock.addSample(message.clientTimeMs, nowMs(), message.serverTimeMs) }
             }
         }

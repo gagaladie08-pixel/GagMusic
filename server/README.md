@@ -8,7 +8,7 @@ Il ne décode et ne garde aucun son : il copie les trames reçues de l'hôte ver
 ```
 cd server
 npm install
-npm test      # 26 tests
+npm test      # 31 tests
 npm start     # écoute sur le port 8080 (variable PORT pour en changer)
 ```
 
@@ -20,6 +20,8 @@ npm start     # écoute sur le port 8080 (variable PORT pour en changer)
 | client → serveur | `{"t":"join","code":"ABC23","name":"Bob","password":"…"}` | un invité rejoint |
 | hôte → serveur | `{"t":"track",…}` · `{"t":"playback",…}` | le morceau en cours (titre, pochette, paroles) et l'état du lecteur |
 | serveur → invités | `track`, `playback` datés (`s`) | un nouvel arrivant reçoit les derniers |
+| tout membre → serveur | `{"t":"chat","text":"…"}` | un message écrit (500 caractères max, espaces nettoyés) |
+| serveur → tous | `{"t":"chat","n":…,"from":…,"name":…,"text":…,"s":…}` | envoyé à tous sans délai, expéditeur compris ; le nom et l'identifiant sont ceux du serveur, jamais ceux du message ; 5 messages par 5 s et par personne, au-delà ils sont ignorés ; les 30 derniers sont rejoués à un nouvel arrivant |
 | client → serveur | `{"t":"ping","c":123}` | mesure du décalage d'horloge |
 | serveur → client | `created`, `joined`, `members`, `ended`, `pong` | état de la session |
 | serveur → client | `{"t":"error","reason":"bad_code" \| "not_found" \| "full" \| "wrong_password" \| "busy" \| "bad_request"}` | refus |
