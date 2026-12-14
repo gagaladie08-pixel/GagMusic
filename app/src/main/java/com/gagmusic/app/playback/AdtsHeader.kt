@@ -4,8 +4,10 @@ package com.gagmusic.app.playback
 data class AdtsInfo(val sampleRate: Int, val channelCount: Int, val frameLength: Int, val headerBytes: Int = AdtsHeader.SIZE)
 
 /**
- * ADTS is the tiny header that makes each AAC frame readable on its own. That is why a guest who joins
- * in the middle of a song can start playing at the next frame, with no setup message to miss.
+ * ADTS is the tiny header that makes each AAC frame readable on its own: the host wraps every encoded
+ * frame with it, so the relay can forward any frame and a guest who joins in the middle of a song can
+ * start playing at the next one. Before the decoder plays a frame, the ADTS header is removed again:
+ * the decoder itself was configured once with the AudioSpecificConfig (csd-0), as ExoPlayer does.
  * Pure Kotlin, so it is tested on the JVM.
  */
 object AdtsHeader {
