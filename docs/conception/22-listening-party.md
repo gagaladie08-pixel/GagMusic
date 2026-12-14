@@ -31,7 +31,10 @@ WebRTC a été écarté : la bibliothèque Android injecte le son par le chemin 
   Il ne décode ni ne garde rien. Un invité trop lent saute des trames sans ralentir les autres.
 - **Invité** : `GuestPlayer` décode (MediaCodec) et joue (AudioTrack) chaque trame 4 s après son arrivée
   au relais, sur l'horloge du relais (`ClockSync`, mesurée par pings). Un invité qui arrive plus tard
-  applique la même règle : tous tombent sur le même instant.
+  applique la même règle : tous tombent sur le même instant. Le décodeur AAC est configuré comme le fait
+  ExoPlayer : un `csd-0` (AudioSpecificConfig AAC-LC, 2 octets) construit par `AdtsHeader`, puis les trames
+  AAC brutes, l'en-tête ADTS retiré (`AdtsHeader.payload`). `KEY_IS_ADTS` seul ne suffit pas : sans
+  AudioSpecificConfig, le décodeur Android échoue ou sort du silence.
 - **Adresse du serveur** : saisie dans l'onglet (« Serveur »), enregistrée sur le téléphone, toujours
   en `wss://` (les adresses non chiffrées sont refusées).
 
