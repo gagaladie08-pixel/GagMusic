@@ -1,0 +1,90 @@
+name: GagMusic — APK et tests
+
+on:
+  push:
+    branches: [main, 'arena/**']
+    paths-ignore: ['docs/**', '**.md']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: GagMusic-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    # Source-only checks and publication of an existing binary never start the APK chain.
+    if: ${{ !contains(github.event.head_commit.message, '[publish-apk]') && !contains(github.event.head_commit.message, '[sources-only]') }}
+    name: Compiler, vérifier et tester Android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools platforms;android-35 build-tools;35.0.0
+      # The Robolectric Android framework jar (~100 MB) comes from Maven Central;
+      # a shared cache keeps a flaky download from failing a whole run.
+      - uses: actions/cache@v5
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ runner.os }}-android-all-instrumented-15-robolectric-12650502-i7
+          restore-keys: robolectric-${{ runner.os }}-
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: wrapper
+          cache-read-only: false
+      - name: Intégrité des spécifications embarquées
+        run: python3 scripts/verify-project.py
+      - name: Tests unitaires, lint et APK de test
+        run: scripts/gradle-ci.sh testDebugUnitTest lintDebug assembleDebug assembleDebugAndroidTest
+      - name: Vérifier la signature de l'APK
+        run: |
+          # The test key is committed, so the signer must always be the same one.
+          # This prints the certificate so a mismatch with a previous build is visible.
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort | tail -1)"
+          "$APKSIGNER" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | tee signature.txt
+          grep -q "CN=GagMusic Test Key" signature.txt || {
+            echo "::error title=Signature inattendue::L'APK n'est pas signé avec la clé de test versionnée."
+            exit 1
+          }
+      - name: Préparer les livrables
+        id: apk
+        run: |
+          version="$(python3 -c 'import json; print(json.load(open("app/build/outputs/apk/debug/output-metadata.json"))["elements"][0]["versionName"])')"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          mkdir -p artifacts
+          cp app/build/outputs/apk/debug/app-debug.apk "artifacts/GagMusic-$version-debug.apk"
+          cd artifacts
+          sha256sum "GagMusic-$version-debug.apk" > SHA256SUMS.txt
+      - name: Publier l’APK installable
+        uses: actions/upload-artifact@v7
+        with:
+          name: GagMusic-${{ steps.apk.outputs.version }}-debug
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Publier les rapports de vérification
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: GagMusic-verifications
+          path: |
+            artifacts/diagnostics/
+            app/build/reports/
+            app/build/test-results/
+            app/build/outputs/androidTest-results/
+            app/build/outputs/connected_android_test_additional_output/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Pont de livraison limité aux fichiers compilés
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/github-transfer.py

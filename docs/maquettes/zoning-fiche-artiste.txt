@@ -1,0 +1,168 @@
+========================================================================
+ FICHE ARTISTE — le cadre en trois états, au défilement
+========================================================================
+
+ Rappel du principe validé sur l'index : barre de marque, filet, titre et
+ icônes sur une ligne, chiffres sur leur ligne, filet, puis les morceaux
+ numérotés. La fiche garde ce cadre ; ce qui change, c'est ce que devient
+ le bandeau pendant que le doigt défile.
+
+ ÉTAT 0 — OUVRIR LA FICHE
+
+┌────────────────────────────────────────────────────────────┐
+│ GagMusic · LOCAL/CYBER NOVA                          ◉   ⚙ │
+├────────────────────────────────────────────────────────────┤
+│ ┌ Zone A — FOND D'IMAGE (portrait de l'artiste)            │
+│ │  voile sombre : 90 % de l'image reste lisible            │
+│ │  (aujourd'hui deux dégradés la noient d'entrée)          │
+│ │                                                          │
+│ │  ‹                                      ⋮                │
+│ │                                                          │
+│ │                                                          │
+│ │   ╭─────╮    Aya                                         │
+│ │   │photo│    Nakamura                                    │
+│ │   ╰─────╯                                                │
+│ │   112 dp                                                 │
+│ │                                                          │
+│ │  53 titres · 21 sorties · 2 h 29 min                     │
+│ └                                                          │
+│  ▶    ⤨    ⤳                                             ⋮ │
+│  Zone B — actions, posées sur le fond, en bas              │
+├────────────────────────────────────────────────────────────┤
+│ 01  ▸  Djadja                                            › │
+│         Nakamura · 2018 · 3:51                             │
+├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┤
+│ 02  ▸  Copines                                           › │
+│         Nakamura · 2018 · 3:18                             │
+│ ⋮                                                          │
+└────────────────────────────────────────────────────────────┘
+
+ ÉTAT 1 — LE DOIGT DÉFILE (mouvement)
+
+┌────────────────────────────────────────────────────────────┐
+│ GagMusic · LOCAL/CYBER NOVA                          ◉   ⚙ │
+├────────────────────────────────────────────────────────────┤
+│ ┌ Zone A — LE FOND S'EFFACE, LE PORTRAIT SE RÉDUIT         │
+│ │  image : 90 % → 0 %                                      │
+│ │  ‹                                      ⋮                │
+│ │   ╭───╮  Aya                                             │
+│ │   │pho│  Nakamura        ← le nom se réduit, il n'est    │
+│ │   ╰───╯                    jamais coupé en plein mot     │
+│ │                                                          │
+│ │  53 titres · 21 sorties · 2 h 29 min                     │
+│ └                                                          │
+│  ▶    ⤨    ⤳                                             ⋮ │
+├────────────────────────────────────────────────────────────┤
+│ 01  ▸  Djadja                                            › │
+│         Nakamura · 2018 · 3:51                             │
+├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┤
+│ 02  ▸  Copines                                           › │
+│         Nakamura · 2018 · 3:18                             │
+│ ⋮                                                          │
+└────────────────────────────────────────────────────────────┘
+
+ ÉTAT 2 — ARRIVÉ EN HAUT : LE BANDEAU SE FIGE
+
+┌────────────────────────────────────────────────────────────┐
+│ GagMusic · LOCAL/CYBER NOVA                          ◉   ⚙ │
+├────────────────────────────────────────────────────────────┤
+│ ┌ Zone A — FIGÉE EN 56 dp, plus d'image de fond            │
+│ │  ‹   ╭──╮  Aya Nakamura                    ⋮             │
+│ │      ╰──╯  53 titres · 21 sorties · 2017—2026            │
+│ └                                                          │
+│    le portrait ne bouge plus ; le nom est passé à côté ;   │
+│    les chiffres sont dessous ; tout se réduit pour tenir   │
+│    sur une ligne chacun, sans jamais couper un mot         │
+├────────────────────────────────────────────────────────────┤
+│ 01  ▸  Djadja                                            › │
+│         Nakamura · 2018 · 3:51                             │
+├╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┤
+│ 02  ▸  Copines                                           › │
+│         Nakamura · 2018 · 3:18                             │
+│ ⋮                                                          │
+└────────────────────────────────────────────────────────────┘
+
+
+========================================================================
+ LÉGENDE DES ZONES
+========================================================================
+
+ Zone A — le bandeau, de 268 dp ouvert à 56 dp figé
+ ────────────────────────────────────────────────────────
+  image de fond        portrait de l'artiste, flouté, 90 %
+                       lisible une fois ouvert
+  voile                un seul dégradé sombre, en bas
+                       seulement : il sert à lire le nom
+                       blanc sur la photo, pas à cacher
+                       la photo
+  ‹                    retour à l'index
+  ⋮                    menu des actions (photos, bio,
+                       portrait local, fusion)
+  ╭─────╮              portrait, 112 dp ouvert puis
+  │photo│              40 dp figé ; il reste rond
+  ╰─────╯
+  Aya Nakamura         23 dp ouvert, 17 dp figé ; la
+                       taille suit la longueur, dans la
+                       limite de la place laissée
+  53 titres · …        12 dp, une seule ligne, réduite
+                       de la même façon
+  Zone B — actions       ▶ ⤨ ⤳ à gauche, ⋮ à droite ;
+                       posées sur le fond quand il est
+                       là, sur le fond de page quand il
+                       a disparu
+
+ Ce qui n'est pas un choix de dessin mais une contrainte
+ ────────────────────────────────────────────────────────
+  · « temps d'écoute » n'existe pas encore dans les
+    données : l'historique garde la date et l'heure de
+    chaque écoute, pas sa durée. Il faut décider d'une
+    règle avant de l'afficher (voir plus bas).
+  · À l'état 2 il ne reste que 56 dp : la place pour
+    le nom est d'environ 250 dp, soit « Aya Nakamura »
+    à 17 dp. Un nom plus long sera réduit d'autant, il
+    ne sera pas tronqué au milieu d'un mot.
+
+ Trois chiffres qui changent selon l'endroit
+ ────────────────────────────────────────────────────────
+  ouvert (état 0)   « 53 titres · 21 sorties · 2017—2026 »
+  figé   (état 2)   « 53 titres · 21 sorties · 2017—2026 »
+                    sur une ligne de 12 dp, ou seulement
+                    « 53 titres · 21 sorties » si ça ne
+                    tient pas : le temps passe après.
+
+
+========================================================================
+ CE QUI EST RÉSOLU, ET CE QUI RESTE À TRANCHER
+========================================================================
+
+ 1. la durée — RÉSOLU
+    Ce n'est pas un temps d'écoute, c'est le temps qu'il faudrait pour
+    tout écouter : la somme des durées des titres de l'artiste. Elle se
+    calcule déjà sans rien stocker — totalDurationLabel() existe depuis
+    la bibliothèque (931 morceaux · 52 h 25 min).
+
+      « 53 titres · 21 sorties · 2 h 29 min »
+
+    Les durées inconnues (fichiers « en attente ») comptent pour zéro :
+    le total est donc un minimum honnête, jamais un chiffre inventé.
+
+ 2. la taille de l'image de fond
+    « 90 % lisible » se traduit par un seul voile, en bas, qui ne
+    couvre que la zone du nom. Le haut de l'image reste intact.
+
+ 3. ce qui reste figé
+    À l'état 2, seul le bandeau se fige. Le menu ⋮ reste visible, sinon
+    on ne peut plus remplacer la photo ni la biographie sans remonter.
+
+ 4. ce que devient l'année
+    La ligne affichait « 2017—2026 ». Avec la durée, elle afficherait
+    trois chiffres et perdrait l'année. Deux choix :
+
+      a) « 53 titres · 21 sorties · 2 h 29 min »      (année retirée)
+      b) « 53 titres · 21 sorties · 2 h 29 min »
+         l'année passe dans « À propos » avec la biographie
+
+    Mesure : les deux lignes font 154 dp à 12 dp, elles ne tiennent pas
+    ensemble sur 360 dp à côté d'un portrait de 40 dp.
+
+ Aucun code n'est écrit tant que vous n'avez pas répondu.

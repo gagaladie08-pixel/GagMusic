@@ -1,0 +1,367 @@
+package com.gagmusic.app
+
+import com.gagmusic.app.data.*
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The recipes implement only what the design validated.
+ *
+ * Each test pins one acquired setting: the 30-day window, the 14-day silence, the 0-to-5 plays
+ * range, the 30-title ceiling, the refusal to fill a list that cannot be filled, and the fact
+ * that a recipe with no validated method returns nothing rather than something plausible.
+ */
+class SmartPlaylistsTest {
+    private val zone: ZoneId = ZoneId.of("Europe/Paris")
+    private val today: LocalDate = LocalDate.of(2026, 11, 27)
+
+    private fun track(id: String, artist: String = "A", title: String = "T$id", album: String = "Al", albumId: Long = 1) =
+        Track(id, title, artist, album, albumId, artist, 200_000, 0, 2020, id.toIntOrNull() ?: 1, "$id.mp3", 1, "audio/mpeg")
+
+    private fun event(trackId: String, days: Long, hour: Int = 12): ListenEvent {
+        val at = today.minusDays(days).atStartOfDay(zone).plusHours(hour.toLong()).toInstant().toEpochMilli()
+        val local = Instant.ofEpochMilli(at).atZone(zone)
+        return ListenEvent(0, trackId, at, zone.id, local.toLocalDate().toString(), local.hour)
+    }
+
+    private fun library(tracks: List<Track>, events: List<ListenEvent> = emptyList(), favourites: Set<String> = emptySet(),
+                        albums: List<AlbumGroup> = emptyList(), hour: Int = 9) =
+        SmartLibrary(tracks, favourites, events, albums, today = today, zone = zone, localHour = hour)
+
+    /** A feat: one file, two artists in its tag, the split being the app's own reading. */
+    private fun feat(id: String, title: String, vararg artists: String): Track =
+        track(id, artists.first(), title).copy(
+            // The tag keeps the whole list, as a real file does, and the split credits are the
+            // ones the catalogue derives from it.
+            artist = artists.joinToString(", "),
+            credits = artists.map { ArtistCredit(it) },
+        )
+
+    // ---- Diamants Cachés -----------------------------------------------------------
+
+    @Test
+    fun `les titres les moins ecoutes des artistes du moment, inedits compris`() {
+        // Three artists; only two were played in the last 30 days, so the third is out of the
+        // reference. Within the two kept, the least played titles come first and a title the
+        // listener never launched is admitted — that is the whole point of a hidden gem.
+        val songs = listOf(
+            track("1", "A", "often"), track("2", "A", "rare"), track("3", "A", "never"),
+            track("4", "B", "sometimes"), track("5", "C", "old"),
+        )
+        val events = (1..9).map { event("1", 3L + it) } + listOf(event("2", 10)) + listOf(event("4", 12))
+        val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.DIAMANTS_CACHES), library(songs, events))
+        assertEquals(listOf("3", "2", "4", "1"), result.tracks.map { it.id })
+        assertEquals("le titre de l artiste jamais ecoute reste dehors", false, result.tracks.any { it.id == "5" })
+    }
+
+    @Test
+    fun `diamants caches s arrete a cinquante titres`() {
+        val songs = (1..60).map { track("$it", "A", "album") }
+        val events = listOf(event("1", 2))
+        val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.DIAMANTS_CACHES), library(songs, events))
+        assertEquals(50, result.tracks.size)
+    }
+
+    // ---- Coup de Foudre ------------------------------------------------------------
+
+    @Test
+    fun `dix ecoutes dans les quarante-huit heures font un coup de foudre`() {
+        val songs = listOf(track("1"), track("2"), track("3"))
+        // "1" is played ten times within its own first two days: a burst.
+        // "2" is played twelve times, but spread over a month: a habit, not a coup de foudre.
+        // "3" is played nine times in two days: one listen short of the threshold.
+        val burst = (0..9).map { event("1", 20L, hour = 8 + it % 12) }
+        // One listen a week for three months: no burst, however many listens in total.
+        val spread = (0..11).map { event("2", (it * 7).toLong(), hour = 12) }
+        val almost = (0..8).map { event("3", 20L, hour = 9 + it) }
+        val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.COUP_DE_FOUDRE), library(songs, burst + spread + almost))
+        assertEquals(listOf("1"), result.tracks.map { it.id })
+    }
+
+    @Test
+    fun `coup de foudre ne regarde plus les artistes ni les favoris`() {
+        // The rule became behavioural: an artist never favourited still qualifies if a title
+        // was played ten times in two days, and a favourite artist yields nothing without it.
+        val songs = listOf(track("1", "Inconnu"), track("2", "Adore"))
+        val burst = (0..9).map { event("1", 20L, hour = 9 + it) }
+        val result = SmartPlaylists.compute(
+            SmartSpec(SmartRecipe.COUP_DE_FOUDRE),
+            library(songs, burst, favourites = setOf("2")),
+        )
+        assertEquals(listOf("1"), result.tracks.map { it.id })
+    }
+
+    // ---- Rendez-Vous ---------------------------------------------------------------
+
+    @Test
+    fun `rendez vous exige de revenir un jour sur trois dans le creneau`() {
+        val songs = listOf(track("1"), track("2"))
+        // Six days of data: two days of presence are required (one day out of three).
+        // "1" comes back on three different mornings, "2" twice in the same morning only.
+        // The library is six days old, so two days of presence are enough (one day out of three).
+        val one = listOf(event("1", 5, hour = 8), event("1", 4, hour = 8), event("1", 3, hour = 8))
+        // Two listens on the same morning count for one day only: the rule counts days.
+        val two = listOf(event("2", 5, hour = 7), event("2", 5, hour = 9))
+        val events = one + two
+        val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.RENDEZ_VOUS), library(songs, events, hour = 8))
+        assertEquals(listOf("1"), result.tracks.map { it.id })
+    }
+
+    @Test
+    fun `rendez vous ne sert que le creneau de l heure courante`() {
+        val songs = listOf(track("1"), track("2"))
+        // "1" belongs to the morning slot, "2" to the evening one, both regularly.
+        val morning = (1..6).map { event("1", it.toLong(), hour = 8) }
+        val evening = (1..6).map { event("2", it.toLong(), hour = 20) }
+        val atEight = SmartPlaylists.compute(SmartSpec(SmartRecipe.RENDEZ_VOUS), library(songs, morning + evening, hour = 8))
+        val atTwenty = SmartPlaylists.compute(SmartSpec(SmartRecipe.RENDEZ_VOUS), library(songs, morning + evening, hour = 20))
+        assertEquals(listOf("1"), atEight.tracks.map { it.id })
+        assertEquals(listOf("2"), atTwenty.tracks.map { it.id })
+    }
+
+    @Test
+    fun `rendez vous ne prend que vingt-cinq titres`() {
+        val songs = (1..40).map { track("$it") }
+        val events = (1..40).flatMap { id -> (1..6).map { day -> event("$id", day.toLong(), hour = 8) } }
+        val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.RENDEZ_VOUS), library(songs, events, hour = 8))
+        assertEquals(25, result.tracks.size)
+    }
+
+    // ---- Retour de Flamme ----------------------------------------------------------
+
+    @Test
+    fun `cinq ecoutes il y a un a trois mois sans rien depuis quatorze jours`() {
+        val songs = listOf(track("1"), track("2"))
+        // Track 1: five plays between 30 and 92 days, nothing recent.
+        val one = (1..5).map { event("1", 40L + it) }
+        // Track 2: same, but also played 3 days ago.
+        val two = (1..5).map { event("2", 40L + it) } + event("2", 3)
+        val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.RETOUR_DE_FLAMME), library(songs, one + two))
+        assertEquals(listOf("1"), result.tracks.map { it.id })
+    }
+
+    @Test
+    fun `quatre ecoutes ne suffisent pas`() {
+        val songs = listOf(track("1"))
+        val events = (1..4).map { event("1", 40L + it) }
+        assertTrue(SmartPlaylists.compute(SmartSpec(SmartRecipe.RETOUR_DE_FLAMME), library(songs, events)).tracks.isEmpty())
+    }
+
+    // ---- Signature Nova ------------------------------------------------------------
+
+    @Test
+    fun `signature nova ne repete jamais un fichier`() {
+        // A favourite that is also its artist's top title must appear once, not three times.
+        val songs = listOf(track("1"), track("2"))
+        val events = (1..3).map { event("1", 2L) }
+        val result = SmartPlaylists.compute(
+            SmartSpec(SmartRecipe.SIGNATURE_NOVA),
+            library(songs, events, favourites = setOf("1")),
+        )
+        assertEquals(result.tracks.size, result.tracks.map { it.id }.distinct().size)
+    }
+
+    @Test
+    fun `le plafond de trente titres est applique quand la recette en a un`() {
+        val songs = (1..40).map { track("$it") }
+        val events = songs.map { event(it.id, 1) }
+        val capped = SmartPlaylists.compute(SmartSpec(SmartRecipe.SIGNATURE_NOVA, SmartParams(limit = 30)), library(songs, events))
+        assertTrue("attendu 30 au plus, reçu ${capped.tracks.size}", capped.tracks.size <= 30)
+    }
+
+    // ---- Hors des Radars -----------------------------------------------------------
+
+    @Test
+    fun `trois titres au maximum par artiste`() {
+        val songs = (1..6).map { track("$it", artist = "Discret") } + track("9", artist = "Populaire")
+        val events = listOf(event("1", 20)) + (1..20).map { event("9", 2L) }
+        val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.HORS_DES_RADARS), library(songs, events))
+        assertEquals(3, result.tracks.count { it.artist == "Discret" })
+        // The artist heard once comes before the one heard twenty times: least played first.
+        assertEquals("Discret", result.tracks.first().artist)
+    }
+
+    @Test
+    fun `un artiste jamais ecoute n entre pas dans hors des radars`() {
+        // "Falling off the radar" means having been seen once and then lost. An artist never
+        // launched was never there: it stays out even though it is the least played of all.
+        val songs = listOf(track("1", "Vu"), track("2", "Jamais"))
+        val events = listOf(event("1", 5))
+        val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.HORS_DES_RADARS), library(songs, events))
+        assertEquals(listOf("1"), result.tracks.map { it.id })
+    }
+
+    @Test
+    fun `hors des radars lit les trente derniers jours et pas toute la vie`() {
+        // Played forty days ago only: outside the window, so not a current artist, even though
+        // its count inside the window is the lowest possible — zero.
+        val songs = listOf(track("1", "Recent"), track("2", "Ancien"))
+        val events = listOf(event("1", 2), event("2", 40))
+        val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.HORS_DES_RADARS), library(songs, events))
+        assertEquals(listOf("1"), result.tracks.map { it.id })
+    }
+
+    @Test
+    fun `une egalite au dixieme rang garde tous les ex aequo`() {
+        // Nine artists heard once, three heard twice: the tenth rank is a tie at two listens.
+        // The card keeps twelve artists instead of cutting three by library order.
+        val songs = (1..9).map { track("$it", "A$it") } +
+            listOf(track("91", "B1"), track("92", "B2"), track("93", "B3"))
+        val events = (1..9).map { event("$it", 3L) } +
+            listOf(event("91", 4), event("92", 4), event("93", 4), event("91", 5), event("92", 5), event("93", 5))
+        val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.HORS_DES_RADARS), library(songs, events))
+        assertEquals(12, result.tracks.map { it.artist }.distinct().size)
+        assertTrue(result.note.contains("Égalité"))
+    }
+
+    // ---- Constellation --------------------------------------------------------------
+
+    @Test
+    fun `la constellation suit le trajet du feat au feat`() {
+        // The listener's own example, shortened: Gaga/Ari, then Ari/Nicki, then Nicki/Riri.
+        // Each title must be credited to two people, and the chain must walk through them.
+        val songs = listOf(
+            feat("1", "Rain on Me", "Lady Gaga", "Ariana Grande"),
+            feat("2", "Side to Side", "Ariana Grande", "Nicki Minaj"),
+            feat("3", "Fly", "Nicki Minaj", "Rihanna"),
+            track("4", "Umbrella", "Rihanna"),              // solo : jamais un pont
+            feat("5", "Nulle part", "Rihanna", "SZA"),
+        )
+        val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.CONSTELLATION), library(songs))
+        // Everything is reachable, so every feat is played, and the solo title never is.
+        assertEquals(4, result.tracks.size)
+        assertTrue("Umbrella n a rien a faire la", result.tracks.none { it.id == "4" })
+        assertTrue(result.note.contains("constellation"))
+    }
+
+    @Test
+    fun `un feat a trois ouvre deux chemins`() {
+        // Nicki meets both Jessie J and Riri in one title; the branch that leaves Nicki and the
+        // one that comes back to her must both be played.
+        // Ari/Nicki is played by both of them, so Nicki carries Ari's step as well: the trio then
+        // only has Jessie J left to open, and the branch is the difference being pinned here.
+        val songs = listOf(
+            feat("1", "Ari/Nicki", "Ariana Grande", "Nicki Minaj"),
+            feat("2", "Bang Bang", "Ariana Grande", "Nicki Minaj", "Jessie J"),
+            feat("3", "Price Tag", "Jessie J", "B.o.B"),
+            feat("4", "Fly", "Nicki Minaj", "Rihanna"),
+        )
+        val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.CONSTELLATION), library(songs))
+        assertEquals(4, result.tracks.size)
+    }
+
+    @Test
+    fun `un titre solo n est jamais un pont`() {
+        val songs = listOf(track("1", "Halo", "Beyonce"), track("2", "Umbrella", "Rihanna"))
+        val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.CONSTELLATION), library(songs))
+        assertEquals(0, result.tracks.size)
+        assertTrue(result.note.contains("Aucun feat"))
+    }
+
+    @Test
+    fun `le nom ecrit dans le titre est lu, le titre seul ne fait pas un pont`() {
+        // "Emotion (feat. Destiny's Child)" is credited to one person in its tag, and the guest
+        // is written in the title: the name is read, but one person is not a bridge — a bridge
+        // needs the two of them, which is exactly what was asked.
+        assertEquals(listOf("destiny's child"), Constellation.featInTitle("Emotion (feat. Destiny's Child)"))
+        assertEquals(emptyList<String>(), Constellation.featInTitle("Feather"))
+        // Written outside brackets, the guest is read too.
+        assertEquals(listOf("x"), Constellation.featInTitle("Song feat. X"))
+
+        // Read in the title, then combined with the tag: the same file, credited to Mariah and
+        // to the guest, is a bridge — the title was the only place the second name was written.
+        val guestInTitle = track("1", "Mariah Carey", "Emotion (feat. Destiny's Child)")
+        assertEquals(listOf("destiny's child"), Constellation.bridges(listOf(guestInTitle)).single().names.drop(1))
+        // A title with no guest in it never becomes a bridge, however it is tagged.
+        val plain = track("2", "Mariah Carey", "Feather")
+        assertEquals(0, Constellation.bridges(listOf(plain)).size)
+    }
+
+    @Test
+    fun `chaque ile de feats donne sa constellation`() {
+        // Two unconnected duos: one long chain and one isolated. Both must appear, the longest
+        // first, because a library is never a single network and throwing the rest away was the
+        // one thing the listener refused.
+        val songs = listOf(
+            feat("1", "A/B", "Alpha", "Bravo"),
+            feat("2", "B/C", "Bravo", "Charlie"),
+            feat("3", "C/D", "Charlie", "Delta"),
+            feat("4", "X/Y", "Xray", "Yankee"),
+        )
+        val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.CONSTELLATION), library(songs))
+        assertEquals(4, result.tracks.size)
+        assertEquals("la plus longue en tete", listOf("1", "2", "3"), result.tracks.take(3).map { it.id })
+        assertTrue(result.note.contains("2 constellation"))
+    }
+
+    @Test
+    fun `un feat qui ne relie que des noms deja trouves ne se joue jamais`() {
+        // After A/L (Alpha, Lola) and then L/M (Lola, Mike), the chain has heard Alpha, Lola and
+        // Mike. The A/M title now names two people already found: it brings nobody new, so the
+        // rule keeps it out even though both its artists are in the walk.
+        val songs = listOf(
+            feat("1", "A/L", "Alpha", "Lola"),
+            feat("2", "L/M", "Lola", "Mike"),
+            feat("3", "A/M", "Alpha", "Mike"),   // les deux noms sont deja connus
+        )
+        val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.CONSTELLATION), library(songs))
+        assertTrue("ce feat n amene personne de neuf", result.tracks.none { it.id == "3" })
+        assertEquals(2, result.tracks.size)
+    }
+
+    @Test
+    fun `un titre masque ne revient jamais dans une recette`() {
+        val songs = listOf(track("1"), track("2"))
+        val events = (1..5).map { event("1", 40L + it) }
+        val visible = SmartPlaylists.compute(SmartSpec(SmartRecipe.RETOUR_DE_FLAMME), library(songs, events))
+        val masked = SmartPlaylists.compute(
+            SmartSpec(SmartRecipe.RETOUR_DE_FLAMME),
+            SmartLibrary(songs, emptySet(), events, emptyList(), hidden = setOf("1")),
+        )
+        assertEquals(listOf("1"), visible.tracks.map { it.id })
+        assertTrue("un masqué ne doit pas ressortir", masked.tracks.isEmpty())
+    }
+
+    // ---- Ce qui n'est pas validé n'est pas inventé ---------------------------------
+
+    @Test
+    fun `une recette sans methode validee ne rend rien et le dit`() {
+        val songs = listOf(track("1"))
+        SmartRecipe.later.forEach { recipe ->
+            val result = SmartPlaylists.compute(SmartSpec(recipe), library(songs, listOf(event("1", 1))))
+            assertTrue("${recipe.title} ne doit rien rendre", result.tracks.isEmpty())
+            assertTrue("${recipe.title} doit expliquer", result.note.contains("pas validée"))
+        }
+    }
+
+    @Test
+    fun `terrain d entente refuse de generer sans deux references`() {
+        val songs = listOf(track("1"), track("2", artist = "B"))
+        val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.TERRAIN_D_ENTENTE), library(songs))
+        assertTrue(result.tracks.isEmpty())
+        assertTrue(result.note.contains("références"))
+    }
+
+    @Test
+    fun `la memorisation de la recette survit a un aller-retour de base`() {
+        // The codec is exercised through the real database in the instrumented suite; here the
+        // rule that matters is that an unknown recipe name reads back as no recipe at all.
+        assertEquals(null, SmartRecipe.fromName("NOPE"))
+        assertEquals(SmartRecipe.RETOUR_DE_FLAMME, SmartRecipe.fromName("RETOUR_DE_FLAMME"))
+    }
+
+    @Test
+    fun `dix recettes sont implementables, sept au concept, aucune n est oubliee`() {
+        // Panorama left the tenable recipes with the listener, not by accident: it is counted
+        // with the concepts so that its name still reads back, and so that the catalogue keeps
+        // its seventeen entries instead of silently losing one.
+        assertEquals(10, SmartRecipe.available.size)
+        assertEquals(7, SmartRecipe.later.size)
+        assertEquals(17, SmartRecipe.entries.size)
+        assertEquals(SmartRecipe.PANORAMA, SmartRecipe.fromName("PANORAMA"))
+    }
+}
