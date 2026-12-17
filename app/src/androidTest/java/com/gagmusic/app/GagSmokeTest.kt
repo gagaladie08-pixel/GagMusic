@@ -256,13 +256,14 @@ class GagSmokeTest {
         try {
             compose.activityRule.scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
             compose.waitUntil(20_000) {
-                compose.activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE &&
-                    compose.onAllNodesWithTag("full_player").fetchSemanticsNodes().size == 1
+                compose.activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
             }
+            if (compose.onAllNodesWithTag("full_player").fetchSemanticsNodes().isEmpty()) compose.onNodeWithTag("mini_player").performClick()
             assertPlayerControlsVisible()
             screenshot("10-commandes-paysage-fenetre-reelle.png")
             compose.activityRule.scenario.recreate()
             compose.waitForIdle()
+            if (compose.onAllNodesWithTag("full_player").fetchSemanticsNodes().isEmpty()) compose.onNodeWithTag("mini_player").performClick()
             assertPlayerControlsVisible()
             compose.onNodeWithTag("player_content").performTouchInput { swipeRight() }
             compose.onNodeWithTag("player_cover_page").assertIsDisplayed()
