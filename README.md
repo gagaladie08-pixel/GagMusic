@@ -111,7 +111,7 @@ Dit franchement, pour éviter les attentes fausses :
 | Fonction | État |
 |---|---|
 | Playlists intelligentes (17 modèles) | Concepts écrits, **non générés** |
-| Onglet **Listening Party** | Écran d'attente, rien n'est transmis |
+| Onglet **Listening Party** | Accueil Créer / Rejoindre, mot de passe de session facultatif, salle d'attente, puis écran de session (pochette, paroles, commandes pour l'hôte seulement, 5 personnes max). Le son passe par un relais (`server/`), avec ~4 s de décalage. Messages écrits entre membres. **Non éprouvé sur téléphone** ; pas encore de voix |
 | Onglet **YouTube** | Écran d'attente, aucun téléchargement |
 | Édition des tags dans l'audio | Non intégrée (les fichiers restent intacts) |
 | Fusion d'albums par action manuelle | Heuristiques locales seulement |

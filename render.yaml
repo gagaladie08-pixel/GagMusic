@@ -1,0 +1,11 @@
+# Déploiement du relais de la Listening Party sur Render (offre gratuite).
+# Render > New > Blueprint > choisir ce dépôt et la branche qui contient le dossier server/.
+services:
+  - type: web
+    name: gagmusic-relay
+    runtime: node
+    plan: free
+    rootDir: server
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /

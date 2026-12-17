@@ -1,0 +1,247 @@
+package com.gagmusic.app
+
+import android.app.Application
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.gagmusic.app.data.GuestNow
+import com.gagmusic.app.data.NoNetworkPartyTransport
+import com.gagmusic.app.data.NoPartyAudio
+import com.gagmusic.app.data.PartyAudio
+import com.gagmusic.app.data.PARTY_CHAT_KEPT
+import com.gagmusic.app.data.PartyChatLine
+import com.gagmusic.app.data.PartyEntry
+import com.gagmusic.app.data.PartyEvent
+import com.gagmusic.app.data.PartyFullException
+import com.gagmusic.app.data.PartyInvalidCodeException
+import com.gagmusic.app.data.PARTY_DELAY_MS
+import com.gagmusic.app.data.PartyMessage
+import com.gagmusic.app.data.PartyNotFoundException
+import com.gagmusic.app.data.PartyWrongPasswordException
+import com.gagmusic.app.data.PlaybackInfo
+import com.gagmusic.app.data.PartyRole
+import com.gagmusic.app.data.PartyRules
+import com.gagmusic.app.data.PartySession
+import com.gagmusic.app.data.PartySettings
+import com.gagmusic.app.data.PartyState
+import com.gagmusic.app.data.PartyTransport
+import com.gagmusic.app.data.RelayPartyTransport
+import com.gagmusic.app.data.RelayUrl
+import com.gagmusic.app.data.StoredPartySettings
+import com.gagmusic.app.data.TrackInfo
+import com.gagmusic.app.playback.AndroidPartyAudio
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/**
+ * State of the Listening Party tab. It lives apart from [MainViewModel] so the library code stays untouched.
+ *
+ * [transportFor] builds the link for one session from the saved relay address (null when none is set).
+ * [injectedScope] and [nowMs] are only for tests; the app uses the view model's own scope and the system clock.
+ */
+class PartyViewModel(
+    private val settings: PartySettings,
+    private val transportFor: (relayUrl: String?) -> PartyTransport,
+    private val audio: PartyAudio = NoPartyAudio,
+    private val injectedScope: CoroutineScope? = null,
+    private val nowMs: () -> Long = { android.os.SystemClock.elapsedRealtime() },
+) : ViewModel() {
+    private val scope: CoroutineScope by lazy { injectedScope ?: viewModelScope }
+    private val mutableState = MutableStateFlow(PartyState())
+    val state: StateFlow<PartyState> = mutableState.asStateFlow()
+
+    private val mutableRelayUrl = MutableStateFlow(settings.relayUrl)
+    /** The saved relay address, or null while none is set. */
+    val relayUrl: StateFlow<String?> = mutableRelayUrl.asStateFlow()
+
+    val savedName: String get() = settings.displayName
+
+    private val mutableGuestNow = MutableStateFlow(GuestNow())
+    /** What a guest sees of the host's player, already delayed to match the sound. */
+    val guestNow: StateFlow<GuestNow> = mutableGuestNow.asStateFlow()
+
+    private val mutableChat = MutableStateFlow<List<PartyChatLine>>(emptyList())
+    /** The written messages of this session, oldest first. Chat is never delayed: it is not tied to the sound. */
+    val chat: StateFlow<List<PartyChatLine>> = mutableChat.asStateFlow()
+
+    /** Bumped each time a session ends, so a delayed update from the old session is never applied to a new one. */
+    private var epoch = 0
+
+    private var transport: PartyTransport? = null
+    private var eventsJob: Job? = null
+
+    /** Saves what the user pasted; an empty field forgets the address. False when it cannot be an address. */
+    fun saveRelayUrl(input: String): Boolean {
+        if (input.isBlank()) {
+            settings.relayUrl = null
+            mutableRelayUrl.value = null
+            return true
+        }
+        val url = RelayUrl.normalize(input)
+        if (url == null) {
+            mutableState.update { it.copy(message = PartyMessage.INVALID_SERVER) }
+            return false
+        }
+        settings.relayUrl = url
+        mutableRelayUrl.value = url
+        mutableState.update { it.copy(message = null) }
+        return true
+    }
+
+    fun create(name: String, password: String) {
+        scope.launch { createNow(name, password) }
+    }
+
+    fun join(rawCode: String, name: String, password: String) {
+        scope.launch { joinNow(rawCode, name, password) }
+    }
+
+    /** Host only: a new song. Ignored for anyone else. */
+    fun publishTrack(info: TrackInfo) {
+        if (mutableState.value.session?.role == PartyRole.HOST) transport?.publishTrack(info)
+    }
+
+    fun publishPlayback(info: PlaybackInfo) {
+        if (mutableState.value.session?.role == PartyRole.HOST) transport?.publishPlayback(info)
+    }
+
+    /** Sends a written message to everyone in the session. False when there is nothing to send. */
+    fun sendChat(text: String): Boolean {
+        val cleaned = PartyRules.cleanChat(text)
+        if (cleaned.isEmpty() || mutableState.value.session == null) return false
+        transport?.sendChat(cleaned)
+        return true
+    }
+
+    internal suspend fun createNow(name: String, password: String = "") {
+        if (busy()) return
+        val cleaned = PartyRules.cleanName(name)
+        settings.displayName = name.trim()
+        mutableState.value = PartyState(joining = true)
+        val link = transportFor(mutableRelayUrl.value).also { transport = it }
+        link.create(cleaned, PartyRules.cleanPassword(password))
+            .onSuccess { enter(link, it, PartyRole.HOST) }
+            .onFailure { failed(link, it) }
+    }
+
+    internal suspend fun joinNow(rawCode: String, name: String, password: String = "") {
+        if (busy()) return
+        val code = PartyRules.normalizeCode(rawCode)
+        if (!PartyRules.isValidCode(code)) {
+            mutableState.value = PartyState(message = PartyMessage.INVALID_CODE)
+            return
+        }
+        val cleaned = PartyRules.cleanName(name)
+        settings.displayName = name.trim()
+        mutableState.value = PartyState(joining = true)
+        val link = transportFor(mutableRelayUrl.value).also { transport = it }
+        link.join(code, cleaned, PartyRules.cleanPassword(password))
+            .onSuccess { enter(link, it, PartyRole.GUEST) }
+            .onFailure { failed(link, it) }
+    }
+
+    fun leave() = closeSession(null)
+
+    fun dismissMessage() = mutableState.update { it.copy(message = null) }
+
+    override fun onCleared() = closeSession(null)
+
+    private fun busy() = mutableState.value.session != null || mutableState.value.joining
+
+    private fun enter(link: PartyTransport, entry: PartyEntry, role: PartyRole) {
+        mutableState.value = PartyState(session = PartySession(entry.code, role, entry.members, entry.selfId), live = role == PartyRole.GUEST || entry.members.size >= 2)
+        mutableGuestNow.value = GuestNow()
+        mutableChat.value = emptyList()
+        eventsJob = scope.launch { link.events.collect { onEvent(it) } }
+        if (role == PartyRole.HOST) {
+            audio.startSending(link::sendAudio)
+        } else {
+            link.setAudioListener(audio::play)
+            audio.startPlaying(link::toLocalTime)
+        }
+    }
+
+    private fun failed(link: PartyTransport, error: Throwable) {
+        link.close()
+        transport = null
+        mutableState.value = PartyState(
+            message = when (error) {
+                is PartyFullException -> PartyMessage.SESSION_FULL
+                is PartyNotFoundException -> PartyMessage.NOT_FOUND
+                is PartyWrongPasswordException -> PartyMessage.WRONG_PASSWORD
+                is PartyInvalidCodeException -> PartyMessage.INVALID_CODE
+                else -> PartyMessage.UNREACHABLE
+            },
+        )
+    }
+
+    private fun onEvent(event: PartyEvent) {
+        when (event) {
+            is PartyEvent.MembersChanged -> mutableState.update { current ->
+                val session = current.session
+                // The player opens when the first guest arrives and stays open if everyone leaves again.
+                if (session == null) current else current.copy(session = session.copy(members = event.members), live = current.live || event.members.size >= 2)
+            }
+            is PartyEvent.TrackChanged -> whenHeard(event.serverTimeMs) { anchor ->
+                mutableGuestNow.value = GuestNow(track = event.info, positionMs = 0, anchorLocalMs = anchor, durationMs = event.info.durationMs)
+            }
+            is PartyEvent.PlaybackChanged -> whenHeard(event.serverTimeMs) { anchor ->
+                mutableGuestNow.update {
+                    it.copy(playing = event.info.playing, positionMs = event.info.positionMs, anchorLocalMs = anchor,
+                        durationMs = if (event.info.durationMs > 0) event.info.durationMs else it.durationMs)
+                }
+            }
+            is PartyEvent.ChatReceived -> mutableChat.update { lines ->
+                // A line the relay replays to a late joiner must not appear twice.
+                if (lines.any { it.number == event.line.number }) lines else (lines + event.line).takeLast(PARTY_CHAT_KEPT)
+            }
+            PartyEvent.Ended -> closeSession(PartyMessage.ENDED)
+            PartyEvent.Lost -> closeSession(PartyMessage.CONNECTION_LOST)
+        }
+    }
+
+    /**
+     * Applies a change of the host's player at the moment its sound reaches this phone: [PARTY_DELAY_MS]
+     * after the relay heard it. Before the relay's clock is known, or for an old change, it applies at once.
+     */
+    private fun whenHeard(serverTimeMs: Long, apply: (anchorLocalMs: Long) -> Unit) {
+        val anchor = transport?.toLocalTime(serverTimeMs)?.plus(PARTY_DELAY_MS) ?: nowMs()
+        val wait = anchor - nowMs()
+        if (wait <= 0) {
+            apply(anchor)
+            return
+        }
+        val session = epoch
+        scope.launch {
+            delay(wait)
+            if (session == epoch) apply(anchor)
+        }
+    }
+
+    private fun closeSession(message: PartyMessage?) {
+        epoch++
+        mutableGuestNow.value = GuestNow()
+        mutableChat.value = emptyList()
+        audio.stop()
+        eventsJob?.cancel()
+        eventsJob = null
+        transport?.close()
+        transport = null
+        mutableState.value = PartyState(message = message)
+    }
+}
+
+class PartyViewModelFactory(private val application: Application) : ViewModelProvider.Factory {
+    @Suppress("UNCHECKED_CAST")
+    override fun <T : ViewModel> create(modelClass: Class<T>): T = PartyViewModel(
+        StoredPartySettings(application),
+        { url -> if (url == null) NoNetworkPartyTransport() else RelayPartyTransport(url) },
+        AndroidPartyAudio(),
+    ) as T
+}

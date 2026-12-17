@@ -27,6 +27,9 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.gagmusic.app.PartyViewModel
+import com.gagmusic.app.PartyViewModelFactory
 import com.gagmusic.app.INITIAL_TAB
 import com.gagmusic.app.MainViewModel
 import com.gagmusic.app.PlayerPresentation
@@ -36,13 +39,17 @@ import com.gagmusic.app.ui.ListScreenKeys
 import com.gagmusic.app.ui.components.*
 import com.gagmusic.app.ui.screens.*
 import com.gagmusic.app.ui.theme.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private data class MainTab(val name: String, val icon: ImageVector)
 private val mainTabs = listOf(MainTab("Accueil", Icons.Outlined.Home), MainTab("Bibliothèque", Icons.Outlined.LibraryMusic), MainTab("Artistes", Icons.Outlined.PeopleOutline), MainTab("Albums", Icons.Outlined.Album), MainTab("Playlists", Icons.Outlined.QueueMusic), MainTab("Listening Party", Icons.Outlined.Groups), MainTab("YouTube", Icons.Outlined.OndemandVideo))
 
 @Composable
 fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications: () -> Unit, onSystemSettings: () -> Unit, onDeleteFiles: (List<Track>) -> Unit, onChooseImage: (String, String) -> Unit) {
+    val partyVm: PartyViewModel = viewModel(factory = PartyViewModelFactory(androidx.compose.ui.platform.LocalContext.current.applicationContext as android.app.Application))
     val library by vm.repository.library.collectAsStateWithLifecycle()
     val data by vm.repository.data.collectAsStateWithLifecycle()
     val playback by vm.playback.collectAsStateWithLifecycle()
@@ -116,6 +123,29 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
     var miniHidden by rememberSaveable { mutableStateOf(false) }
     var miniQueue by remember { mutableStateOf(false) }
     val current = playable.firstOrNull { it.id == playback.currentId }
+    // Listening Party: while hosting, tell the guests what is playing and where the player is.
+    val partyState by partyVm.state.collectAsStateWithLifecycle()
+    val hosting = partyState.session?.role == PartyRole.HOST
+    val partyContext = LocalContext.current.applicationContext
+    val partyLyrics = if (current != null && (hosting || tab == 5)) lyricsFor(current.id) else SavedLyrics()
+    val livePlayback by rememberUpdatedState(playback)
+    LaunchedEffect(hosting, current?.id, partyLyrics.original, partyLyrics.originalTiming) {
+        val track = current
+        if (!hosting || track == null) return@LaunchedEffect
+        val cover = withContext(Dispatchers.IO) { CoverEncoder.encode(partyContext, track.artwork) }
+        partyVm.publishTrack(TrackInfo(track.id, track.title, track.artist, track.durationMs, cover, partyLyrics.original, partyLyrics.originalTiming))
+        partyVm.publishPlayback(PlaybackInfo(livePlayback.playing, livePlayback.position, livePlayback.duration))
+    }
+    LaunchedEffect(hosting, playback.playing, playback.currentId) {
+        if (hosting) partyVm.publishPlayback(PlaybackInfo(livePlayback.playing, livePlayback.position, livePlayback.duration))
+    }
+    LaunchedEffect(hosting) {
+        // Guests extrapolate the position between messages; a regular update corrects any drift or seek.
+        while (hosting) {
+            delay(3_000)
+            partyVm.publishPlayback(PlaybackInfo(livePlayback.playing, livePlayback.position, livePlayback.duration))
+        }
+    }
     GagTheme(settings.universe, settings.effects) {
         Box(Modifier.fillMaxSize().testTag("app_window")) {
             UniverseBackdrop()
@@ -236,7 +266,7 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                                             }
                                         } else PlaylistIndex(playable, data, vm, ::openPlaylist) { createPlaylist = true }
                                     }
-                                    5 -> EmptyState("Listening Party", "Cet onglet reste à concevoir ensemble. Aucune session, connexion ou transmission n’est lancée.", Icons.Outlined.Groups, Modifier.fillMaxSize())
+                                    5 -> PartyScreen(partyVm, HostPlayer(playback, current, partyLyrics, vm::toggle, vm::previous, vm::forward, vm::seek), Modifier.fillMaxSize())
                                     else -> EmptyState("YouTube", "Cet onglet reste à concevoir ensemble. Aucun service YouTube ni téléchargement n’est activé dans cette version.", Icons.Outlined.OndemandVideo, Modifier.fillMaxSize())
                                 }
                                 }
