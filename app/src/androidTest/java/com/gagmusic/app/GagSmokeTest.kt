@@ -188,7 +188,11 @@ class GagSmokeTest {
         compose.onNodeWithTag("player_content").performTouchInput { swipeRight() }
         compose.onNodeWithTag("player_lyrics_page").assertIsDisplayed()
         compose.onNodeWithText("Aucune VF sauvegardée").assertIsDisplayed()
-        compose.onNodeWithTag("player_create_translation").assertIsDisplayed()
+        compose.onNodeWithTag("player_create_translation").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("translation_screen").assertIsDisplayed()
+        assertFalse(app.translation.activated)
+        compose.onNodeWithContentDescription("Fermer la recherche").performClick()
+        compose.onNodeWithTag("player_lyrics_page").assertIsDisplayed()
         compose.onNodeWithTag("player_content").performTouchInput { swipeRight() }
         compose.onNodeWithTag("player_cover_page").assertIsDisplayed()
         // The explicit lyrics button remains available too.
@@ -252,7 +256,7 @@ class GagSmokeTest {
         try {
             compose.activityRule.scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
             compose.waitUntil(20_000) {
-                context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE &&
+                compose.activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE &&
                     compose.onAllNodesWithTag("full_player").fetchSemanticsNodes().size == 1
             }
             assertPlayerControlsVisible()
@@ -300,6 +304,10 @@ class GagSmokeTest {
         }
         compose.activityRule.scenario.recreate()
         compose.waitForIdle()
+        if (compose.onAllNodesWithTag("player_lyrics_page").fetchSemanticsNodes().isEmpty()) {
+            if (compose.onAllNodesWithTag("full_player").fetchSemanticsNodes().isEmpty()) compose.onNodeWithTag("mini_player").performClick()
+            compose.onNodeWithTag("player_content").performTouchInput { swipeLeft() }
+        }
         compose.onNodeWithTag("player_lyrics_page").assertIsDisplayed()
         compose.onNodeWithTag("lyric_line_0").assertIsDisplayed()
         assertPlayerControlsVisible()

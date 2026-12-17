@@ -282,7 +282,8 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
             // Same activity window and real measured viewport as the application. A second
             // edge-to-edge Dialog can report a different height/inset set on some devices.
             if (playerOpen && current != null) FullPlayer(current, data, playable, vm, lyricsFor(current.id), automatic,
-                onDismiss = { presentation = presentation.dismiss() }, onMenu = { menuTrack = current }, onAdd = { addTracks = listOf(current) },
+                onDismiss = { presentation = presentation.dismiss() }, onMenu = { menuTrack = current },
+                onTranslateLyrics = { enrichment = EnrichmentRequest(EnrichmentMode.TRANSLATE, current) }, onAdd = { addTracks = listOf(current) },
                 onEditLyrics = { editingLyrics = current }, onLyricsInfo = { lyricsInfo = current },
                 blocked = menuTrack != null || addTracks != null || editingLyrics != null || infoTrack != null || lyricsInfo != null || deleteTracks != null || enrichment != null)
         }

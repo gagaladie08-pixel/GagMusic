@@ -212,7 +212,8 @@ fun MiniPlayer(
 @Composable
 fun FullPlayer(track: Track, data: LocalData, tracks: List<Track>, vm: MainViewModel,
                lyrics: SavedLyrics, automatic: com.gagmusic.app.enrichment.AutoLyricState,
-               onDismiss: () -> Unit, onMenu: () -> Unit, onAdd: () -> Unit, onEditLyrics: () -> Unit, onLyricsInfo: () -> Unit, blocked: Boolean) {
+               onDismiss: () -> Unit, onMenu: () -> Unit, onTranslateLyrics: () -> Unit, onAdd: () -> Unit,
+               onEditLyrics: () -> Unit, onLyricsInfo: () -> Unit, blocked: Boolean) {
     var lyricsPage by rememberSaveable { mutableStateOf(false) }
     var controls by remember { mutableStateOf(true) }
     var lastTouch by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -304,7 +305,7 @@ fun FullPlayer(track: Track, data: LocalData, tracks: List<Track>, vm: MainViewM
                         Spacer(Modifier.height(8.dp))
                         Text("La version originale est conservée. Vous pouvez créer une traduction française depuis les actions du morceau.", style = MaterialTheme.typography.bodyMedium)
                         Spacer(Modifier.height(16.dp))
-                        Button(onClick = onMenu, modifier = Modifier.testTag("player_create_translation")) { Text("Créer une traduction") }
+                        Button(onClick = onTranslateLyrics, modifier = Modifier.testTag("player_create_translation")) { Text("Créer une traduction") }
                     }
                 } else if (lyricsPage) Column(Modifier.fillMaxSize().testTag("player_lyrics_page")) {
                     LyricsBody(track.id, text, timed, active, playback.position, playback.playing, automatic, Modifier.weight(1f), vm::seek)
