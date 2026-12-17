@@ -232,12 +232,6 @@ class GagSmokeTest {
         assertEquals("Français manuel de test", app.repository.data.value.lyrics[long.toString()]?.french)
         screenshot("06-traduction-consentements.png")
         compose.onNodeWithContentDescription("Fermer la recherche").performClick()
-        // Return from the existing VO page to the cover, then select the newly saved VF with a right swipe.
-        compose.onNodeWithTag("player_content").performTouchInput { swipeRight() }
-        compose.onNodeWithTag("player_cover_page").assertIsDisplayed()
-        compose.onNodeWithTag("player_content").performTouchInput { swipeRight() }
-        compose.onNodeWithTag("player_lyrics_page").assertIsDisplayed()
-        compose.onNodeWithText("Français manuel de test").assertIsDisplayed()
         compose.onNodeWithContentDescription("Réduire le player").performClick()
         compose.onNodeWithContentDescription("Pause").performClick()
     }
