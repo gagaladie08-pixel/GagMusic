@@ -1,11 +1,13 @@
 package com.gagmusic.app.playback
 
 /** What an ADTS header says about the frame that follows it. */
-data class AdtsInfo(val sampleRate: Int, val channelCount: Int, val frameLength: Int)
+data class AdtsInfo(val sampleRate: Int, val channelCount: Int, val frameLength: Int, val headerBytes: Int = AdtsHeader.SIZE)
 
 /**
- * ADTS is the tiny header that makes each AAC frame readable on its own. That is why a guest who joins
- * in the middle of a song can start playing at the next frame, with no setup message to miss.
+ * ADTS is the tiny header that makes each AAC frame readable on its own: the host wraps every encoded
+ * frame with it, so the relay can forward any frame and a guest who joins in the middle of a song can
+ * start playing at the next one. Before the decoder plays a frame, the ADTS header is removed again:
+ * the decoder itself was configured once with the AudioSpecificConfig (csd-0), as ExoPlayer does.
  * Pure Kotlin, so it is tested on the JVM.
  */
 object AdtsHeader {
@@ -44,8 +46,36 @@ object AdtsHeader {
         val rate = SAMPLE_RATES.getOrNull((b[2] shr 2) and 0xF) ?: return null
         val channels = ((b[2] and 1) shl 2) or (b[3] shr 6)
         val length = ((b[3] and 3) shl 11) or (b[4] shl 3) or (b[5] shr 5)
-        if (channels !in 1..2 || length < SIZE) return null
-        return AdtsInfo(rate, channels, length)
+        val headerBytes = if ((b[1] and 1) == 1) SIZE else SIZE + 2 // CRC present when protection_absent = 0
+        if (channels !in 1..2 || length < headerBytes) return null
+        return AdtsInfo(rate, channels, length, headerBytes)
+    }
+
+    /**
+     * The settings a decoder needs before it can read raw AAC frames: the 2-byte AudioSpecificConfig
+     * (AAC-LC, sample-rate index, channel configuration). Android's AAC decoder refuses to play raw
+     * frames without it; it is given through "csd-0". Pure Kotlin, like the rest of this file.
+     */
+    fun audioSpecificConfig(sampleRate: Int, channelCount: Int): ByteArray {
+        val rate = SAMPLE_RATES.indexOf(sampleRate)
+        require(rate >= 0 && channelCount in 1..2) { "Format AAC non pris en charge : $sampleRate Hz, $channelCount canaux" }
+        // 5 bits: audioObjectType = 2 (AAC-LC); 4 bits: sample-rate index; 4 bits: channels; the rest is zero.
+        val objectType = 2
+        return byteArrayOf(
+            ((objectType shl 3) or (rate shr 1)).toByte(),
+            (((rate and 1) shl 7) or (channelCount shl 3)).toByte(),
+        )
+    }
+
+    /**
+     * The raw AAC frame that follows the ADTS header, without the header itself, or null when [frame]
+     * does not hold one whole valid frame. Android's decoder is configured with the AudioSpecificConfig
+     * and then expects raw frames, not ADTS ones.
+     */
+    fun payload(frame: ByteArray): ByteArray? {
+        val info = parse(frame) ?: return null
+        if (frame.size < info.frameLength) return null
+        return frame.copyOfRange(info.headerBytes, info.frameLength)
     }
 
     /** Cuts a received batch into whole frames; a damaged or cut-off tail is dropped, never played. */

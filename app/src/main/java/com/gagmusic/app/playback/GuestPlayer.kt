@@ -6,6 +6,7 @@ import android.media.AudioTrack
 import android.media.MediaCodec
 import android.media.MediaFormat
 import com.gagmusic.app.data.AudioPacket
+import java.nio.ByteBuffer
 import java.util.ArrayDeque
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -70,21 +71,35 @@ class GuestPlayer(
                         if (frameFormat != format) {
                             decoder?.let { releaseCodec(it) }
                             track?.let { releaseTrack(it) }
-                            decoder = createDecoder(frameFormat)
-                            track = createTrack(frameFormat)
                             format = frameFormat
                             pcm.clear()
                             playing = false
                             timeUs = 0
                             skippedMs = 0
                             startAtMs = null
+                            // A codec or audio failure on this format must not kill the party's sound:
+                            // the frames of this format are skipped until the music changes format.
+                            val newDecoder = runCatching { createDecoder(frameFormat) }.getOrNull()
+                            val newTrack = runCatching { createTrack(frameFormat) }.getOrNull()
+                            if (newDecoder == null || newTrack == null) {
+                                newDecoder?.let { releaseCodec(it) }
+                                newTrack?.let { releaseTrack(it) }
+                                decoder = null
+                                track = null
+                            } else {
+                                decoder = newDecoder
+                                track = newTrack
+                            }
                         }
                         val codec = decoder ?: continue
+                        // The decoder was configured with the AudioSpecificConfig (csd-0), so it expects
+                        // the raw AAC frame: the ADTS header is stripped here, as ExoPlayer does.
+                        val raw = AdtsHeader.payload(frame) ?: continue
                         if (startAtMs == null) {
                             // The date this first frame must be heard at, on this phone's clock.
                             startAtMs = (toLocalMs(packet.serverTimeMs) ?: nowMs()) + delayMs
                         }
-                        decode(codec, frame, timeUs, info, pcm)
+                        decode(codec, raw, timeUs, info, pcm)
                         timeUs += SAMPLES_PER_FRAME * 1_000_000L / frameFormat.sampleRate
                     }
                 }
@@ -174,13 +189,22 @@ class GuestPlayer(
     }
 
     private fun createDecoder(format: TapFormat): MediaCodec {
+        // Android's AAC decoder cannot start from KEY_IS_ADTS alone: without its AudioSpecificConfig
+        // (csd-0) it either fails or outputs silence. ExoPlayer configures it exactly like this and then
+        // feeds raw AAC frames, without the ADTS header.
+        val csd = AdtsHeader.audioSpecificConfig(format.sampleRate, format.channelCount)
         val media = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, format.sampleRate, format.channelCount).apply {
-            setInteger(MediaFormat.KEY_IS_ADTS, 1)
+            setByteBuffer("csd-0", ByteBuffer.wrap(csd))
         }
-        return MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_AUDIO_AAC).also {
-            it.configure(media, null, null, 0)
-            it.start()
+        val codec = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+        try {
+            codec.configure(media, null, null, 0)
+            codec.start()
+        } catch (failure: Throwable) {
+            releaseCodec(codec)
+            throw failure
         }
+        return codec
     }
 
     private fun createTrack(format: TapFormat): AudioTrack {
