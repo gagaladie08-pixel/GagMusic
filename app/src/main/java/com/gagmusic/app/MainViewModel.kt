@@ -108,6 +108,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
     private val internetAvailable = MutableStateFlow(false)
     private var automaticArtistSignature = ""
+    // Initialized before init{} starts warmSmartTable(); that collector can run immediately
+    // when the library flow is already populated (for example after Activity recreation).
+    private val smartPublished = MutableStateFlow(SmartView())
+    /** The recipes as the screens read them: a plain value, recomputed away from the drawing. */
+    val smartView = smartPublished.asStateFlow()
     private val connectivity = application.getSystemService(ConnectivityManager::class.java)
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) { refreshInternetState() }
@@ -546,10 +551,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** The shared table as it stands, without ever computing on the caller's thread. */
     fun smartResults(): Map<SmartRecipe, SmartResult> = smartPublished.value.table
-
-    private val smartPublished = MutableStateFlow(SmartView())
-    /** The recipes as the screens read them: a plain value, recomputed away from the drawing. */
-    val smartView = smartPublished.asStateFlow()
 
     /** One pass: results, then the two kinds of card, from the same library. */
     private fun viewOf(state: SmartState): SmartView {
