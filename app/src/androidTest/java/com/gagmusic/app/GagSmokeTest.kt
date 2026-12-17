@@ -305,6 +305,7 @@ class GagSmokeTest {
         }
         compose.activityRule.scenario.recreate()
         compose.waitForIdle()
+        // Activity recreation can retain the service's playback while restoring only the mini-player.
         if (compose.onAllNodesWithTag("player_lyrics_page").fetchSemanticsNodes().isEmpty()) {
             if (compose.onAllNodesWithTag("full_player").fetchSemanticsNodes().isEmpty()) compose.onNodeWithTag("mini_player").performClick()
             compose.onNodeWithTag("player_content").performTouchInput { swipeLeft() }
