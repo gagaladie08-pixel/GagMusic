@@ -158,12 +158,15 @@ fun ApiSettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                         }
                     }
                 }
-                if (packDownload.phase == PackDownloadPhase.DOWNLOADING || packDownload.phase == PackDownloadPhase.DELETING) item {
+                if (packDownload.phase in setOf(PackDownloadPhase.DOWNLOADING, PackDownloadPhase.DELETING, PackDownloadPhase.FAILED)) item {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
-                        LinearProgressIndicator(Modifier.fillMaxWidth())
-                        Text(if (packDownload.phase == PackDownloadPhase.DELETING) "Suppression des modèles…" else
-                            "${packDownload.sourceName} · modèles ${packDownload.completedModels}/${packDownload.totalModels.coerceAtLeast(1)}${packDownload.currentModelCode.takeIf(String::isNotBlank)?.let { " · $it → français" }.orEmpty()}",
-                            style = MaterialTheme.typography.labelMedium)
+                        if (packDownload.phase == PackDownloadPhase.DOWNLOADING || packDownload.phase == PackDownloadPhase.DELETING)
+                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                        Text(when (packDownload.phase) {
+                            PackDownloadPhase.DELETING -> "Suppression des modèles…"
+                            PackDownloadPhase.FAILED -> "Téléchargement non confirmé · ${packDownload.sourceName}"
+                            else -> "${packDownload.sourceName} · modèles ${packDownload.completedModels}/${packDownload.totalModels.coerceAtLeast(1)}${packDownload.currentModelCode.takeIf(String::isNotBlank)?.let { " · $it → français" }.orEmpty()}"
+                        }, style = MaterialTheme.typography.labelMedium)
                         if (packDownload.note.isNotBlank()) Text(packDownload.note, style = MaterialTheme.typography.labelSmall)
                     }
                 }

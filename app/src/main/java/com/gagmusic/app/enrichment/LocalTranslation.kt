@@ -16,12 +16,15 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
 import java.util.Locale
 import kotlin.coroutines.coroutineContext
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 const val AUTO_MIXED_LANGUAGE = "__mixed__"
+private const val PACK_MODEL_TIMEOUT_MS = 5 * 60 * 1000L
 
 data class TranslationLanguage(val code: String, val frenchName: String)
 enum class PackDownloadPhase { IDLE, DOWNLOADING, READY, FAILED, DELETING }
@@ -142,7 +145,11 @@ class LocalTranslation(private val context: Context) {
                 coroutineContext.ensureActive()
                 _packDownload.value = _packDownload.value.copy(currentModelCode = modelCode,
                     note = "Téléchargement du modèle ${completed + 1}/${modelsToInstall.size} · volume réel non communiqué par ML Kit.")
-                manager.download(TranslateRemoteModel.Builder(modelCode).build(), conditions).waitForTask()
+                // ML Kit exposes completion but no byte progress. Bound each wait so a lost
+                // Play Services download cannot leave the Settings UI spinning indefinitely.
+                withTimeout(PACK_MODEL_TIMEOUT_MS) {
+                    manager.download(TranslateRemoteModel.Builder(modelCode).build(), conditions).waitForTask()
+                }
                 completed++
                 _packDownload.value = _packDownload.value.copy(completedModels = completed,
                     currentModelCode = "", note = "Modèle ${completed}/${modelsToInstall.size} prêt.")
@@ -150,6 +157,11 @@ class LocalTranslation(private val context: Context) {
             persistLanguage(source)
             _packDownload.value = PackDownloadState(PackDownloadPhase.READY, source, language.frenchName,
                 completedModels = modelsToInstall.size, totalModels = modelsToInstall.size, note = "Pack prêt hors ligne.")
+        } catch (timeout: TimeoutCancellationException) {
+            val modelCode = _packDownload.value.currentModelCode.ifBlank { "inconnu" }
+            val message = "ML Kit n’a pas confirmé le modèle $modelCode après 5 minutes. Vérifiez Google Play Services et la connexion, puis actualisez avant de réessayer. ML Kit ne permet pas de mesurer ni d’arrêter sûrement le transfert en cours."
+            _packDownload.value = _packDownload.value.copy(phase = PackDownloadPhase.FAILED, currentModelCode = "", note = message)
+            throw RemoteFailure(message)
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             _packDownload.value = _packDownload.value.copy(phase = PackDownloadPhase.IDLE, currentModelCode = "", note = "Téléchargement interrompu. Les modèles déjà installés sont conservés.")
             throw cancelled
