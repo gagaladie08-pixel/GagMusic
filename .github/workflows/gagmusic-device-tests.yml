@@ -9,7 +9,7 @@ on:
     paths: ['app/src/androidTest/**']
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: GagMusic-device-${{ github.ref }}
@@ -58,3 +58,8 @@ jobs:
             app/build/reports/androidTests/
           if-no-files-found: warn
           retention-days: 14
+      - name: Pont limité aux journaux et rapports
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/github-transfer.py

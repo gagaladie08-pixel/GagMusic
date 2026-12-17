@@ -177,7 +177,7 @@ class GagSmokeTest {
         compose.onNodeWithTag("full_player").assertIsDisplayed()
         assertPlayerControlsVisible()
         screenshot("08-pochette-commandes-degagees.png")
-        // From the cover, left opens the original and right opens saved French (or its explicit empty state).
+        // From the cover, left opens the VO; right opens saved French or an actionable empty state, never a blank page.
         compose.onNodeWithTag("player_content").performTouchInput { swipeLeft() }
         compose.onNodeWithTag("player_lyrics_page").assertIsDisplayed()
         assertPlayerControlsVisible()
