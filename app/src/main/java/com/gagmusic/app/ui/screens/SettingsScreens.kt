@@ -1,5 +1,7 @@
 package com.gagmusic.app.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -25,6 +27,11 @@ import com.gagmusic.app.MainViewModel
 import com.gagmusic.app.data.*
 import com.gagmusic.app.ui.components.*
 import com.gagmusic.app.ambient.openFullScreenIntentSettings
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.time.LocalDate
 import com.gagmusic.app.ui.theme.LocalUniverse
 
 @Composable
@@ -35,6 +42,47 @@ fun SettingsScreen(data: LocalData, vm: MainViewModel, onBack: () -> Unit, onApp
     var licenceDirectory by remember { mutableStateOf<String?>(null) }
     var artistSplitOpen by remember { mutableStateOf(false) }
     var licenceText by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val exportHistory = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) scope.launch {
+            runCatching {
+                val json = vm.exportListenHistoryJson()
+                withContext(Dispatchers.IO) {
+                    val output = context.contentResolver.openOutputStream(uri, "wt")
+                        ?: error("Impossible d’ouvrir le fichier de destination.")
+                    output.use { it.write(json.toByteArray(Charsets.UTF_8)) }
+                }
+                data.events.size
+            }.onSuccess { count -> vm.message("Export terminé : $count écoute(s) enregistrée(s) dans le fichier JSON.") }
+                .onFailure { error -> vm.message("Export impossible : ${error.message ?: "erreur d’écriture"}") }
+        }
+    }
+    val importHistory = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            runCatching {
+                val json = withContext(Dispatchers.IO) {
+                    val input = context.contentResolver.openInputStream(uri)
+                        ?: error("Impossible de lire ce fichier.")
+                    input.use { stream ->
+                        val bytes = ByteArrayOutputStream()
+                        val buffer = ByteArray(16 * 1024)
+                        var total = 0
+                        while (true) {
+                            val read = stream.read(buffer)
+                            if (read < 0) break
+                            total += read
+                            require(total <= ListenHistoryBackupCodec.MAX_BYTES) { "Le fichier dépasse la limite de 50 Mo." }
+                            bytes.write(buffer, 0, read)
+                        }
+                        bytes.toByteArray().toString(Charsets.UTF_8)
+                    }
+                }
+                vm.importListenHistoryJson(json)
+            }.onSuccess { result ->
+                vm.message("Import terminé : ${result.imported} écoute(s) ajoutée(s), ${result.skippedDuplicates} doublon(s) ignoré(s), ${result.unmatched} écoute(s) sans morceau correspondant.")
+            }.onFailure { error -> vm.message("Import impossible : ${error.message ?: "fichier invalide"}") }
+        }
+    }
     LazyColumn(Modifier.fillMaxSize(), state = rememberKeptListState("settings"), contentPadding = PaddingValues(bottom = 24.dp)) {
         item { PageTitle("Réglages", "GagMusic ${BuildConfig.VERSION_NAME} · version de test") { IconButton(onBack) { Icon(Icons.Outlined.ArrowBack, "Retour") } } }
         item { SettingRow("API et clés", "Paroles automatiques · autres recherches sur demande · clés chiffrées", Icons.Outlined.Key, onApi) }
@@ -61,15 +109,35 @@ fun SettingsScreen(data: LocalData, vm: MainViewModel, onBack: () -> Unit, onApp
             }
         }
         item { SettingRow("Morceaux masqués", "${data.hidden.size} référence(s) · fichiers conservés", Icons.Outlined.VisibilityOff, onHidden) }
+        item {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
+                Text("Sauvegarder l’historique", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "${data.events.size} écoute(s) · fichier JSON non chiffré, à l’emplacement de votre choix. L’import fusionne l’historique, ignore les doublons et ne remplace rien.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedButton(
+                        onClick = { exportHistory.launch("gagmusic-ecoutes-${LocalDate.now()}.json") },
+                        modifier = Modifier.testTag("history_export"),
+                    ) { Icon(Icons.Outlined.FileDownload, null); Spacer(Modifier.width(6.dp)); Text("Exporter") }
+                    OutlinedButton(
+                        onClick = { importHistory.launch(arrayOf("application/json", "text/plain")) },
+                        modifier = Modifier.testTag("history_import"),
+                    ) { Icon(Icons.Outlined.FileUpload, null); Spacer(Modifier.width(6.dp)); Text("Importer") }
+                }
+            }
+        }
         item { SettingRow("Historique local", "Une minute réellement jouée par écoute", Icons.Outlined.History, onHistory) }
         item { SettingRow("Paroles en veille", "Sur l’écran verrouillé, jusqu’à ce que vous arrêtiez", Icons.Outlined.DarkMode, onAmbient) }
         item { SettingRow("Relire la bibliothèque", "Réindexer l’affichage, sans toucher aux fichiers", Icons.Outlined.Refresh) { vm.repository.refresh(); vm.message("Actualisation de la bibliothèque demandée") } }
         item { SettingRow("Autorisation de notification", "Commandes de lecture et écran verrouillé", Icons.Outlined.NotificationsNone, onNotifications) }
         item { SettingRow("Autorisations Android", "Gérer l’accès à votre musique", Icons.Outlined.Security, onSystem) }
         item { SectionHeader("Privé par construction") }
-        item { Notice("La lecture reste locale et sans compte obligatoire. Si l’option est activée, les paroles du morceau écouté sont cherchées à partir de son titre, artiste, album et durée ; vos versions sauvegardées ont priorité. Les autres recherches restent sur demande. Aucun audio, collection ou historique n’est transmis. Azure n’envoie les paroles qu’après confirmation dédiée. ML Kit peut émettre les diagnostics Google déclarés après activation. Les sauvegardes automatiques Android sont désactivées.") }
+        item { Notice("La lecture reste locale et sans compte obligatoire. Si l’option est activée, les paroles du morceau écouté sont cherchées à partir de son titre, artiste, album et durée ; vos versions sauvegardées ont priorité. Les autres recherches restent sur demande. Aucun audio, collection ou historique n’est transmis automatiquement ; l’export manuel des écoutes crée le fichier JSON non chiffré choisi ci-dessus. Azure n’envoie les paroles qu’après confirmation dédiée. ML Kit peut émettre les diagnostics Google déclarés après activation. Les sauvegardes automatiques Android sont désactivées.") }
         item { SectionHeader("Fonctions et limites actuelles") }
-        item { Notice("Paroles du morceau écouté automatiques, remplacement dans les trois points. Références de métadonnées, biographies, photos et pochettes sur commande ; traduction locale ML Kit et Azure F0 volontaire. Onze playlists intelligentes se calculent dès maintenant ; Fil Rouge, Passerelle, Odyssée Nova, Caméléon, Atlas Nova et Résonance restent au concept faute de méthode validée, et l’éditeur de règles personnalisées n’est pas encore là. L’édition des tags dans l’audio et la fusion d’albums ne sont pas intégrées non plus. Listening Party et YouTube restent à concevoir.") }
+        item { Notice("Paroles du morceau écouté automatiques, remplacement dans les trois points. Références de métadonnées, biographies, photos et pochettes sur commande ; traduction locale ML Kit et Azure F0 volontaire. Dix recettes de playlists sont tenables ; Panorama est abandonnée, et Passerelle, Odyssée Nova, Caméléon, Atlas Nova, Résonance et Fil Rouge restent au concept faute de méthode validée, et l’éditeur de règles personnalisées n’est pas encore là. L’édition des tags dans l’audio et la fusion d’albums ne sont pas intégrées non plus. Listening Party et YouTube restent à concevoir.") }
         item { SettingRow("Licences des polices", "25 familles embarquées · OFL / Ubuntu Font Licence", Icons.Outlined.Description) { licenceDirectory = "font-licenses" } }
         item { SettingRow("Licences des bibliothèques principales", "AndroidX, Media3, Kotlin, Coil et Guava", Icons.Outlined.Description) { licenceDirectory = "third-party" } }
         item { Notice("APK de test signé automatiquement, pas une version de production. Les signatures des compilations peuvent différer ; conservez vos données avant toute désinstallation. Les réglages et enrichissements sont stockés seulement dans GagMusic.") }

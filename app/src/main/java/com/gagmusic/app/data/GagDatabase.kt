@@ -207,6 +207,32 @@ class GagDatabase(context: Context, name: String = "GagMusic.db") : SQLiteOpenHe
             put("track", event.trackId); put("at", event.at); put("zone", event.zone); put("local_date", event.localDate); put("local_hour", event.localHour)
         })
     }
+
+    /** Merge imported history; repeated imports are idempotent and never replace local rows. */
+    fun importListenEvents(events: List<ListenEvent>): Int {
+        val db = writableDatabase
+        var inserted = 0
+        db.beginTransaction()
+        try {
+            events.forEach { event ->
+                val alreadyThere = db.rawQuery(
+                    "SELECT 1 FROM listens WHERE track=? AND at=? AND zone=? AND local_date=? AND local_hour=? LIMIT 1",
+                    arrayOf(event.trackId, event.at.toString(), event.zone, event.localDate, event.localHour.toString()),
+                ).use { it.moveToFirst() }
+                if (!alreadyThere) {
+                    db.insertOrThrow("listens", null, ContentValues().apply {
+                        put("track", event.trackId); put("at", event.at); put("zone", event.zone)
+                        put("local_date", event.localDate); put("local_hour", event.localHour)
+                    })
+                    inserted++
+                }
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        return inserted
+    }
     fun saveLyrics(id: String, lyrics: SavedLyrics) {
         val db = writableDatabase
         db.beginTransaction()

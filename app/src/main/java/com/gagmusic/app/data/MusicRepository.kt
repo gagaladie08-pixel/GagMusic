@@ -206,6 +206,10 @@ class MusicRepository(private val context: Context, private val scope: Coroutine
     suspend fun mutate(block: GagDatabase.() -> Unit) = withContext(Dispatchers.IO) {
         dataMutex.withLock { database.block(); updateLocalData() }
     }
+
+    suspend fun importListenEvents(events: List<ListenEvent>): Int = withContext(Dispatchers.IO) {
+        dataMutex.withLock { database.importListenEvents(events).also { updateLocalData() } }
+    }
     suspend fun saveAutomaticLyrics(id: String, record: AutomaticLyricRecord): Boolean = withContext(Dispatchers.IO) {
         dataMutex.withLock {
             val track = _library.value.tracks.firstOrNull { it.id == id }

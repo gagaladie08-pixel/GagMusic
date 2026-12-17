@@ -116,6 +116,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
     fun message(text: String) { _messages.tryEmit(text) }
+
+    suspend fun exportListenHistoryJson(): String = withContext(Dispatchers.Default) {
+        ListenHistoryBackupCodec.encode(repository.data.value.events, repository.trackById.value)
+    }
+
+    suspend fun importListenHistoryJson(json: String): ListenHistoryImportSummary {
+        val backup = withContext(Dispatchers.Default) { ListenHistoryBackupCodec.decode(json) }
+        val resolved = withContext(Dispatchers.Default) {
+            ListenHistoryBackupCodec.resolve(backup, repository.library.value.tracks)
+        }
+        val inserted = repository.importListenEvents(resolved.events)
+        val skipped = (backup.events.size - resolved.unmatchedEvents - inserted).coerceAtLeast(0)
+        return ListenHistoryImportSummary(inserted, skipped, resolved.unmatchedEvents)
+    }
     /** Mirrors the sandbox player into the same UI state the real player produces. */
     private fun updateSandbox() {
         val s = sandbox.snapshot()
