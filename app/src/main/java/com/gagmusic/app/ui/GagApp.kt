@@ -44,8 +44,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 
 private data class MainTab(val name: String, val icon: ImageVector)
 private val mainTabs = listOf(MainTab("Accueil", Icons.Outlined.Home), MainTab("Bibliothèque", Icons.Outlined.LibraryMusic), MainTab("Artistes", Icons.Outlined.PeopleOutline), MainTab("Albums", Icons.Outlined.Album), MainTab("Playlists", Icons.Outlined.QueueMusic), MainTab("Listening Party", Icons.Outlined.Groups), MainTab("YouTube", Icons.Outlined.OndemandVideo))
@@ -56,8 +54,7 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
     val library by vm.repository.library.collectAsStateWithLifecycle()
     val data by vm.repository.data.collectAsStateWithLifecycle()
     // The shell needs queue/track changes, not every progress tick. Full/miniplayer collect live position locally.
-    val playback by vm.playback.map { it.copy(position = it.position / 2_000 * 2_000) }
-        .distinctUntilChanged().collectAsStateWithLifecycle(initialValue = PlaybackUi())
+    val playback by vm.shellPlayback.collectAsStateWithLifecycle(initialValue = PlaybackUi())
     val playerRequest by vm.playerOpenRequests.collectAsStateWithLifecycle()
     val automatic by vm.automaticLyrics.state.collectAsStateWithLifecycle()
     fun lyricsFor(id: String) = resolveLyrics(id, data.lyrics[id], automatic,

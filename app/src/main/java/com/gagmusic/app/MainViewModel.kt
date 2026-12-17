@@ -91,6 +91,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val translation = app.translation
     private val _playback = MutableStateFlow(PlaybackUi())
     val playback = _playback.asStateFlow()
+    /** Coarse shell state prevents whole-app recomposition on every progress frame. */
+    val shellPlayback = playback.map { it.copy(position = it.position / 2_000 * 2_000) }.distinctUntilChanged()
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 5)
     val messages = _messages.asSharedFlow()
     private var controller: MediaController? = null
