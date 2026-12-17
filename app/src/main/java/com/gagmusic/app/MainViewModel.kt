@@ -2,7 +2,12 @@ package com.gagmusic.app
 
 import android.app.Application
 import android.content.ComponentName
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaItem
@@ -71,6 +76,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val remote = app.remote
     val lyricPreferences = app.lyricPreferences
     val automaticLyrics = app.automaticLyrics
+    val automaticLibraryLyrics = app.automaticLibraryLyrics
     val automaticArtists = app.automaticArtists
     val artistPreferences = app.artistPreferences
     val artistPortraits = app.artistPortraits
@@ -98,8 +104,49 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             message("Ce fichier n’est pas lisible ou n’est plus accessible. Vos autres morceaux restent disponibles.")
         }
     }
+    private val internetAvailable = MutableStateFlow(false)
+    private var automaticArtistSignature = ""
+    private val connectivity = application.getSystemService(ConnectivityManager::class.java)
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) { refreshInternetState() }
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) { refreshInternetState() }
+        override fun onLost(network: Network) { refreshInternetState() }
+    }
+    private fun refreshInternetState() {
+        val active = connectivity.activeNetwork
+        val online = active != null && connectivity.getNetworkCapabilities(active)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+        val wasOnline = internetAvailable.value
+        internetAvailable.value = online
+        if (online && !wasOnline) {
+            val id = _playback.value.currentId
+            val track = id?.let { repository.trackById.value[it] }
+            val local = repository.data.value
+            val request = track?.let { LyricPlayback(it.id, MusicQuery(it.title, it.artist, it.album, it.durationMs), _playback.value.playing) }
+            automaticLyrics.retryOnNetwork(request?.takeIf { it.playing }, lyricPreferences.automatic.value,
+                id?.let { local.lyrics[it] }, repository.localDataReady.value, id?.let { local.automaticLyrics[it] })
+        }
+        if (!online) {
+            automaticLibraryLyrics.networkLost()
+            automaticArtistSignature = ""
+        }
+    }
     init {
+        runCatching { connectivity.registerDefaultNetworkCallback(networkCallback, Handler(Looper.getMainLooper())) }
+        refreshInternetState()
         viewModelScope.launch { credentials.refresh() }
+        viewModelScope.launch {
+            combine(repository.library, repository.data, lyricPreferences.automatic, playback, internetAvailable) { library, local, lyricsEnabled, player, online ->
+                if (!online) return@combine
+                val currentId = player.currentId
+                automaticLibraryLyrics.start(library.tracks, currentId, lyricsEnabled)
+                if (!automaticArtists.queue.value.running) startLibraryPhotos(silent = true)
+            }.collect { }
+        }
+        viewModelScope.launch {
+            combine(artistPreferences.state, internetAvailable) { _, online -> online }.distinctUntilChanged().collect { online ->
+                if (online) startLibraryPhotos(silent = true)
+            }
+        }
         warmSmartTable()
         repository.refresh()
         controllerFuture.addListener({
@@ -391,11 +438,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * Covers the library in the background, starting with the artist who has the most titles.
      *
      * The ranking is the one the Artistes tab uses for "Plus de titres → moins de titres": every
-     * playable track, hidden ones excluded, counted per artist card. The run is announced in
-     * the settings, never silent, and it stops by itself when the app leaves the foreground —
-     * a phone in a pocket has no reason to keep asking.
+     * playable track, hidden ones excluded, counted per artist card. Network-triggered runs are
+     * quiet, reported in settings, and continue during playback, including background playback.
      */
-    fun startLibraryPhotos() {
+    fun startLibraryPhotos(silent: Boolean = false) {
         val local = repository.data.value
         val ranked = artistGroups(playableTracks(repository.library.value.tracks, local.hidden), local.catalog)
             .sortedWith(compareByDescending<ArtistGroup> { it.tracks.size }.thenBy { it.name.normalized() })
@@ -406,19 +452,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             ArtistRequest(group.id, group.name, chosen?.takeIf(::validMusicId) ?: group.mbid.takeIf(::validMusicId).orEmpty(),
                 group.tracks.firstOrNull()?.let { ArtistLocalContext(it.title, it.album, it.durationMs, it.recordingId) }) to note
         }, settings.biography, settings.portrait)
-        if (targets.isEmpty()) { message("Rien à compléter : biographies choisies et portraits déjà en place."); return }
+        val signature = "${targets.joinToString(",") { it.id }}|${settings.biography}|${settings.portrait}"
+        if (silent && signature == automaticArtistSignature) return
+        automaticArtistSignature = signature
+        if (targets.isEmpty()) { if (!silent) message("Rien à compléter : biographies choisies et portraits déjà en place."); return }
         automaticArtists.start(listOf(AutomaticArtists.Mission(targets, settings.biography, settings.portrait)))
     }
 
-    /** Nothing runs once the app is not in front: the queue stops at the next artist. */
+    /** Explicit user stop for the automatic artist queue. */
     fun stopLibraryPhotos() = automaticArtists.cancelQueue()
 
     init {
-        // The run belongs to the foreground. Leaving the app is a clear enough instruction:
-        // it ends the queue rather than leaving requests going from a pocket.
+        // Keep enrichment running with ongoing playback; otherwise stop background library work
+        // when the user leaves the app, and resume it when the app returns to the foreground.
         viewModelScope.launch {
             ProcessLifecycleOwner.get().lifecycle.currentStateFlow.collect { state ->
-                if (state != Lifecycle.State.STARTED) automaticArtists.cancelQueue()
+                if (state != Lifecycle.State.STARTED && !_playback.value.playing) {
+                    automaticArtists.cancelQueue()
+                } else if (internetAvailable.value) {
+                    automaticLibraryLyrics.start(repository.library.value.tracks, _playback.value.currentId, lyricPreferences.automatic.value)
+                    startLibraryPhotos(silent = true)
+                }
             }
         }
     }
@@ -878,5 +932,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (playback.value.sourcePlaylist == playlist.id) stop()
         viewModelScope.launch { repository.mutate { deletePlaylist(playlist.id) }; done() }
     }
-    override fun onCleared() { controller?.removeListener(listener); MediaController.releaseFuture(controllerFuture); super.onCleared() }
+    override fun onCleared() {
+        runCatching { connectivity.unregisterNetworkCallback(networkCallback) }
+        automaticLibraryLyrics.cancel()
+        controller?.removeListener(listener)
+        MediaController.releaseFuture(controllerFuture)
+        super.onCleared()
+    }
 }

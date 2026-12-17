@@ -40,21 +40,32 @@ fun ApiSettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
     val artistAutomation by vm.artistPreferences.state.collectAsStateWithLifecycle()
     val automaticLyrics by vm.lyricPreferences.automatic.collectAsStateWithLifecycle()
     val libraryRun by vm.automaticArtists.queue.collectAsStateWithLifecycle()
+    val lyricLibraryRun by vm.automaticLibraryLyrics.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var editing by remember { mutableStateOf<SecretSlot?>(null) }
     var deletingAll by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf("") }
     val uri = LocalUriHandler.current
     LazyColumn(Modifier.fillMaxSize().testTag("api_settings"), contentPadding = PaddingValues(bottom = 28.dp)) {
-        item { PageTitle("API et clés", "Paroles et artistes du morceau écouté · autres recherches sur demande") { IconButton(onBack) { Icon(Icons.Outlined.ArrowBack, "Retour") } } }
-        item { Notice("La musique reste locale. Le chargement automatique des paroles transmet seulement titre, artiste, album et durée du morceau réellement écouté aux sources admissibles du noyau. Aucun audio, historique ou envoi de la collection. Vos paroles sauvegardées ont priorité et ne sont jamais remplacées automatiquement. Pas de recherche au simple lancement ni à la saisie d’une clé, pas de traduction automatique.") }
-        item { ListItem(headlineContent = { Text("Charger les paroles pendant l’écoute") }, supportingContent = { Text("Seulement le morceau en cours. Les paroles retenues, leur source et leur synchronisation sont conservées sur cet appareil pour la réouverture hors ligne, sans nouvelle recherche. Rechercher une autre version et Traduire restent dans les trois points.") }, trailingContent = { Switch(automaticLyrics, { vm.lyricPreferences.automatic(it) }, Modifier.testTag("automatic_lyrics")) }) }
-        item { Notice("Un titre, un artiste et une durée cohérents sont nécessaires pour sélectionner automatiquement une proposition. Cela ne prouve pas l’identité audio. Les automatismes artistes ci-dessous transmettent le nom/identifiant des artistes et, si nécessaire pour lever un doute, titre, album et durée du seul morceau écouté. Jamais la collection. Les autres recherches restent sur commande.") }
-        item { ListItem(headlineContent = { Text("Biographies pendant l’écoute") }, supportingContent = { Text("Artistes identifiés du morceau en cours uniquement. Identité croisée MusicBrainz/Wikidata, introduction Wikipédia FR liée ; anglais seulement sur demande, aucune traduction automatique. Votre texte manuel reste prioritaire.") }, trailingContent = { Switch(artistAutomation.biography, { vm.artistPreferences.biography(it) }, Modifier.testTag("automatic_artist_biography")) }) }
-        item { ListItem(headlineContent = { Text("Portraits pendant l’écoute") }, supportingContent = { Text("Choix automatique seulement pour un portrait Commons lié à l’identité vérifiée et sous licence ouverte. Sinon propositions à vérifier, sans attribution au hasard. Vos choix manuels ne sont pas écrasés ; images et crédits retenus restent hors ligne. Deux requêtes au total partagées avec les paroles.") }, trailingContent = { Switch(artistAutomation.portrait, { vm.artistPreferences.portrait(it) }, Modifier.testTag("automatic_artist_portrait")) }) }
+        item { PageTitle("API et clés", "Recherches automatiques dès qu’Internet est disponible") { IconButton(onBack) { Icon(Icons.Outlined.ArrowBack, "Retour") } } }
+        item { Notice("La musique reste locale. Quand Internet est disponible, les recherches activées démarrent automatiquement et continuent pendant la lecture. Elles transmettent seulement les métadonnées nécessaires, jamais l’audio, l’historique ni la collection complète. Les contenus choisis ou verrouillés restent prioritaires. Aucune traduction automatique.") }
+        item { ListItem(headlineContent = { Text("Recherche automatique de paroles") }, supportingContent = { Text("Le morceau en cours est prioritaire s’il lui manque des paroles, puis les autres morceaux sans paroles, du plus récemment ajouté au plus ancien. Les propositions retenues et leur synchronisation sont conservées hors ligne. Rechercher une autre version et Traduire restent accessibles depuis les trois points.") }, trailingContent = { Switch(automaticLyrics, { vm.lyricPreferences.automatic(it) }, Modifier.testTag("automatic_lyrics")) }) }
+        item { Notice("Les paroles ne sont recherchées que si titre, artiste et durée permettent une correspondance prudente. Les recherches d’artistes suivent le nombre de titres de chaque artiste, du plus grand au plus petit. Une recherche n’attend pas la fin de la lecture.") }
+        item { ListItem(headlineContent = { Text("Biographies automatiques") }, supportingContent = { Text("Artistes de la bibliothèque classés par nombre de titres. Identité croisée MusicBrainz/Wikidata, introduction Wikipédia FR liée ; anglais seulement sur demande. Votre texte manuel reste prioritaire.") }, trailingContent = { Switch(artistAutomation.biography, { vm.artistPreferences.biography(it) }, Modifier.testTag("automatic_artist_biography")) }) }
+        item { ListItem(headlineContent = { Text("Portraits automatiques") }, supportingContent = { Text("Artistes de la bibliothèque classés par nombre de titres. Choix automatique seulement pour un portrait Commons lié à l’identité vérifiée et sous licence ouverte. Sinon propositions à vérifier, sans attribution au hasard. Vos choix manuels ne sont pas écrasés ; images et crédits retenus restent hors ligne.") }, trailingContent = { Switch(artistAutomation.portrait, { vm.artistPreferences.portrait(it) }, Modifier.testTag("automatic_artist_portrait")) }) }
         item { SectionHeader("Toute la bibliothèque") }
-        item { ListItem(headlineContent = { Text("Parcourir les photos de tous les artistes") }, supportingContent = {
-            Text("Traitement volontaire, artiste par artiste, du plus grand au plus petit au nombre de titres — pas au nombre d’écoutes. Seuls les artistes auxquels il manque une photo ou une biographie sont visités, et un champ que vous avez choisi ou verrouillé n’est jamais remplacé. La recherche ne part que si vous appuyez ici, et s’arrête dès que l’application quitte le premier plan.")
+        if (lyricLibraryRun.total > 0) item {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)) {
+                if (lyricLibraryRun.running) LinearProgressIndicator(
+                    progress = { lyricLibraryRun.done.toFloat() / lyricLibraryRun.total.coerceAtLeast(1) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text("Paroles : ${lyricLibraryRun.done} / ${lyricLibraryRun.total} morceaux${if (lyricLibraryRun.current.isNotBlank() && lyricLibraryRun.running) " · ${lyricLibraryRun.current}" else ""}", style = MaterialTheme.typography.labelMedium)
+                if (lyricLibraryRun.lastNote.isNotBlank()) Text(lyricLibraryRun.lastNote, style = MaterialTheme.typography.labelSmall)
+            }
+        }
+        item { ListItem(headlineContent = { Text("Compléter les artistes") }, supportingContent = {
+            Text("Dès qu’Internet est disponible, les artistes de la bibliothèque sont traités du plus grand au plus petit nombre de titres — pas au nombre d’écoutes. Seuls les champs manquants sont recherchés ; vos choix et verrouillages manuels ne sont jamais remplacés. Le bouton permet de reprendre ou d’arrêter la file.")
         }, trailingContent = {
             val run = libraryRun
             val running = run?.running == true

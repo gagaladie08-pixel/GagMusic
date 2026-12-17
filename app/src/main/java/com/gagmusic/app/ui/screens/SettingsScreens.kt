@@ -85,7 +85,7 @@ fun SettingsScreen(data: LocalData, vm: MainViewModel, onBack: () -> Unit, onApp
     }
     LazyColumn(Modifier.fillMaxSize(), state = rememberKeptListState("settings"), contentPadding = PaddingValues(bottom = 24.dp)) {
         item { PageTitle("Réglages", "GagMusic ${BuildConfig.VERSION_NAME} · version de test") { IconButton(onBack) { Icon(Icons.Outlined.ArrowBack, "Retour") } } }
-        item { SettingRow("API et clés", "Paroles automatiques · autres recherches sur demande · clés chiffrées", Icons.Outlined.Key, onApi) }
+        item { SettingRow("API et clés", "Enrichissement automatique sur Internet · clés chiffrées", Icons.Outlined.Key, onApi) }
         item { SettingRow("Votre univers", LocalUniverse.current.name, Icons.Outlined.Palette, onAppearance) }
         item { SettingRow("Crédits d’artistes", artistSplit.label, Icons.Outlined.PeopleOutline) { artistSplitOpen = true } }
         // A reading tool, not a repair: it shows why a name produces a second card instead of

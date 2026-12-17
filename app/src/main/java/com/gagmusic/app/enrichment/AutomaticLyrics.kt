@@ -152,6 +152,15 @@ class AutomaticLyrics(private val scope: CoroutineScope, private val lookup: Lyr
         while (cache.size > 8 || cache.values.sumOf { it.state.lyrics?.let { text -> text.original.length + text.originalTiming.length } ?: 0 } > 3_000_000) cache.remove(cache.keys.first())
     }
     private fun cancel() { generation++; job?.cancel(); job = null }
+    /** Network became usable while the same song was already playing: bypass the offline/backoff cache. */
+    fun retryOnNetwork(request: LyricPlayback?, enabled: Boolean, saved: SavedLyrics?, localDataReady: Boolean = true,
+                       stored: AutomaticLyricRecord? = null) {
+        val key = request?.let { Key(it.trackId, it.query) }
+        if (key != null) cache.remove(key)
+        cancel()
+        current = null
+        onPlayback(request, enabled, saved, localDataReady, stored)
+    }
     fun stop() { cancel(); current = null; _state.value = AutoLyricState() }
 }
 

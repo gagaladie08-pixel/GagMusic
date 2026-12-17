@@ -19,6 +19,7 @@ class GagApplication : Application() {
     val remote by lazy { RemoteSources(http, credentials::get) }
     val lyricPreferences by lazy { LyricPreferences(this) }
     val automaticLyrics by lazy { AutomaticLyrics(applicationScope, remote, persist = repository::saveAutomaticLyrics) }
+    val automaticLibraryLyrics by lazy { AutomaticLibraryLyrics(applicationScope, remote, repository::saveAutomaticLyrics) { repository.data.value } }
     val remoteImages by lazy { RemoteImages(this, http) }
     val artistPreferences by lazy { ArtistPreferences(this) }
     val artistPortraits by lazy { PortraitCascade(applicationScope, RemotePortraitCatalog(remote), remoteImages::preparePhoto, remoteImages::previewAvailable) }

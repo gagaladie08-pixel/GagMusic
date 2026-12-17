@@ -54,7 +54,7 @@ internal fun LyricsBody(trackKey: String, text: String, timed: List<LyricLine>, 
                 if (loading) { CircularProgressIndicator(Modifier.size(28.dp)); Spacer(Modifier.height(18.dp)) }
                 Text(if (loading) "Chargement des paroles…" else "Vos mots, votre musique", style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(12.dp))
-                Text(if (automatic.trackId == trackKey && automatic.note.isNotBlank()) automatic.note else "Les paroles se chargent pendant l’écoute. Les trois points permettent de chercher une autre version, d’importer un texte ou de traduire.", style = MaterialTheme.typography.bodyMedium)
+                Text(if (automatic.trackId == trackKey && automatic.note.isNotBlank()) automatic.note else "Les recherches automatiques commencent dès qu’Internet est disponible. Les trois points permettent de choisir une autre version, d’importer un texte ou de traduire.", style = MaterialTheme.typography.bodyMedium)
             }
         } else {
             val height = maxHeight
