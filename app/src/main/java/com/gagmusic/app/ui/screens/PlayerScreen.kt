@@ -41,10 +41,10 @@ import kotlinx.coroutines.launch
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.gagmusic.app.data.durationLabel
 import com.gagmusic.app.MainViewModel
-import com.gagmusic.app.PlaybackUi
 import com.gagmusic.app.data.*
 import com.gagmusic.app.ui.components.*
 import com.gagmusic.app.ui.theme.*
@@ -69,7 +69,6 @@ import kotlin.math.abs
 @Composable
 fun MiniPlayer(
     track: Track,
-    playback: PlaybackUi,
     vm: MainViewModel,
     onOpen: () -> Unit,
     onQueue: () -> Unit = {},
@@ -81,6 +80,7 @@ fun MiniPlayer(
     var scrubbing by remember { mutableStateOf(false) }
     var scrubTo by remember { mutableFloatStateOf(0f) }
     var drag by remember { mutableFloatStateOf(0f) }
+    val playback by vm.playback.collectAsStateWithLifecycle()
     val universe = LocalUniverse.current
     val duration = playback.duration
     val fraction = if (duration > 0) (playback.position.toFloat() / duration).coerceIn(0f, 1f) else 0f
@@ -208,7 +208,7 @@ fun MiniPlayer(
 }
 
 @Composable
-fun FullPlayer(track: Track, playback: PlaybackUi, data: LocalData, tracks: List<Track>, vm: MainViewModel,
+fun FullPlayer(track: Track, data: LocalData, tracks: List<Track>, vm: MainViewModel,
                lyrics: SavedLyrics, automatic: com.gagmusic.app.enrichment.AutoLyricState,
                onDismiss: () -> Unit, onMenu: () -> Unit, onAdd: () -> Unit, onEditLyrics: () -> Unit, onLyricsInfo: () -> Unit, blocked: Boolean) {
     var lyricsPage by rememberSaveable { mutableStateOf(false) }
@@ -219,6 +219,7 @@ fun FullPlayer(track: Track, playback: PlaybackUi, data: LocalData, tracks: List
     var french by rememberSaveable { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val playback by vm.playback.collectAsStateWithLifecycle()
     Box(Modifier.fillMaxSize()) {
         val view = LocalView.current
         val lifecycle = LocalLifecycleOwner.current.lifecycle

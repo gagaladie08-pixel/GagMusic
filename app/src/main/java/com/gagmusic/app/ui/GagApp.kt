@@ -43,6 +43,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 private data class MainTab(val name: String, val icon: ImageVector)
 private val mainTabs = listOf(MainTab("Accueil", Icons.Outlined.Home), MainTab("Bibliothèque", Icons.Outlined.LibraryMusic), MainTab("Artistes", Icons.Outlined.PeopleOutline), MainTab("Albums", Icons.Outlined.Album), MainTab("Playlists", Icons.Outlined.QueueMusic), MainTab("Listening Party", Icons.Outlined.Groups), MainTab("YouTube", Icons.Outlined.OndemandVideo))
@@ -52,7 +54,9 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
     val partyVm: PartyViewModel = viewModel(factory = PartyViewModelFactory(androidx.compose.ui.platform.LocalContext.current.applicationContext as android.app.Application))
     val library by vm.repository.library.collectAsStateWithLifecycle()
     val data by vm.repository.data.collectAsStateWithLifecycle()
-    val playback by vm.playback.collectAsStateWithLifecycle()
+    // The shell needs queue/track changes, not every progress tick. Full/miniplayer collect live position locally.
+    val playback by vm.playback.map { it.copy(position = it.position / 2_000 * 2_000) }
+        .distinctUntilChanged().collectAsStateWithLifecycle(initialValue = PlaybackUi())
     val playerRequest by vm.playerOpenRequests.collectAsStateWithLifecycle()
     val automatic by vm.automaticLyrics.state.collectAsStateWithLifecycle()
     fun lyricsFor(id: String) = resolveLyrics(id, data.lyrics[id], automatic,
@@ -93,7 +97,9 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
         mutableStateOf(runCatching { ArtistSplit.valueOf(splitPrefs.getString("artist_split", ArtistSplit.SMART.name)!!) }
             .getOrDefault(ArtistSplit.SMART))
     }
-    val catalogIndex = remember(playable, data.catalog, artistSplit) { CatalogIndex.of(playable, data.catalog, artistSplit) }
+    val catalogIndex by produceState(CatalogIndex(), playable, data.catalog, artistSplit) {
+        value = withContext(Dispatchers.Default) { CatalogIndex.of(playable, data.catalog, artistSplit) }
+    }
     val artists = catalogIndex.artists
     val albums = catalogIndex.albums
     val snackbar = remember { SnackbarHostState() }
@@ -168,7 +174,7 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                 Column(Modifier.navigationBarsPadding().background(LocalUniverse.current.background)) {
                     val current = playable.firstOrNull { it.id == playback.currentId }
                     if (current != null && !playerOpen) MiniPlayer(
-                        track = current, playback = playback, vm = vm,
+                        track = current, vm = vm,
                         onOpen = { presentation = presentation.openManually() },
                         onQueue = { miniQueue = true },
                         collapsed = miniHidden,
@@ -277,7 +283,7 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
             }
             // Same activity window and real measured viewport as the application. A second
             // edge-to-edge Dialog can report a different height/inset set on some devices.
-            if (playerOpen && current != null) FullPlayer(current, playback, data, playable, vm, lyricsFor(current.id), automatic,
+            if (playerOpen && current != null) FullPlayer(current, data, playable, vm, lyricsFor(current.id), automatic,
                 onDismiss = { presentation = presentation.dismiss() }, onMenu = { menuTrack = current }, onAdd = { addTracks = listOf(current) },
                 onEditLyrics = { editingLyrics = current }, onLyricsInfo = { lyricsInfo = current },
                 blocked = menuTrack != null || addTracks != null || editingLyrics != null || infoTrack != null || lyricsInfo != null || deleteTracks != null || enrichment != null)
