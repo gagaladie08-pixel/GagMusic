@@ -16,16 +16,13 @@ enum class SecretSlot(val label: String, val help: String, val website: String) 
     FANART_PERSONAL("fanart.tv · clé Personal (facultative)", "Peut compléter la clé Project, sans abonnement.", "https://fanart.tv/get-an-api-key/"),
     DISCOGS("Discogs · Personal Access Token", "Recherche de catalogue en lecture seule. Le jeton peut aussi donner accès à votre compte : gardez-le privé.", "https://www.discogs.com/settings/developers"),
     GENIUS("Genius · Client Access Token", "Pas le Client Secret. Recherche de références seulement ; sauvegarde des portraits non activée faute de droits établis.", "https://genius.com/api-clients"),
-    AZURE("Azure Translator · clé", "Facultatif : texte standard F0 seulement, avec confirmation avant chaque traduction distante.", "https://learn.microsoft.com/azure/ai-services/translator/"),
-    AZURE_REGION("Azure · région (si nécessaire)", "Identifiant comme westeurope, ou vide pour une ressource globale. Ne renseignez pas une URL.", "https://learn.microsoft.com/azure/ai-services/translator/"),
     AUDIODB("TheAudioDB · clé (en réserve)", "Clé conservée, mais aucun appel : accès gratuit de GagMusic et usages encore à confirmer. Ne souscrivez pas d’offre payante.", "https://www.theaudiodb.com/api_apply.php"),
     LRC_CONTACT("lrc.red · courriel de contact", "Pas une clé. Le fournisseur exige un courriel de contact dans l’identification de l’application. Il sera transmis à lrc.red uniquement.", "https://lrc.red/api");
 
     fun validate(raw: String): String {
         val value = raw.trim()
         require(value.length <= 4096 && value.none { it.code !in 33..126 }) { "Valeur invalide : pas d’espace, de saut de ligne ou de caractère de contrôle." }
-        if (this == AZURE_REGION) require(value.isEmpty() || value.matches(Regex("[a-z0-9-]{2,40}"))) { "Indiquez un identifiant de région, pas une adresse Internet." }
-        else require(value.isNotEmpty()) { "Le champ est vide." }
+        require(value.isNotEmpty()) { "Le champ est vide." }
         if (this == LRC_CONTACT) require(value.matches(Regex("[^@<>(),;:\\s]+@[^@<>(),;:\\s]+\\.[A-Za-z]{2,}"))) { "Un courriel de contact valide est nécessaire pour lrc.red." }
         return value
     }
@@ -41,7 +38,7 @@ enum class Provider(val label: String, val host: String, val minIntervalMs: Long
     WIKIDATA("Wikidata", "www.wikidata.org"), COMMONS("Wikimedia Commons", "commons.wikimedia.org"),
     OPENVERSE("Openverse", "api.openverse.org", 1500), LASTFM("Last.fm", "ws.audioscrobbler.com"),
     FANART("fanart.tv", "webservice.fanart.tv"), DISCOGS("Discogs", "api.discogs.com", 1100),
-    GENIUS("Genius", "api.genius.com"), AZURE("Azure Translator F0", "api.cognitive.microsofttranslator.com");
+    GENIUS("Genius", "api.genius.com");
     val rateGroup: String get() = if (this in setOf(WIKIPEDIA_FR, WIKIPEDIA_EN, WIKIDATA, COMMONS)) "wikimedia" else host
 }
 

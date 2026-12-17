@@ -5,9 +5,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class HorizontalSwipesTest {
-    @Test fun leftOpensLyricsAndRightReturnsToArtwork() {
-        assertTrue(lyricsPageAfterSwipe(false, -140f, 2f, 75f))
+    @Test fun coverSwipesChooseOriginalOnLeftAndFrenchOnRight() {
+        assertEquals(PlayerLyricsVersion.ORIGINAL, lyricsVersionFromCoverSwipe(-140f, 2f, 75f))
+        assertEquals(PlayerLyricsVersion.FRENCH, lyricsVersionFromCoverSwipe(140f, -2f, 75f))
         assertFalse(lyricsPageAfterSwipe(true, 140f, -2f, 75f))
+    }
+    @Test fun coverSwipeDirectionIgnoresVerticalAndInvalidGestures() {
+        for ((dx, dy) in listOf(-120f to 180f, 120f to -180f, -120f to 120f, 0f to 200f))
+            assertNull(lyricsVersionFromCoverSwipe(dx, dy, 75f))
+        assertNull(lyricsVersionFromCoverSwipe(140f, 0f, 0f))
+        assertNull(lyricsVersionFromCoverSwipe(Float.NaN, 0f, 75f))
     }
     @Test fun swipingPastAnOuterPageDoesNotToggleIt() {
         assertFalse(lyricsPageAfterSwipe(false, 140f, 0f, 75f))

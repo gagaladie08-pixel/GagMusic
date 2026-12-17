@@ -2,11 +2,20 @@ package com.gagmusic.app.ui.gestures
 
 import kotlin.math.abs
 
-/** Physical directions (not layout-direction dependent): left opens lyrics, right returns to artwork. */
+/** Physical directions (not layout-direction dependent): within an open lyric page, right returns to artwork. */
 fun lyricsPageAfterSwipe(showingLyrics: Boolean, dx: Float, dy: Float, threshold: Float): Boolean {
     if (!dx.isFinite() || !dy.isFinite() || threshold <= 0 || !threshold.isFinite() ||
         abs(dx) <= threshold || abs(dx) <= abs(dy)) return showingLyrics
     return dx < 0
+}
+
+enum class PlayerLyricsVersion { ORIGINAL, FRENCH }
+
+/** From the cover, left selects the VO and right selects the saved French version. */
+fun lyricsVersionFromCoverSwipe(dx: Float, dy: Float, threshold: Float): PlayerLyricsVersion? {
+    if (!dx.isFinite() || !dy.isFinite() || !threshold.isFinite() || threshold <= 0 ||
+        abs(dx) <= threshold || abs(dx) <= abs(dy)) return null
+    return if (dx < 0) PlayerLyricsVersion.ORIGINAL else PlayerLyricsVersion.FRENCH
 }
 
 enum class LibrarySwipeAction { PLAY_NEXT, INFORMATION }

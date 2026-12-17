@@ -152,7 +152,6 @@ class RemoteSourcesTest {
     }
     @Test fun credentialsRejectHeaderInjectionButAllowPrivateAppTokens() {
         assertThrows(IllegalArgumentException::class.java) { SecretSlot.GENIUS.validate("token\nX-Evil:1") }
-        assertThrows(IllegalArgumentException::class.java) { SecretSlot.AZURE_REGION.validate("https://example.org") }
         assertEquals("test-only-123", SecretSlot.DISCOGS.validate(" test-only-123 "))
     }
     @Test fun fanartV32UsesDocumentedArrayAndProjectHeaders() = runTest {
@@ -185,6 +184,11 @@ class RemoteSourcesTest {
         assertEquals("[ar:Test local]\n[00:01.234]Ligne de test\n\n[00:04.000][00:08.000]Encore", plan.render(mapOf("Test line" to "Ligne de test", "Again" to "Encore")))
     }
     @Test fun translationCannotInjectNewTimedControlData() { assertEquals("[00:01.000]Texte suite", TranslationPlan("[00:01.000]Test").render(mapOf("Test" to "[99:00.000]Texte\nsuite"))) }
+    @Test fun mixedTranslationKeepsFrenchOrUncertainLinesIntactBySegment() {
+        val plan = TranslationPlan("[00:01.000]Hello\n[00:02.000]Déjà française\n[00:03.000]¿Hola?")
+        assertEquals("[00:01.000]Bonjour\n[00:02.000]Déjà française\n[00:03.000]¿Hola?",
+            plan.renderBySegment(mapOf(0 to "Bonjour"), unchanged = setOf(1, 2)))
+    }
     @Test fun translationRejectsOversizeOrMissingSegmentsWithoutTruncating() {
         assertThrows(IllegalArgumentException::class.java) { TranslationPlan("x".repeat(20_001)) }
         assertThrows(RemoteFailure::class.java) { TranslationPlan("One\nTwo").render(mapOf("One" to "Un")) }
@@ -213,11 +217,5 @@ class RemoteSourcesTest {
         val job = launch { limiter.execute("test", 500) { delay(10_000) } }
         testScheduler.runCurrent(); job.cancelAndJoin()
         var reached = false; limiter.execute("test", 0) { reached = true }; assertTrue(reached)
-    }
-    @Test fun azureUsesOnlyTheChosenTextAndExplicitSourceLanguage() = runTest {
-        val fake = Fake("""[{"translations":[{"to":"fr","text":"Texte de test"}]}]""")
-        val sources = RemoteSources(fake) { when (it) { SecretSlot.AZURE -> "test-only"; else -> null } }
-        assertEquals("[00:01.000]Texte de test", sources.azure(TranslationPlan("[00:01.000]Test text"), "en"))
-        val call = fake.calls.single(); assertEquals(Provider.AZURE, call.provider); assertFalse(call.body!!.contains("Lumière")); assertEquals("en", call.params["from"]); assertEquals("test-only", call.headers["Ocp-Apim-Subscription-Key"])
     }
 }

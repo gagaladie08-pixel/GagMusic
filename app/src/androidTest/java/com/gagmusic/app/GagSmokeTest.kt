@@ -177,14 +177,18 @@ class GagSmokeTest {
         compose.onNodeWithTag("full_player").assertIsDisplayed()
         assertPlayerControlsVisible()
         screenshot("08-pochette-commandes-degagees.png")
-        // Physical directions: left opens lyrics; right returns to artwork. No wrap-around.
-        compose.onNodeWithTag("player_content").performTouchInput { swipeRight() }
-        compose.onNodeWithTag("player_cover_page").assertIsDisplayed()
+        // From the cover, left opens the original and right opens saved French (or its explicit empty state).
         compose.onNodeWithTag("player_content").performTouchInput { swipeLeft() }
         compose.onNodeWithTag("player_lyrics_page").assertIsDisplayed()
         assertPlayerControlsVisible()
         compose.onNodeWithTag("player_content").performTouchInput { swipeLeft() }
         compose.onNodeWithTag("player_lyrics_page").assertIsDisplayed()
+        compose.onNodeWithTag("player_content").performTouchInput { swipeRight() }
+        compose.onNodeWithTag("player_cover_page").assertIsDisplayed()
+        compose.onNodeWithTag("player_content").performTouchInput { swipeRight() }
+        compose.onNodeWithTag("player_lyrics_page").assertIsDisplayed()
+        compose.onNodeWithText("Aucune VF sauvegardée").assertIsDisplayed()
+        compose.onNodeWithTag("player_create_translation").assertIsDisplayed()
         compose.onNodeWithTag("player_content").performTouchInput { swipeRight() }
         compose.onNodeWithTag("player_cover_page").assertIsDisplayed()
         // The explicit lyrics button remains available too.
@@ -200,7 +204,6 @@ class GagSmokeTest {
         val requestsBefore = (app.remote.transport as com.gagmusic.app.enrichment.RemoteHttp).requestCount
         assertFalse(app.translation.activated)
         kotlinx.coroutines.runBlocking {
-            app.credentials.remove(com.gagmusic.app.enrichment.SecretSlot.AZURE)
             app.repository.mutate { saveLyrics(long.toString(), com.gagmusic.app.data.SavedLyrics("[00:01.000]Original synthetic test line", "Français manuel de test", "Fixture locale", "VF manuelle")) }
         }
         compose.runOnIdle { androidx.lifecycle.ViewModelProvider(compose.activity)[MainViewModel::class.java].seek(1500) }
@@ -224,17 +227,6 @@ class GagSmokeTest {
         compose.onNodeWithTag("translation_local_consent").performClick()
         compose.onNodeWithTag("translation_screen").performScrollToNode(hasTestTag("translate_local"))
         compose.onNodeWithTag("translate_local").assertIsEnabled() // not clicked: no SDK or pack activated
-        compose.onNodeWithTag("translation_screen").performScrollToNode(hasTestTag("translate_azure"))
-        compose.onNodeWithTag("translate_azure").assertIsNotEnabled()
-        compose.onNodeWithTag("translation_screen").performScrollToNode(hasTestTag("azure_f0"))
-        compose.onNodeWithTag("azure_f0").performClick()
-        compose.onNodeWithTag("translation_screen").performScrollToNode(hasTestTag("translate_azure"))
-        compose.onNodeWithTag("translate_azure").assertIsNotEnabled() // F0 alone does not authorize text transmission
-        compose.onNodeWithTag("translation_screen").performScrollToNode(hasTestTag("azure_consent"))
-        compose.onNodeWithTag("azure_consent").performClick()
-        compose.onNodeWithTag("translation_screen").performScrollToNode(hasTestTag("translate_azure"))
-        compose.onNodeWithTag("translate_azure").assertIsEnabled().performClick()
-        compose.waitUntil(10_000) { runCatching { compose.onNodeWithTag("translate_azure").assertIsNotEnabled(); true }.getOrDefault(false) }
         assertEquals(requestsBefore, (app.remote.transport as com.gagmusic.app.enrichment.RemoteHttp).requestCount)
         assertFalse(app.translation.activated)
         assertEquals("Français manuel de test", app.repository.data.value.lyrics[long.toString()]?.french)

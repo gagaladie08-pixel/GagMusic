@@ -25,11 +25,11 @@ Les contenus choisis et leurs crédits sont sauvegardés hors ligne. Les recherc
 | Paroles, noyau | lrc.red + LRCLIB + LiriQo ; morceau écouté automatique, remplacement manuel | lrc.red nécessite un courriel de contact. LiriQo est un agrégateur : origine amont indiquée lorsqu’elle existe. Aucun réglage définitif des questions de cascade restées ouvertes n’est imposé par cette interface. |
 | Compléments de paroles | Better Lyrics public, Textyl, lyrics.ovh | Une commande par complément. Better : aucun jeton privé d’extension extrait, 401 distingué de 404, quotas respectés. Textyl/ovh ne certifient ni la version ni les droits ; pas de faux consensus entre agrégateurs. |
 | Catalogue | MusicBrainz ; iTunes Search avec boutique choisie | Identité/version à comparer ; pas de téléchargement permanent des pochettes de boutique. La boutique ne déduit pas la localisation. |
-| Identifiants configurables | Last.fm, fanart.tv, Discogs, Genius, Azure | Last.fm : tags de consultation, aucun scrobbling/portrait. Discogs et Genius : références de consultation, pas de collecte de paroles/portraits. |
+| Identifiants configurables | Last.fm, fanart.tv, Discogs, Genius | Last.fm : tags de consultation, aucun scrobbling/portrait. Discogs et Genius : références de consultation, pas de collecte de paroles/portraits. |
 | Biographies / identité | Wikipédia FR, EN volontaire, MusicBrainz, Wikidata | Introduction et texte développé distingués. Article limité à 30 000 caractères et crédit CC BY-SA conservé. Faits/records non automatiquement certifiés par Wikidata. |
 | Photos | Réutilisation de l’association/portrait ; P18 volontaire ; Commons + Openverse ; fanart ultime complément manuel | Identité, sujet, licence et date à vérifier. Les likes et dates d’ajout ne sont pas des dates de prise de vue. Un résultat d’Openverse n’est pas une certification de droits. |
 | Pochettes | CAA par édition ; CAA/fanart de groupe sur demande | Édition vs groupe distingués. Approbation CAA ≠ licence générale. Conservation seulement après vérification explicite des droits par l’utilisateur. |
-| Traduction | Google Translate via ML Kit sur l’appareil ; Azure standard F0 explicitement demandé | Pas de repli distant automatique. Aucun pack téléchargé par défaut. Voir ci-dessous. |
+| Traduction | ML Kit sur l’appareil, uniquement à la demande | Aucune API distante de traduction ni transmission des paroles. Packs gérés dans Réglages ; aucun téléchargement automatique. Voir ci-dessous. |
 
 **Non activés** : TheAudioDB et Deezer faute d’accès gratuit/admission confirmés ; TheAudioDB dispose seulement d’un emplacement de clé en réserve, sans appel. Lyrica reste en réserve. Connecteurs directs privés KuGou/QQ/NetEase/Migu/Kuwo, collecte de portraits Genius/TheAudioDB/Discogs, faits/records vérifiés et cascade entièrement adaptative ne sont pas simulés. Posséder une clé et avoir un usage personnel ne règlent pas tous les droits d’image/texte.
 
@@ -39,7 +39,6 @@ Les contenus choisis et leurs crédits sont sauvegardés hors ligne. Les recherc
 - **fanart.tv** : clé Project ; clé Personal facultative. L’API v3.2 documente aussi l’utilisation Personal seule. Pas de VIP requis ni proposé comme repli.
 - **Discogs** : Personal Access Token. Ce jeton peut avoir des pouvoirs sur le compte ; rester prudent même si GagMusic ne fait que des lectures.
 - **Genius** : Client Access Token, pas Client Secret ; pas une API autorisant toutes les paroles complètes.
-- **Azure** : clé de ressource Text Translation **standard F0** et région si nécessaire. La clé ne prouve pas le forfait : vérifier celui-ci dans Azure, ne pas utiliser une ressource facturable.
 - **lrc.red** : courriel de contact demandé par ses conditions ; pas une clé. Il est transmis seulement dans l’identification de GagMusic auprès de lrc.red. Aucun courriel de projet n’a été inventé ou prérempli.
 
 ## Réseau, budget et photos
@@ -55,16 +54,14 @@ Un seul `RemoteHttp` applicatif dessert recherches et octets d’images. Son ord
 - Les doublons probables et propositions à vérifier restent examinables manuellement, sans remplir artificiellement le compteur de six. Pages supplémentaires sur commande, cinq pages par source dans cette première interface. fanart n’est jamais la première vague photo.
 - Les aperçus sont en cache privé temporaire (réutilisation jusqu’à 24 h au plus ; nettoyage à la fermeture du parcours). Seule l’image choisie est sauvegardée durablement en JPEG redimensionné, avec source/auteur/licence et mention de l’adaptation. Le fichier distant original n’est pas modifié.
 
-## Traduction : quatre actions séparées
+## Traduction locale des paroles
 
-1. **Choisir la langue source** EN/ES/KO et reconnaître les droits et diagnostics pour ML Kit. Aucune détection/traduction de biographie implicite.
-2. **Télécharger les packs** par le bouton dédié, Wi-Fi coché par défaut. Environ 30 Mo par modèle, volume réel variable. Si les packs sont absents, Traduire s’arrête ; pas de téléchargement silencieux ni fallback Azure. Leur suppression est séparée des textes sauvegardés.
-3. **Translate with Google · sur l’appareil** utilise Google Translate via ML Kit, sans envoyer la VO à Azure. Le SDK Google déclare néanmoins des diagnostics d’appareil, d’application, de performances et d’usage après activation. Le provider d’initialisation automatique est retiré du manifeste ; « local » ne signifie pas zéro communication du SDK. Voir [les diagnostics ML Kit](https://developers.google.com/ml-kit/android-data-disclosure), [les conditions de traduction ML Kit](https://developers.google.com/ml-kit/language/translation/translation-terms) et [Google Cloud Translation](https://cloud.google.com/translate).
-4. **Azure**, si désiré, demande à nouveau confirmation de la ressource F0 et demande explicite d’envoi de cette VO. Les lignes et la langue sont envoyées à Microsoft, pas l’audio, le titre ni l’historique. Consentement d’envoi consommé à chaque tentative ; pas de reprise automatique. L’application ne peut pas vérifier le forfait d’une clé.
-
-Les instants LRC de ligne existants, métadonnées et lignes vides sont conservés ; les balises de mots sont retirées du texte à traduire ; les répétitions identiques ne sont traduites qu’une fois. Limite technique initiale : 20 000 caractères et 500 lignes, refus au-delà sans troncature. Les mots français n’héritent pas d’un faux minutage phonétique. La proposition reste en prévisualisation : sauvegarder la VF demande un choix séparé, laisse la VO intacte et vérifie qu’elle n’a pas changé. Changer la VO invalide l’ancienne VF non corrigée.
-
-Le badge officiel **powered by Google Translate**, récupéré sans modification depuis le ZIP officiel Google, est inclus localement et affiché à côté des résultats Google (aperçu, player et éditeur). Les crédits et le disclaimer restent accessibles dans l’application. Une VF adaptée manuellement est indiquée comme telle. Aucun logo Google recréé ou issu d’un site tiers n’est utilisé.
+- Les packs de langues source pris en charge par ML Kit, vers le français, se gèrent uniquement dans **Réglages → Services et clés**. L’activation de ML Kit requiert un consentement explicite ; Wi-Fi uniquement est coché par défaut. L’écran permet de filtrer, télécharger, actualiser ou supprimer les modèles. La suppression ne touche pas aux paroles ni aux VF sauvegardées.
+- ML Kit ne communique pas la taille des téléchargements ni les octets restants. L’interface indique donc l’état et le nombre de modèles terminés, sans pourcentage ni taille inventés.
+- La traduction est calculée sur l’appareil : les paroles ne sont pas envoyées à un service distant. Les diagnostics déclarés par ML Kit peuvent être distincts du texte traduit ; la documentation de confidentialité est accessible dans l’application.
+- La langue peut être choisie explicitement ou détectée ligne par ligne en mode multilingue. Les lignes identifiées comme françaises et les lignes incertaines sont conservées intactes et signalées dans le résultat.
+- Les horodatages LRC de ligne, métadonnées et lignes vides sont conservés ; les balises de mots sont retirées du texte source. Aucune synchronisation mot à mot française n’est fabriquée. Limite : 20 000 caractères et 500 lignes, refus au-delà sans troncature.
+- La proposition est prévisualisée avant sauvegarde ; la confirmation conserve la VO et remplace seulement la VF. Une modification de la VO pendant l’opération annule la sauvegarde. Les identifiants et l’API d’Azure Translator ne font plus partie de l’application.
 
 ## Stockage et confidentialité
 

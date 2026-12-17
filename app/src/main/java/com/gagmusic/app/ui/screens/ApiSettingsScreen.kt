@@ -33,6 +33,7 @@ import com.gagmusic.app.ui.components.*
 import com.gagmusic.app.ui.theme.LocalUniverse
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 private enum class ApiSection(val label: String) {
     LISTENING("Écoute"), LIBRARY("Bibliothèque"), SERVICES("Services"), PRIVACY("Confidentialité")
@@ -45,13 +46,20 @@ fun ApiSettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
     val automaticLyrics by vm.lyricPreferences.automatic.collectAsStateWithLifecycle()
     val libraryRun by vm.automaticArtists.queue.collectAsStateWithLifecycle()
     val lyricLibraryRun by vm.automaticLibraryLyrics.state.collectAsStateWithLifecycle()
+    val downloadedLanguages by vm.translation.downloadedLanguages.collectAsStateWithLifecycle()
+    val packDownload by vm.translation.packDownload.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
-    var section by remember { mutableStateOf(ApiSection.LISTENING) }
+    var section by remember { mutableStateOf(ApiSection.SERVICES) }
+    var packFilter by remember { mutableStateOf("") }
+    var packsWifiOnly by remember { mutableStateOf(true) }
+    var packsConsent by remember { mutableStateOf(false) }
+    var deletingPacks by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<SecretSlot?>(null) }
     var deletingAll by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf("") }
     var sourceDetails by remember { mutableStateOf(false) }
     val uri = LocalUriHandler.current
+    val supportedPacks = remember { LocalTranslation.supportedLanguages() }
 
     LazyColumn(Modifier.fillMaxSize().testTag("api_settings"), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
@@ -126,6 +134,55 @@ fun ApiSettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                         }
                     }
                 }
+                item { SectionHeader("Packs de traduction · langue vers français") }
+                item { Text("Télécharge chaque langue une seule fois. La traduction reste sur l’appareil. ML Kit ne communique pas la taille ni les octets restants : l’avancement est donc indiqué par modèle, sans faux pourcentage.", Modifier.padding(horizontal = 18.dp), style = MaterialTheme.typography.bodySmall) }
+                item {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(packsConsent, { packsConsent = it }, Modifier.testTag("translation_packs_consent"))
+                            Text("J’accepte l’activation de ML Kit et ses diagnostics déclarés pour gérer les packs.", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(packsWifiOnly, { packsWifiOnly = it }, Modifier.testTag("translation_packs_wifi"))
+                            Text("Télécharger en Wi-Fi uniquement", style = MaterialTheme.typography.bodySmall)
+                        }
+                        OutlinedTextField(packFilter, { packFilter = it }, Modifier.fillMaxWidth().testTag("translation_pack_search"),
+                            singleLine = true, label = { Text("Filtrer les langues") })
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton({ if (packsConsent) scope.launch {
+                                try { vm.translation.refreshInstalledPacks(); feedback = "État des packs actualisé." }
+                                catch (e: Exception) { feedback = e.publicMessage() }
+                            } }, enabled = packsConsent, modifier = Modifier.testTag("translation_packs_refresh")) { Text("Actualiser") }
+                            TextButton({ if (packsConsent) deletingPacks = true }, enabled = packsConsent && packDownload.phase != PackDownloadPhase.DOWNLOADING,
+                                modifier = Modifier.testTag("translation_packs_delete")) { Text("Supprimer les packs") }
+                        }
+                    }
+                }
+                if (packDownload.phase == PackDownloadPhase.DOWNLOADING || packDownload.phase == PackDownloadPhase.DELETING) item {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                        Text(if (packDownload.phase == PackDownloadPhase.DELETING) "Suppression des modèles…" else
+                            "${packDownload.sourceName} · modèles ${packDownload.completedModels}/${packDownload.totalModels.coerceAtLeast(1)}${packDownload.currentModelCode.takeIf(String::isNotBlank)?.let { " · $it → français" }.orEmpty()}",
+                            style = MaterialTheme.typography.labelMedium)
+                        if (packDownload.note.isNotBlank()) Text(packDownload.note, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+                items(supportedPacks.filter { it.frenchName.contains(packFilter, true) || it.code.contains(packFilter, true) }, key = { "translation_pack_${it.code}" }) { language ->
+                    val ready = language.code in downloadedLanguages
+                    ListItem(
+                        headlineContent = { Text(language.frenchName.replaceFirstChar { it.titlecase(Locale.FRENCH) }) },
+                        supportingContent = { Text(if (language.code == "en") "Anglais intégré · modèle français requis" else "${language.code} → fr · ${if (ready) "pack prêt" else "pack absent"}") },
+                        trailingContent = {
+                            TextButton(onClick = { if (packsConsent && packDownload.phase != PackDownloadPhase.DOWNLOADING) scope.launch {
+                                try { vm.translation.download(language.code, packsWifiOnly); feedback = "Pack ${language.frenchName} prêt hors ligne." }
+                                catch (e: Exception) { feedback = e.publicMessage() }
+                            } }, enabled = packsConsent && packDownload.phase != PackDownloadPhase.DOWNLOADING,
+                                modifier = Modifier.testTag("translation_pack_${language.code}")) {
+                                Text(if (ready) "Téléchargé" else "Télécharger")
+                            }
+                        },
+                    )
+                }
                 if (feedback.isNotBlank()) item { Notice(feedback) }
                 items(SecretSlot.entries, key = { it.name }) { slot ->
                     OutlinedCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("credential_${slot.name}")) {
@@ -154,7 +211,7 @@ fun ApiSettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
             }
             ApiSection.PRIVACY -> {
                 item { ShortIntro("Confidentialité et sécurité", "La musique et les enrichissements sauvegardés restent sur cet appareil.") }
-                item { DetailDisclosure("Données transmises", "Quand une recherche est activée et qu’Internet est disponible, seuls les champs nécessaires à la requête sont transmis au fournisseur concerné. Aucun audio, historique d’écoute ni liste de bibliothèque n’est envoyé automatiquement. Azure demande une confirmation distincte.") }
+                item { DetailDisclosure("Données transmises", "Quand une recherche est activée et qu’Internet est disponible, seuls les champs nécessaires à la requête sont transmis au fournisseur concerné. Aucun audio, historique d’écoute ni liste de bibliothèque n’est envoyé automatiquement. La traduction ML Kit est calculée sur l’appareil, après activation volontaire.") }
                 item { DetailDisclosure("Clés enregistrées", "Chiffrement AES-GCM avec Android Keystore. Les valeurs ne sont pas intégrées à l’APK ni restaurées après fermeture. La saisie est masquée et protégée contre les captures. Cela ne protège pas un appareil compromis.") }
                 item {
                     OutlinedCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp)) {
@@ -182,7 +239,7 @@ fun ApiSettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
     if (deletingAll) AlertDialog(
         onDismissRequest = { deletingAll = false },
         title = { Text("Effacer tous les identifiants ?") },
-        text = { Text("Les clés, la région Azure et le courriel lrc.red seront retirés de ce téléphone. Vos musiques et contenus sauvegardés seront conservés. Cela ne révoque pas les clés chez les fournisseurs.") },
+        text = { Text("Les clés et le courriel lrc.red seront retirés de ce téléphone. Vos musiques et contenus sauvegardés seront conservés. Cela ne révoque pas les clés chez les fournisseurs.") },
         confirmButton = { TextButton({ scope.launch {
             try { vm.credentials.clear(); feedback = "Tous les identifiants locaux ont été effacés." }
             catch (e: Exception) { feedback = e.publicMessage() }
@@ -271,6 +328,6 @@ private fun CredentialEditor(slot: SecretSlot, vm: MainViewModel, onDismiss: () 
                 catch (e: Exception) { error = e.publicMessage() }
                 finally { busy = false }
             }
-        }, enabled = !busy && (input.isNotBlank() || slot == SecretSlot.AZURE_REGION), modifier = Modifier.testTag("credential_save")) { Text(if (busy) "Chiffrement…" else "Enregistrer") } },
+        }, enabled = !busy && input.isNotBlank(), modifier = Modifier.testTag("credential_save")) { Text(if (busy) "Chiffrement…" else "Enregistrer") } },
         dismissButton = { TextButton({ input = ""; onDismiss() }, enabled = !busy) { Text("Annuler") } })
 }

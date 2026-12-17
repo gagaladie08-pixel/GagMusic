@@ -23,6 +23,10 @@ class CredentialVault(context: Context, namespace: String = "api_credentials_v1"
     private val preferences = context.getSharedPreferences(namespace, Context.MODE_PRIVATE)
     private val alias = "${context.packageName}.$namespace.aes.v1"
     private val mutex = Mutex()
+    init {
+        // Azure translation was removed; erase its old encrypted values on upgrade.
+        preferences.edit().remove("AZURE").remove("AZURE_REGION").apply()
+    }
     private val _status = MutableStateFlow(SecretSlot.entries.associateWith { CredentialStatus.ABSENT })
     val status = _status.asStateFlow()
     private fun store() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }

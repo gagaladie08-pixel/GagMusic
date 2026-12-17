@@ -49,6 +49,8 @@ import com.gagmusic.app.data.*
 import com.gagmusic.app.ui.components.*
 import com.gagmusic.app.ui.theme.*
 import com.gagmusic.app.ui.gestures.lyricsPageAfterSwipe
+import com.gagmusic.app.ui.gestures.PlayerLyricsVersion
+import com.gagmusic.app.ui.gestures.lyricsVersionFromCoverSwipe
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 
@@ -258,8 +260,18 @@ fun FullPlayer(track: Track, data: LocalData, tracks: List<Track>, vm: MainViewM
             .pointerInput(lyricsPage) {
                 detectDragGestures(onDragEnd = {
                     if (abs(dx) > 75.dp.toPx() && abs(dx) > abs(dy)) {
-                        val nextPage = lyricsPageAfterSwipe(currentLyrics, dx, dy, 75.dp.toPx())
-                        if (nextPage != currentLyrics) { lyricsPage = nextPage; controls = true }
+                        if (!currentLyrics) {
+                            // A right swipe deliberately opens the French page even when no VF exists,
+                            // so the explicit empty state can offer a way to create one.
+                            lyricsVersionFromCoverSwipe(dx, dy, 75.dp.toPx())?.let { version ->
+                                lyricsPage = true
+                                french = version == PlayerLyricsVersion.FRENCH
+                                controls = true
+                            }
+                        } else {
+                            val nextPage = lyricsPageAfterSwipe(true, dx, dy, 75.dp.toPx())
+                            if (nextPage != currentLyrics) { lyricsPage = nextPage; french = false; controls = true }
+                        }
                     } else if (!currentControls && !currentLyrics && abs(dy) > 75.dp.toPx()) {
                         if (dy < 0) vm.previous() else vm.forward()
                     }
@@ -286,7 +298,15 @@ fun FullPlayer(track: Track, data: LocalData, tracks: List<Track>, vm: MainViewM
                     }
                 }
             ) { compact ->
-                if (lyricsPage) Column(Modifier.fillMaxSize().testTag("player_lyrics_page")) {
+                if (lyricsPage && french && saved.french.isBlank()) {
+                    Column(Modifier.fillMaxSize().testTag("player_lyrics_page"), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                        Text("Aucune VF sauvegardée", style = MaterialTheme.typography.titleLarge)
+                        Spacer(Modifier.height(8.dp))
+                        Text("La version originale est conservée. Vous pouvez créer une traduction française depuis les actions du morceau.", style = MaterialTheme.typography.bodyMedium)
+                        Spacer(Modifier.height(16.dp))
+                        Button(onClick = onMenu, modifier = Modifier.testTag("player_create_translation")) { Text("Créer une traduction") }
+                    }
+                } else if (lyricsPage) Column(Modifier.fillMaxSize().testTag("player_lyrics_page")) {
                     LyricsBody(track.id, text, timed, active, playback.position, playback.playing, automatic, Modifier.weight(1f), vm::seek)
                     val credit = if (showFrench) saved.frenchSource else saved.originalSource
                     if (credit.isNotBlank() || saved.french.isNotBlank()) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

@@ -60,7 +60,7 @@ fun EnrichmentDialog(request: EnrichmentRequest, vm: MainViewModel, onDismiss: (
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onDismiss) { Icon(Icons.Outlined.ArrowBack, "Fermer la recherche") }
                     Text(request.mode.label, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                    IconButton(onKeys) { Icon(Icons.Outlined.Key, "Configurer mes clés API") }
+                    IconButton(onKeys) { Icon(Icons.Outlined.Settings, "Ouvrir les réglages des services et packs") }
                 }
                 HorizontalDivider()
                 when (request.mode) {
@@ -69,7 +69,7 @@ fun EnrichmentDialog(request: EnrichmentRequest, vm: MainViewModel, onDismiss: (
                     EnrichmentMode.BIOGRAPHY -> BiographySearch(request, vm, onDismiss)
                     EnrichmentMode.PHOTOS -> ArtistPhotoSearch(request, vm, onDismiss)
                     EnrichmentMode.COVERS -> CoverSearch(request, vm, onDismiss)
-                    EnrichmentMode.TRANSLATE -> TranslationScreen(request.track!!, vm, onDismiss)
+                    EnrichmentMode.TRANSLATE -> TranslationScreen(request.track!!, vm, onDismiss, onKeys)
                 }
             }
         }

@@ -2,7 +2,6 @@ package com.gagmusic.app.enrichment
 
 import com.gagmusic.app.BuildConfig
 import com.gagmusic.app.data.artistNameKey
-import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
 
@@ -190,24 +189,5 @@ class RemoteSources(val transport: RemoteTransport, private val credential: susp
         if (project.isNullOrBlank() && personal.isNullOrBlank()) throw RemoteFailure("fanart.tv : aucune clé configurée.")
         val headers = buildMap { if (!project.isNullOrBlank()) put("api-key", project); if (!personal.isNullOrBlank()) put("client-key", personal) }
         return RemoteParsers.fanart(transport.request(Provider.FANART, "/v3.2/music/${if (artist) "" else "albums/"}$id", headers = headers), id, artist)
-    }
-    suspend fun azure(plan: TranslationPlan, language: String): String {
-        require(language in setOf("en", "ko", "es")) { "Choisissez la langue source." }
-        val headers = buildMap {
-            put("Ocp-Apim-Subscription-Key", required(SecretSlot.AZURE))
-            credential(SecretSlot.AZURE_REGION)?.takeIf { it.isNotBlank() }?.let { put("Ocp-Apim-Subscription-Region", SecretSlot.AZURE_REGION.validate(it)) }
-        }
-        val translated = mutableMapOf<String, String>()
-        plan.contents.distinct().chunked(50).forEach { batch ->
-            val payload = JSONArray().apply { batch.forEach { put(JSONObject().put("Text", it)) } }.toString()
-            val response = JSONArray(transport.request(Provider.AZURE, "/translate", mapOf("api-version" to "3.0", "from" to language, "to" to "fr", "textType" to "plain"), headers, payload))
-            if (response.length() != batch.size) throw RemoteFailure("Azure : traduction incomplète, rien n’a été appliqué.")
-            batch.forEachIndexed { index, text ->
-                val result = response.getJSONObject(index).objects("translations").firstOrNull { it.str("to") == "fr" }?.str("text")
-                if (result.isNullOrBlank()) throw RemoteFailure("Azure : segment manquant, rien n’a été appliqué.")
-                translated[text] = result
-            }
-        }
-        return plan.render(translated)
     }
 }

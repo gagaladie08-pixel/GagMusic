@@ -75,7 +75,7 @@ class AutomaticArtistLookupTest {
         val transport = Transport(); val result = lookup(transport)
         assertTrue(result.identityVerified); assertEquals(id, result.verifiedMbid); assertNotNull(result.biography); assertNotNull(result.portrait)
         assertEquals(1, transport.calls.count { it.first == Provider.WIKIPEDIA_FR })
-        assertFalse(transport.calls.any { it.first == Provider.WIKIPEDIA_EN || it.first == Provider.GENIUS || it.first == Provider.AZURE })
+        assertFalse(transport.calls.any { it.first == Provider.WIKIPEDIA_EN || it.first == Provider.GENIUS })
     }
     @Test fun homonymousCreditsForTheSameLocalContextStopBeforeBioOrPhoto() = runTest {
         val transport = Transport().apply { ambiguous = true }
@@ -117,7 +117,7 @@ class AutomaticArtistLookupTest {
     @Test fun missingFrenchNeverTriggersEnglishOrTranslationAutomatically() = runTest {
         val transport = Transport().apply { frenchPage = false }; val result = lookup(transport, portrait = false)
         assertNull(result.biography); assertTrue(result.note.contains("anglaise"))
-        assertFalse(transport.calls.any { it.first in setOf(Provider.WIKIPEDIA_EN, Provider.AZURE) })
+        assertFalse(transport.calls.any { it.first == Provider.WIKIPEDIA_EN })
     }
     @Test fun missingP18DoesNotTurnTheFirstBroadSearchResultIntoAnAutomaticPortrait() = runTest {
         val transport = Transport().apply { image = false }; val result = lookup(transport, biography = false)

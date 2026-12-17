@@ -60,7 +60,7 @@ permissions audio seulement, **aucun micro, aucune localisation**.
   *Annuler*, monter/descendre, titres déjà joués atténués).
 - Lecture via **Media3 / ExoPlayer** dans un `MediaSessionService` : focus audio, casque débranché,
   interruptions, commandes Bluetooth et écran verrouillé.
-- Reprise de la **position** après fermeture ; gestes confirmés : lecteur *gauche → paroles / droite → pochette*,
+- Reprise de la **position** après fermeture ; depuis la pochette, lecteur *gauche → VO / droite → VF sauvegardée* (une VF absente propose de la créer),
   bibliothèque *gauche → Lire ensuite / droite → Informations*.
 - **Répétition / aléatoire** : un seul bouton qui cycle OFF → TOUT → ALÉATOIRE → UN TITRE → N FOIS
   (N = 2, 3, 5 ou 10, choisi par appui long), persisté entre deux lancements ; l'aléatoire utilise le
@@ -74,7 +74,7 @@ permissions audio seulement, **aucun micro, aucune localisation**.
   à 45 % d'opacité ; les lignes vides sont sautées. Le titre n'apparaît qu'**une fois** en mode immersif.
 - Ligne active centrée, y compris aux extrémités ; choix VO/VF prioritaire.
 - Recherche en ligne **volontaire** pour le morceau réellement écouté, jamais sur toute la collection.
-- **Traduction** locale via ML Kit **sur l'appareil** (aucun texte envoyé à un serveur), plus Azure F0 sur demande explicite.
+- **Traduction des paroles** via ML Kit sur l’appareil : packs gérés uniquement dans Réglages, langues source ML Kit vers le français, détection multilingue ligne par ligne. VO et horodatages conservés ; VF sauvegardée séparément après confirmation. Les diagnostics éventuels de ML Kit sont distincts du texte traduit.
 
 ### Artistes, albums, catalogue
 - Artistes et collaborations séparés avec prudence (`feat.`, champs multi-valeurs, homonymes distingués par MBID).
