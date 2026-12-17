@@ -139,7 +139,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (!online) return@combine
                 val currentId = player.currentId
                 automaticLibraryLyrics.start(library.tracks, currentId, lyricsEnabled)
-                if (!automaticArtists.queue.value.running) startLibraryPhotos(silent = true)
+                if (automaticArtists.queue.value?.running != true) startLibraryPhotos(silent = true)
             }.collect { }
         }
         viewModelScope.launch {
