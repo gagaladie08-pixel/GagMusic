@@ -36,7 +36,13 @@ internal fun TranslationScreen(track: Track, vm: MainViewModel, onDismiss: () ->
     fun canTranslate(): Boolean = language.isNotBlank() && acknowledged && original.isNotBlank() && !work.busy
 
     LazyColumn(Modifier.fillMaxSize().testTag("translation_screen"), contentPadding = PaddingValues(bottom = 24.dp)) {
-        item { ShortIntro("Traduire les paroles", "Traduction locale sur le téléphone · aucun service distant de traduction.") }
+        item {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp)) {
+                Text("Traduire les paroles", style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.height(4.dp))
+                Text("Traduction locale sur le téléphone · aucun service distant de traduction.", style = MaterialTheme.typography.bodySmall)
+            }
+        }
         item { Notice("${track.title} — ${track.artist}\nLa VO reste inchangée. La VF précédente ne sera remplacée qu’après ta confirmation.") }
         if (original.isBlank()) item { Notice("Ajoute ou choisis d’abord des paroles originales. Aucun service n’est appelé.") }
         item {

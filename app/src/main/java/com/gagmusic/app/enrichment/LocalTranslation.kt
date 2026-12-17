@@ -6,7 +6,7 @@ import com.google.android.gms.tasks.Task
 import com.google.mlkit.common.MlKit
 import com.google.mlkit.common.model.DownloadConditions
 import com.google.mlkit.common.model.RemoteModelManager
-import com.google.mlkit.nl.languageid.IdentifierOptions
+import com.google.mlkit.nl.languageid.LanguageIdentificationOptions
 import com.google.mlkit.nl.languageid.LanguageIdentification
 import com.google.mlkit.nl.translate.TranslateLanguage
 import com.google.mlkit.nl.translate.TranslateRemoteModel
@@ -193,7 +193,7 @@ class LocalTranslation(private val context: Context) {
     }
 
     private suspend fun translateMixed(plan: TranslationPlan, progress: (Int, Int) -> Unit): TranslationResult {
-        val detector = LanguageIdentification.getClient(IdentifierOptions.Builder().setConfidenceThreshold(.55f).build())
+        val detector = LanguageIdentification.getClient(LanguageIdentificationOptions.Builder().setConfidenceThreshold(.55f).build())
         try {
             val languageByText = mutableMapOf<String, String?>()
             val eligibleSegments = plan.segments.withIndex().filter { it.value.translate }
