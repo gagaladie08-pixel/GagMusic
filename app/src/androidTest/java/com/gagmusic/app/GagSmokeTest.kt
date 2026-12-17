@@ -219,7 +219,8 @@ class GagSmokeTest {
         compose.onNodeWithTag("enrichment_screen").assertIsDisplayed()
         compose.onNodeWithTag("translation_screen").performScrollToNode(hasTestTag("translate_local"))
         compose.onNodeWithTag("translate_local").assertIsNotEnabled()
-        compose.onNodeWithTag("translation_screen").performScrollToNode(hasTestTag("translation_language_en"))
+        compose.onNodeWithTag("translation_screen").performScrollToNode(hasTestTag("translation_language_picker"))
+        compose.onNodeWithTag("translation_language_picker").performClick()
         compose.onNodeWithTag("translation_language_en").performClick()
         compose.onNodeWithTag("translation_screen").performScrollToNode(hasTestTag("translate_local"))
         compose.onNodeWithTag("translate_local").assertIsNotEnabled() // language alone does not authorize Google
@@ -249,7 +250,7 @@ class GagSmokeTest {
         assertPlayerControlsVisible()
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
         try {
-            device.setOrientationLeft()
+            compose.activityRule.scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
             compose.waitUntil(20_000) {
                 context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE &&
                     compose.onAllNodesWithTag("full_player").fetchSemanticsNodes().size == 1

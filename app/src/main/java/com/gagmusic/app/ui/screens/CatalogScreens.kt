@@ -233,11 +233,14 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
             // and one number fit. The badge keeps its size whatever the count.
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val gutter = 10.dp
-                val cell = ((maxWidth - 24.dp - gutter * (columns - 1)) / columns).coerceAtLeast(48.dp)
+                // A preference can change while the old lazy grid is completing measurement.
+                // Keep its span valid even on the frame that transitions back to rows.
+                val gridColumns = columns.coerceIn(1, 4)
+                val cell = ((maxWidth - 24.dp - gutter * (gridColumns - 1)) / gridColumns).coerceAtLeast(48.dp)
                 // The badge answers the sort: titles when titles are sorted, plays when plays are.
                 val badgeCountsPlays = sort == CatalogSort.MOST_PLAYS
                 LazyVerticalGrid(
-                    GridCells.Fixed(columns),
+                    GridCells.Fixed(gridColumns),
                     Modifier.fillMaxSize().testTag(if (artists) "artist_catalog" else "album_catalog"),
                     contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp),
                     horizontalArrangement = Arrangement.spacedBy(gutter),
@@ -272,7 +275,7 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
                             onLongClick = { select(group.id) },
                         )
                     }
-                    if ((artists && artistResults.isEmpty()) || (!artists && albumResults.isEmpty())) item(span = { GridItemSpan(columns) }) {
+                    if ((artists && artistResults.isEmpty()) || (!artists && albumResults.isEmpty())) item(span = { GridItemSpan(gridColumns) }) {
                         EmptyState(if (query.isBlank()) "Aucun ${if (artists) "artiste" else "album"} local" else "Aucun résultat", "Les métadonnées de vos fichiers musicaux apparaîtront ici. Les types inconnus restent à préciser, sans classement inventé.", if (artists) Icons.Outlined.PersonOutline else Icons.Outlined.Album)
                     }
                 }

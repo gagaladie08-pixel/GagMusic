@@ -24,6 +24,12 @@ class ApiIntegrationTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private val app get() = context.applicationContext as GagApplication
     @Before fun keepFixturesOffline() { compose.runOnIdle { app.lyricPreferences.automatic(false); app.artistPreferences.biography(false); app.artistPreferences.portrait(false) } }
+    private fun ensureServicesPage() {
+        if (compose.onAllNodesWithTag("api_tab_services").fetchSemanticsNodes().isEmpty()) {
+            compose.onNodeWithContentDescription("Réglages").performClick()
+            compose.onNodeWithText("API et clés").performClick()
+        }
+    }
     @Test fun settingsKeysAreEncryptedPersistentDeletableAndDoNotTriggerNetwork() {
         val onlyTestValue = "GagMusic-fixture-not-a-real-key-927" // generated test data, never a provider credential
         val http = app.remote.transport as RemoteHttp
@@ -42,6 +48,7 @@ class ApiIntegrationTest {
         compose.activityRule.scenario.recreate()
         compose.waitForIdle()
         assertEquals(onlyTestValue, runBlocking { app.credentials.get(SecretSlot.LASTFM) })
+        ensureServicesPage()
         compose.onNodeWithTag("api_tab_services").performClick()
         compose.onNodeWithTag("api_settings").performScrollToNode(hasTestTag("credential_LASTFM"))
         compose.onNodeWithTag("credential_delete_LASTFM").performClick()
@@ -60,6 +67,7 @@ class ApiIntegrationTest {
         compose.activityRule.scenario.recreate()
         compose.waitForIdle()
         compose.onNodeWithTag("credential_input").assertDoesNotExist()
+        ensureServicesPage()
         compose.onNodeWithTag("api_tab_services").performClick()
         compose.onNodeWithTag("api_settings").performScrollToNode(hasTestTag("credential_GENIUS"))
         compose.onNodeWithTag("credential_edit_GENIUS").performClick()
@@ -139,16 +147,18 @@ class ApiIntegrationTest {
             // the literal 4, so adding a table to the helper turned a working migration
             // into a red test. What matters is that the file was upgraded to whatever the
             // helper declares, and that the saved lyrics survived (asserted above).
-            assertEquals(5, db.readableDatabase.version)
+            assertEquals(6, db.readableDatabase.version)
         } } finally { context.deleteDatabase(name) }
     }
     @Test fun automaticLyricsPreferenceIsPersistentAndDoesNotEnableTranslationOrCallAService() {
         val before = (app.remote.transport as RemoteHttp).requestCount
         compose.onNodeWithContentDescription("Réglages").performClick()
         compose.onNodeWithText("API et clés").performClick()
+        compose.onNodeWithTag("api_tab_listening").performClick()
         compose.onNodeWithTag("api_settings").performScrollToNode(hasTestTag("automatic_lyrics"))
         compose.onNodeWithTag("automatic_lyrics").assertIsOff().performClick().assertIsOn()
         compose.activityRule.scenario.recreate(); compose.waitForIdle()
+        compose.onNodeWithTag("api_tab_listening").performClick()
         compose.onNodeWithTag("api_settings").performScrollToNode(hasTestTag("automatic_lyrics"))
         compose.onNodeWithTag("automatic_lyrics").assertIsOn().performClick().assertIsOff()
         assertFalse(app.translation.activated)
