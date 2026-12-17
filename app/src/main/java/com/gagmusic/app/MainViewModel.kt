@@ -135,9 +135,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         refreshInternetState()
         viewModelScope.launch { credentials.refresh() }
         viewModelScope.launch {
-            combine(repository.library, repository.data, lyricPreferences.automatic, playback, internetAvailable) { library, local, lyricsEnabled, player, online ->
+            combine(repository.library, repository.data, lyricPreferences.automatic, playback.map { it.currentId }.distinctUntilChanged(), internetAvailable) { library, local, lyricsEnabled, currentId, online ->
                 if (!online) return@combine
-                val currentId = player.currentId
                 automaticLibraryLyrics.start(library.tracks, currentId, lyricsEnabled)
                 if (automaticArtists.queue.value?.running != true) startLibraryPhotos(silent = true)
             }.collect { }
@@ -157,8 +156,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }, androidx.core.content.ContextCompat.getMainExecutor(application))
         viewModelScope.launch {
             while (isActive) {
-                if (sandboxMode.value) { sandbox.poll(); updateSandbox() } else updatePlayer()
-                delay(250)
+                val active = if (sandboxMode.value) sandbox.snapshot().playing else controller?.isPlaying == true
+                if (active) {
+                    if (sandboxMode.value) { sandbox.poll(); updateSandbox() } else updatePlaybackPosition()
+                }
+                delay(if (active) 500 else 2_000)
             }
         }
     }
@@ -216,6 +218,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val currentId = c.currentMediaItem?.mediaId
         _playback.value = PlaybackUi(true, _smartQueue.value, currentId, c.isPlaying, c.currentPosition.coerceAtLeast(0), c.duration.coerceAtLeast(0), (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId }, c.currentMediaItemIndex.coerceAtLeast(0), storedRepeat(), storedTimes(),
             RepeatProgress.label(repeatPreferences, currentId), c.currentMediaItem?.mediaMetadata?.extras?.getString(SOURCE_PLAYLIST))
+    }
+    /** Position ticks do not need to rebuild the queue or re-read repeat preferences. */
+    private fun updatePlaybackPosition() {
+        val player = controller ?: return
+        val previous = _playback.value
+        val position = player.currentPosition.coerceAtLeast(0)
+        val duration = player.duration.coerceAtLeast(0)
+        val playing = player.isPlaying
+        if (previous.position != position || previous.duration != duration || previous.playing != playing) {
+            _playback.value = previous.copy(position = position, duration = duration, playing = playing)
+        }
     }
     private fun item(track: Track, source: String?): MediaItem = MediaItem.Builder().setMediaId(track.id).setUri(track.id)
         .setMediaMetadata(MediaMetadata.Builder().setTitle(track.title).setArtist(track.artist).setAlbumTitle(track.album)

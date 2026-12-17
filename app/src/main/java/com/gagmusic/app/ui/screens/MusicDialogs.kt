@@ -90,7 +90,7 @@ fun LyricsDetailsDialog(track: Track, lyrics: SavedLyrics, automatic: AutoLyricS
                 else if (automatic.note.isNotBlank()) Text(automatic.note, style = MaterialTheme.typography.bodySmall)
                 automatic.diagnostics.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
             }
-            Text("Le chargement automatique ne concerne que le morceau écouté. Il vérifie titre, artiste et durée, pas l’identité audio. Les paroles automatiques retenues, leur source et leurs vrais temps natifs sont conservés ensemble sur cet appareil pour la réouverture hors ligne. Aucune traduction automatique.", style = MaterialTheme.typography.bodySmall)
+            Text("Les recherches démarrent automatiquement quand Internet est disponible. Elles vérifient titre, artiste et durée, pas l’identité audio. Les paroles retenues, leur source et leurs temps natifs restent sur cet appareil pour la réouverture hors ligne. Aucune traduction automatique.", style = MaterialTheme.typography.bodySmall)
             if (lyrics.originalSource.isNotBlank()) { Spacer(Modifier.height(12.dp)); Text("Original", style = MaterialTheme.typography.labelLarge); SavedAttribution(lyrics.originalSource) }
             if (lyrics.frenchSource.isNotBlank()) { Spacer(Modifier.height(12.dp)); Text("Français", style = MaterialTheme.typography.labelLarge); SavedAttribution(lyrics.frenchSource) }
         }

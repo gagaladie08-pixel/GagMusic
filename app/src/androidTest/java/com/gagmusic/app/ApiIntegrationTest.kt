@@ -30,6 +30,7 @@ class ApiIntegrationTest {
         val before = http.requestCount
         compose.onNodeWithContentDescription("Réglages").performClick()
         compose.onNodeWithText("API et clés").performClick()
+        compose.onNodeWithTag("api_tab_services").performClick()
         compose.onNodeWithTag("api_settings").performScrollToNode(hasTestTag("credential_LASTFM"))
         compose.onNodeWithTag("credential_edit_LASTFM").performClick()
         compose.onNodeWithTag("credential_input").performTextInput(onlyTestValue)
@@ -41,6 +42,7 @@ class ApiIntegrationTest {
         compose.activityRule.scenario.recreate()
         compose.waitForIdle()
         assertEquals(onlyTestValue, runBlocking { app.credentials.get(SecretSlot.LASTFM) })
+        compose.onNodeWithTag("api_tab_services").performClick()
         compose.onNodeWithTag("api_settings").performScrollToNode(hasTestTag("credential_LASTFM"))
         compose.onNodeWithTag("credential_delete_LASTFM").performClick()
         compose.waitUntil(10000) { app.credentials.status.value[SecretSlot.LASTFM] == CredentialStatus.ABSENT }
@@ -51,12 +53,14 @@ class ApiIntegrationTest {
     @Test fun unsavedCredentialIsNotRestoredAcrossRecreation() {
         compose.onNodeWithContentDescription("Réglages").performClick()
         compose.onNodeWithText("API et clés").performClick()
+        compose.onNodeWithTag("api_tab_services").performClick()
         compose.onNodeWithTag("api_settings").performScrollToNode(hasTestTag("credential_GENIUS"))
         compose.onNodeWithTag("credential_edit_GENIUS").performClick()
         compose.onNodeWithTag("credential_input").performTextInput("unsaved-test-only")
         compose.activityRule.scenario.recreate()
         compose.waitForIdle()
         compose.onNodeWithTag("credential_input").assertDoesNotExist()
+        compose.onNodeWithTag("api_tab_services").performClick()
         compose.onNodeWithTag("api_settings").performScrollToNode(hasTestTag("credential_GENIUS"))
         compose.onNodeWithTag("credential_edit_GENIUS").performClick()
         compose.onNodeWithTag("credential_input").assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.EditableText, androidx.compose.ui.text.AnnotatedString("")))
