@@ -11,16 +11,22 @@ class AndroidPartyAudio(private val nowMs: () -> Long = SystemClock::elapsedReal
 
     override fun startSending(send: (ByteArray) -> Unit) {
         stop()
+        SoundReport.reset()
         val batcher = FrameBatcher() // only the encoder thread touches it
-        encoder = AacEncoder(256_000) { frame -> batcher.add(frame, nowMs())?.let(send) }.also { it.start() }
+        encoder = AacEncoder(256_000) { frame ->
+            SoundReport.frameEncoded()
+            batcher.add(frame, nowMs())?.let { packet -> SoundReport.packetSent(); send(packet) }
+        }.also { it.start() }
     }
 
     override fun startPlaying(toLocalMs: (Long) -> Long?) {
         stop()
+        SoundReport.reset()
         player = GuestPlayer(toLocalMs, nowMs).also { it.start() }
     }
 
     override fun play(packet: AudioPacket) {
+        SoundReport.packetReceived()
         player?.feed(packet)
     }
 
