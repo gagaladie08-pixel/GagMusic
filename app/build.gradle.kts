@@ -35,11 +35,12 @@ android {
         // away, and hands the queue back to a headset.
         // 0.8.15 — JSON import/export of listening history and the integrated Listening Party:
         // create/join a session, relay chat and AAC audio, with corrected ADTS decoder setup.
+        // 0.8.16 — bound unconfirmed ML Kit model downloads and surface a recoverable timeout.
         // 0.8.5 — the fiche is a row of releases and the artist's whole library below it; the
         // participation rule asks who is the main artist; same title and same main artist now
         // merge; and a mis-decoded title can be corrected in bulk.
-        versionCode = 31
-        versionName = "0.8.15"
+        versionCode = 32
+        versionName = "0.8.16"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
     }
