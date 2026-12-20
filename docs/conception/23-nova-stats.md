@@ -1,0 +1,48 @@
+# Nova, onglet Stats de GagMusic
+
+## Principe
+
+Nova (NovaStats) calcule les statistiques : classements, Billboard, certifications, Panthéon, Hall of Fame,
+Nova Awards. Elle vit dans GagMusic comme **huitième onglet, « Stats »**. Une seule application, un seul
+paquet (`com.gagmusic.app`).
+
+GagMusic est la **source des écoutes**. Elle connaît exactement ce qu'elle joue et valide déjà chaque
+écoute. Nova n'a donc plus à deviner ce que joue le téléphone en lisant les notifications, ce qui était
+fragile et ne fonctionnait plus.
+
+## Comment ça marche
+
+1. Le lecteur de GagMusic enregistre une écoute dans son journal (`ListenEvent`) quand elle est validée.
+2. `GagApplication` surveille ce journal et la liste des morceaux. `StatsBridge` décrit chaque écoute avec son
+   morceau (titre, artiste, album, durée) et la remet au module Stats.
+3. `GagListenStatsImporter` la copie dans la base de Nova. Chaque écoute porte un **numéro stable** : la même
+   écoute n'est jamais comptée deux fois, même si l'import se répète à chaque lancement.
+4. Quand de nouvelles écoutes arrivent, Nova recalcule ses classements, certifications et statuts.
+
+Une écoute dont le morceau a quitté la bibliothèque ne peut plus être décrite : elle est ignorée lors des
+imports suivants (elle a été transmise le jour où elle a eu lieu).
+
+## Organisation du code
+
+| Élément | Rôle |
+|---|---|
+| `stats/` | Module Gradle de bibliothèque, code de NovaStats 0.22.83 repris sans changement de logique. Namespace `com.novastats.app`. |
+| `GagApplication` | Hérite de `NovaStatsApp` : la base, les workers et les canaux de notification de Nova vivent dans le même processus. |
+| `data/StatsBridge.kt` | Transforme le journal d'écoutes de GagMusic en écoutes pour Nova (testé dans `StatsBridgeTest`). |
+| `ui/GagApp.kt` | Onglet « Stats » (dernier), avec le thème propre de Nova ; ouverture depuis une notification de Nova. |
+| `MainActivity` | Transmet les ouvertures depuis les notifications de Nova et lance sa vérification de santé au retour dans l'app. |
+
+## Limites connues
+
+- **Seules les écoutes faites dans GagMusic sont comptées.** Spotify, YouTube Music et les autres lecteurs ne
+  sont plus suivis.
+- **L'ancien historique n'est pas repris tout seul** : il faut importer une sauvegarde de Nova (réglages de
+  l'onglet Stats). La sauvegarde du dépôt COMPREHENSION-NOVA s'arrête au 7 juillet 2026.
+- **Aucune clé de service en ligne n'est fournie** (Last.fm, Spotify, Fanart, Google…) : elles avaient été
+  publiées par erreur et doivent être renouvelées. Les builds les lisent dans les variables d'environnement
+  du même nom ou dans `local.properties` ; sans elles, l'enrichissement en ligne de Nova est limité.
+- Le module Stats déclare encore l'ancien service d'écoute des notifications. Il n'est plus nécessaire et
+  l'accès aux notifications n'a pas à être accordé.
+- Non éprouvé sur téléphone : l'import réel, l'onglet et les notifications de Nova.
+- L'APK est plus lourd (environ 90 Mo) et la compilation plus longue (environ 12 minutes) ; Gradle dispose de
+  4 Go de mémoire pour l'empaqueter.
