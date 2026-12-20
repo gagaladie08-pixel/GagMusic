@@ -71,6 +71,7 @@ class GuestPlayer(
                         if (frameFormat != format) {
                             decoder?.let { releaseCodec(it) }
                             track?.let { releaseTrack(it) }
+                            SoundReport.format(frameFormat.sampleRate, frameFormat.channelCount)
                             format = frameFormat
                             pcm.clear()
                             playing = false
@@ -79,8 +80,8 @@ class GuestPlayer(
                             startAtMs = null
                             // A codec or audio failure on this format must not kill the party's sound:
                             // the frames of this format are skipped until the music changes format.
-                            val newDecoder = runCatching { createDecoder(frameFormat) }.getOrNull()
-                            val newTrack = runCatching { createTrack(frameFormat) }.getOrNull()
+                            val newDecoder = runCatching { createDecoder(frameFormat) }.onFailure { SoundReport.fail("décodeur AAC", it) }.getOrNull()
+                            val newTrack = runCatching { createTrack(frameFormat) }.onFailure { SoundReport.fail("lecteur audio", it) }.getOrNull()
                             if (newDecoder == null || newTrack == null) {
                                 newDecoder?.let { releaseCodec(it) }
                                 newTrack?.let { releaseTrack(it) }
@@ -118,14 +119,17 @@ class GuestPlayer(
                     }
                     while (running && pcm.isNotEmpty()) {
                         val chunk = pcm.poll() ?: break
-                        if (audio.write(chunk, 0, chunk.size) < 0) break // blocks until the player has room
+                        val written = audio.write(chunk, 0, chunk.size) // blocks until the player has room
+                        if (written < 0) { SoundReport.failText("lecteur audio : erreur d'écriture $written"); break }
+                        SoundReport.bytesPlayed(written)
                     }
                 }
             }
         } catch (_: InterruptedException) {
             // stop() asked the worker to leave.
-        } catch (_: Exception) {
-            // A codec or audio failure must end the party's sound quietly: on a worker thread it would close the app.
+        } catch (e: Exception) {
+            // A failure must end the party's sound quietly (on a worker thread it would close the app), but it is noted for the screen.
+            SoundReport.fail("lecture", e)
         } finally {
             decoder?.let { releaseCodec(it) }
             track?.let { releaseTrack(it) }
@@ -181,6 +185,7 @@ class GuestPlayer(
                     val bytes = ByteArray(info.size)
                     buffer.get(bytes)
                     out.add(bytes)
+                    SoundReport.frameDecoded()
                 }
             } finally {
                 codec.releaseOutputBuffer(index, false)

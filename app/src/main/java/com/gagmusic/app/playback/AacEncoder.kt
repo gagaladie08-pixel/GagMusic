@@ -69,7 +69,11 @@ class AacEncoder(
                     codec = null
                     active = format
                     timeUs = 0
-                    if (format != null && AdtsHeader.supports(format)) codec = create(format)
+                    if (format != null) {
+                        SoundReport.format(format.sampleRate, format.channelCount)
+                        if (AdtsHeader.supports(format)) codec = createWithFallback(format)
+                        else SoundReport.failText("format du morceau non pris en charge (${format.sampleRate} Hz, ${format.channelCount} canaux)")
+                    }
                 }
                 val encoder = codec ?: continue
                 val current = active ?: continue
@@ -81,23 +85,41 @@ class AacEncoder(
             }
         } catch (_: InterruptedException) {
             // stop() asked the worker to leave.
-        } catch (_: Exception) {
-            // A codec or audio failure must end the party's sound quietly: on a worker thread it would close the app.
+        } catch (e: Exception) {
+            // A failure must end the party's sound quietly (on a worker thread it would close the app), but it is noted for the screen.
+            SoundReport.fail("encodage", e)
         } finally {
             codec?.let { release(it) }
         }
     }
 
-    private fun create(format: TapFormat): MediaCodec {
+    /** Some phones refuse a high bitrate: lower ones are tried before giving up, and the failure is reported. */
+    private fun createWithFallback(format: TapFormat): MediaCodec? {
+        for (rate in listOf(bitrate, 192_000, 128_000).distinct()) {
+            try {
+                return create(format, rate)
+            } catch (e: Exception) {
+                SoundReport.fail("encodeur AAC à ${rate / 1000} kbit/s", e)
+            }
+        }
+        return null
+    }
+
+    private fun create(format: TapFormat, rate: Int): MediaCodec {
         val media = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, format.sampleRate, format.channelCount).apply {
             setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
-            setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
+            setInteger(MediaFormat.KEY_BIT_RATE, rate)
             setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16 * 1024)
         }
-        return MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC).also {
-            it.configure(media, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            it.start()
+        val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+        try {
+            codec.configure(media, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            codec.start()
+        } catch (e: Exception) {
+            runCatching { codec.release() }
+            throw e
         }
+        return codec
     }
 
     private fun feed(codec: MediaCodec, chunk: ByteArray, startUs: Long, info: MediaCodec.BufferInfo, format: TapFormat) {

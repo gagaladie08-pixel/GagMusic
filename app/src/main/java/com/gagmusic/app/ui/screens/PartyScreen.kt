@@ -43,6 +43,7 @@ import com.gagmusic.app.data.PARTY_MAX_MEMBERS
 import com.gagmusic.app.data.PARTY_MAX_PASSWORD
 import com.gagmusic.app.data.PARTY_MAX_CHAT
 import com.gagmusic.app.data.PartyChatLine
+import com.gagmusic.app.playback.SoundReport
 import com.gagmusic.app.data.PartyMessage
 import com.gagmusic.app.data.PartyRole
 import com.gagmusic.app.data.PartyRules
@@ -277,6 +278,7 @@ private fun SessionScreen(vm: PartyViewModel, session: PartySession, host: HostP
             }
         }
         if (isHost) HostControls(host) else GuestProgress(position, duration, playing)
+        SoundReportLine(isHost)
     }
     if (confirmLeave) AlertDialog(
         onDismissRequest = { confirmLeave = false },
@@ -361,6 +363,22 @@ private fun GuestCover(bytes: ByteArray?, title: String, modifier: Modifier) {
         Artwork(null, title, Modifier.fillMaxSize())
         if (image != null) Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
     }
+}
+
+/** Where the sound stands, refreshed every second: a silent session can then be traced to its step. */
+@Composable
+private fun SoundReportLine(isHost: Boolean) {
+    var text by remember { mutableStateOf("") }
+    LaunchedEffect(isHost) {
+        while (true) {
+            text = SoundReport.describe(isHost)
+            delay(1_000)
+        }
+    }
+    Text(
+        text, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp).testTag("party_sound_report"),
+        style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center,
+    )
 }
 
 @Composable
