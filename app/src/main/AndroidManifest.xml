@@ -15,6 +15,10 @@
       app asks for it explicitly and refuses to open anything when it is missing.
     -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <!-- Nova (onglet Stats) : service de maintien, relance après redémarrage, et demande d'exclusion de l'économiseur de batterie. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <application
         android:name=".GagApplication"
         android:allowBackup="false"

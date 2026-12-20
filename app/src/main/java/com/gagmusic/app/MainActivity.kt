@@ -27,6 +27,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gagmusic.app.data.ArtistNote
 import com.gagmusic.app.data.Track
 import com.gagmusic.app.ui.GagApp
+import com.novastats.app.ui.navigation.PendingNav
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -79,6 +80,7 @@ class MainActivity : ComponentActivity() {
         deleting = savedInstanceState?.getStringArrayList("deleting") ?: arrayListOf()
         legacyDeleted = savedInstanceState?.getInt("legacy_deleted") ?: 0
         enableEdgeToEdge()
+        PendingNav.handle(intent)
         setContent {
             val theme by vm.themes.state.collectAsStateWithLifecycle()
             // Read during composition, not only inside SideEffect, so a theme
@@ -90,8 +92,16 @@ class MainActivity : ComponentActivity() {
                 { kind, id -> imageKind = kind; imageId = id; imagePicker.launch(arrayOf("image/*")) })
         }
     }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        // A Stats notification (new certification, weekly charts…) opens the Stats tab on the right page.
+        PendingNav.handle(intent)
+    }
     override fun onResume() {
         super.onResume()
+        // The Stats tab checks its own background work each time the app comes back.
+        runCatching { com.novastats.app.service.Watchdog.check(this, "ouverture de l'app", fromForeground = true) }
         // Coming back from another app must not re-scan the whole library: the index
         // persisted on the previous run is already on screen, and real file changes still
         // arrive through the ContentObserver. Only a scan older than a minute is worth it.

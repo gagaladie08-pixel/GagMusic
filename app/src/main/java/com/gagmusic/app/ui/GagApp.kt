@@ -27,6 +27,10 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.novastats.app.ui.navigation.NovaApp
+import com.novastats.app.ui.navigation.PendingNav
+import com.novastats.app.ui.theme.NovaStatsTheme
+import com.novastats.app.ui.theme.NovaThemes
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gagmusic.app.PartyViewModel
 import com.gagmusic.app.PartyViewModelFactory
@@ -45,7 +49,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private data class MainTab(val name: String, val icon: ImageVector)
-private val mainTabs = listOf(MainTab("Accueil", Icons.Outlined.Home), MainTab("Bibliothèque", Icons.Outlined.LibraryMusic), MainTab("Artistes", Icons.Outlined.PeopleOutline), MainTab("Albums", Icons.Outlined.Album), MainTab("Playlists", Icons.Outlined.QueueMusic), MainTab("Listening Party", Icons.Outlined.Groups), MainTab("YouTube", Icons.Outlined.OndemandVideo))
+private val mainTabs = listOf(MainTab("Accueil", Icons.Outlined.Home), MainTab("Bibliothèque", Icons.Outlined.LibraryMusic), MainTab("Artistes", Icons.Outlined.PeopleOutline), MainTab("Albums", Icons.Outlined.Album), MainTab("Playlists", Icons.Outlined.QueueMusic), MainTab("Listening Party", Icons.Outlined.Groups), MainTab("YouTube", Icons.Outlined.OndemandVideo), MainTab("Stats", Icons.Outlined.BarChart))
 
 @Composable
 fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications: () -> Unit, onSystemSettings: () -> Unit, onDeleteFiles: (List<Track>) -> Unit, onChooseImage: (String, String) -> Unit) {
@@ -96,6 +100,13 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
     val catalogIndex = remember(playable, data.catalog, artistSplit) { CatalogIndex.of(playable, data.catalog, artistSplit) }
     val artists = catalogIndex.artists
     val albums = catalogIndex.albums
+    // A Stats notification asks for the Stats tab; the Stats tab keeps its own theme.
+    val pendingStatsNav by PendingNav.target.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingStatsNav) {
+        if (pendingStatsNav != null) { tab = mainTabs.lastIndex; route = ""; routeParent = "" }
+    }
+    val statsApp = remember(context) { context.applicationContext as com.novastats.app.NovaStatsApp }
+    val statsThemeId by statsApp.settings.themeId.collectAsStateWithLifecycle(initialValue = NovaThemes.DEFAULT.id)
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     LaunchedEffect(vm) { vm.messages.collect { snackbar.showSnackbar(it) } }
@@ -267,6 +278,7 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                                         } else PlaylistIndex(playable, data, vm, ::openPlaylist) { createPlaylist = true }
                                     }
                                     5 -> PartyScreen(partyVm, HostPlayer(playback, current, partyLyrics, vm::toggle, vm::previous, vm::forward, vm::seek), Modifier.fillMaxSize())
+                                    7 -> NovaStatsTheme(theme = NovaThemes.byId(statsThemeId)) { NovaApp() }
                                     else -> EmptyState("YouTube", "Cet onglet reste à concevoir ensemble. Aucun service YouTube ni téléchargement n’est activé dans cette version.", Icons.Outlined.OndemandVideo, Modifier.fillMaxSize())
                                 }
                                 }
