@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.sync.Mutex
 import java.util.Locale
 import kotlin.coroutines.coroutineContext
 import kotlin.coroutines.resume
@@ -89,6 +90,8 @@ class LocalTranslation(private val context: Context) {
     val downloadedLanguages = _downloadedLanguages.asStateFlow()
     private val _packDownload = MutableStateFlow(PackDownloadState())
     val packDownload = _packDownload.asStateFlow()
+    /** Prevent duplicate taps or refresh/delete races from starting overlapping Play Services work. */
+    private val packOperationMutex = Mutex()
 
     companion object {
         /** The set comes from ML Kit itself; French is the fixed target, not a source pack row. */
@@ -129,24 +132,25 @@ class LocalTranslation(private val context: Context) {
     suspend fun download(source: String, wifiOnly: Boolean) {
         checkSource(source)
         require(source != AUTO_MIXED_LANGUAGE) { "Choisissez les langues à télécharger séparément dans les paramètres." }
-        initialize()
-        val modelsToInstall = modelCodes(source)
-        val manager = RemoteModelManager.getInstance()
-        val existing = manager.getDownloadedModels(TranslateRemoteModel::class.java).waitForTask().mapTo(HashSet()) { it.language }
-        val missing = modelsToInstall.filterNot { it in existing }
         val language = supportedLanguages().first { it.code == source }
-        val conditions = DownloadConditions.Builder().apply { if (wifiOnly) requireWifi() }.build()
-        var completed = modelsToInstall.size - missing.size
+        if (!packOperationMutex.tryLock()) throw RemoteFailure("Une opération de pack est déjà en cours. Attendez sa fin avant de réessayer.")
         _packDownload.value = PackDownloadState(PackDownloadPhase.DOWNLOADING, source, language.frenchName,
-            completedModels = completed, totalModels = modelsToInstall.size,
-            note = "ML Kit ne fournit pas le nombre d’octets restant ; progression par modèles.")
+            note = "Préparation du pack · vérification des modèles ML Kit…")
         try {
+            initialize()
+            val modelsToInstall = modelCodes(source)
+            val manager = RemoteModelManager.getInstance()
+            val existing = manager.getDownloadedModels(TranslateRemoteModel::class.java).waitForTask().mapTo(HashSet()) { it.language }
+            val missing = modelsToInstall.filterNot { it in existing }
+            val conditions = DownloadConditions.Builder().apply { if (wifiOnly) requireWifi() }.build()
+            var completed = modelsToInstall.size - missing.size
+            _packDownload.value = _packDownload.value.copy(completedModels = completed, totalModels = modelsToInstall.size,
+                note = "ML Kit ne fournit pas le nombre d’octets restant ; progression par modèles.")
             for (modelCode in missing) {
                 coroutineContext.ensureActive()
                 _packDownload.value = _packDownload.value.copy(currentModelCode = modelCode,
                     note = "Téléchargement du modèle ${completed + 1}/${modelsToInstall.size} · volume réel non communiqué par ML Kit.")
-                // ML Kit exposes completion but no byte progress. Bound each wait so a lost
-                // Play Services download cannot leave the Settings UI spinning indefinitely.
+                // Bound each wait so a lost Play Services download cannot leave the Settings UI spinning indefinitely.
                 withTimeout(PACK_MODEL_TIMEOUT_MS) {
                     manager.download(TranslateRemoteModel.Builder(modelCode).build(), conditions).waitForTask()
                 }
@@ -168,16 +172,23 @@ class LocalTranslation(private val context: Context) {
         } catch (error: Exception) {
             _packDownload.value = _packDownload.value.copy(phase = PackDownloadPhase.FAILED, currentModelCode = "", note = error.publicMessage())
             throw error
+        } finally {
+            packOperationMutex.unlock()
         }
     }
 
     suspend fun refreshInstalledPacks() {
-        initialize()
-        val actual = RemoteModelManager.getInstance().getDownloadedModels(TranslateRemoteModel::class.java).waitForTask()
-            .mapTo(HashSet()) { it.language }
-        val sources = supportedLanguages().filter { source -> modelCodes(source.code).all { it in actual } }.map { it.code }.toSet()
-        preferences.edit().putStringSet("ready_languages", sources).apply()
-        _downloadedLanguages.value = sources
+        if (!packOperationMutex.tryLock()) throw RemoteFailure("Une opération de pack est déjà en cours. Attendez sa fin avant d’actualiser.")
+        try {
+            initialize()
+            val actual = RemoteModelManager.getInstance().getDownloadedModels(TranslateRemoteModel::class.java).waitForTask()
+                .mapTo(HashSet()) { it.language }
+            val sources = supportedLanguages().filter { source -> modelCodes(source.code).all { it in actual } }.map { it.code }.toSet()
+            preferences.edit().putStringSet("ready_languages", sources).apply()
+            _downloadedLanguages.value = sources
+        } finally {
+            packOperationMutex.unlock()
+        }
     }
 
     suspend fun translate(plan: TranslationPlan, source: String, progress: (Int, Int) -> Unit): TranslationResult {
@@ -242,10 +253,11 @@ class LocalTranslation(private val context: Context) {
     }
 
     suspend fun deletePacks() {
-        initialize()
+        if (!packOperationMutex.tryLock()) throw RemoteFailure("Une opération de pack est déjà en cours. Attendez sa fin avant de supprimer.")
         _packDownload.value = PackDownloadState(phase = PackDownloadPhase.DELETING, note = "Suppression des modèles…")
-        val manager = RemoteModelManager.getInstance()
         try {
+            initialize()
+            val manager = RemoteModelManager.getInstance()
             for (model in manager.getDownloadedModels(TranslateRemoteModel::class.java).waitForTask()) {
                 coroutineContext.ensureActive()
                 manager.deleteDownloadedModel(model).waitForTask()
@@ -253,9 +265,14 @@ class LocalTranslation(private val context: Context) {
             preferences.edit().remove("ready_languages").apply()
             _downloadedLanguages.value = emptySet()
             _packDownload.value = PackDownloadState(phase = PackDownloadPhase.IDLE, note = "Packs supprimés ; vos traductions sauvegardées sont conservées.")
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            _packDownload.value = PackDownloadState(phase = PackDownloadPhase.IDLE, note = "Suppression interrompue ; actualisez l’état des packs.")
+            throw cancelled
         } catch (error: Exception) {
             _packDownload.value = PackDownloadState(phase = PackDownloadPhase.FAILED, note = error.publicMessage())
             throw error
+        } finally {
+            packOperationMutex.unlock()
         }
     }
 }

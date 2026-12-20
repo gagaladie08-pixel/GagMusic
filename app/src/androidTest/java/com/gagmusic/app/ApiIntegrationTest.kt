@@ -150,6 +150,19 @@ class ApiIntegrationTest {
             assertEquals(6, db.readableDatabase.version)
         } } finally { context.deleteDatabase(name) }
     }
+    @Test fun fullLibraryLyricsBackfillIsExplicitInsteadOfStartingWithConnectivity() {
+        compose.waitForIdle()
+        assertFalse("A connectivity event must not start a library-wide lyrics scan", app.automaticLibraryLyrics.state.value.running)
+        assertEquals(0, app.automaticLibraryLyrics.state.value.total)
+        compose.onNodeWithContentDescription("Réglages").performClick()
+        compose.onNodeWithText("API et clés").performClick()
+        compose.onNodeWithTag("api_tab_library").performClick()
+        compose.onNodeWithTag("api_settings").performScrollToNode(hasTestTag("library_lyrics"))
+        compose.onNodeWithTag("library_lyrics").assertIsDisplayed()
+        assertFalse(app.automaticLibraryLyrics.state.value.running)
+        assertEquals(0, app.automaticLibraryLyrics.state.value.total)
+    }
+
     @Test fun automaticLyricsPreferenceIsPersistentAndDoesNotEnableTranslationOrCallAService() {
         val before = (app.remote.transport as RemoteHttp).requestCount
         compose.onNodeWithContentDescription("Réglages").performClick()

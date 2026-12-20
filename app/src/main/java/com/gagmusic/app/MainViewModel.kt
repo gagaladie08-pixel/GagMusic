@@ -141,18 +141,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         runCatching { connectivity.registerDefaultNetworkCallback(networkCallback, Handler(Looper.getMainLooper())) }
         refreshInternetState()
         viewModelScope.launch { credentials.refresh() }
-        viewModelScope.launch {
-            combine(repository.library, repository.data, lyricPreferences.automatic, playback.map { it.currentId }.distinctUntilChanged(), internetAvailable) { library, local, lyricsEnabled, currentId, online ->
-                if (!online) return@combine
-                automaticLibraryLyrics.start(library.tracks, currentId, lyricsEnabled)
-                if (automaticArtists.queue.value?.running != true) startLibraryPhotos(silent = true)
-            }.collect { }
-        }
-        viewModelScope.launch {
-            combine(artistPreferences.state, internetAvailable) { _, online -> online }.distinctUntilChanged().collect { online ->
-                if (online) startLibraryPhotos(silent = true)
-            }
-        }
         warmSmartTable()
         repository.refresh()
         controllerFuture.addListener({
@@ -433,6 +421,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             catch (_: Exception) { message("La sauvegarde locale a échoué. Vos fichiers musicaux sont intacts ; vérifiez l’espace disponible et réessayez.") }
         }
     }
+    fun downloadTranslationPack(source: String, wifiOnly: Boolean) {
+        viewModelScope.launch {
+            try {
+                translation.download(source, wifiOnly)
+                message("Pack $source prêt hors ligne.")
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (error: Exception) { message(error.publicMessage()) }
+        }
+    }
+
+    fun refreshTranslationPacks() {
+        viewModelScope.launch {
+            try { translation.refreshInstalledPacks(); message("État des packs actualisé.") }
+            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (error: Exception) { message(error.publicMessage()) }
+        }
+    }
+
+    fun deleteTranslationPacks() {
+        viewModelScope.launch {
+            try { translation.deletePacks(); message("Packs supprimés. Les traductions sauvegardées sont conservées.") }
+            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (error: Exception) { message(error.publicMessage()) }
+        }
+    }
+
     fun saveLyrics(id: String, lyrics: SavedLyrics) { persist("Paroles sauvegardées dans GagMusic, hors ligne") { repository.mutate { saveLyrics(id, lyrics) } } }
     fun saveCover(id: String, cover: SavedCover?) { persist(if (cover == null) "Pochette du fichier rétablie dans l’affichage" else "Pochette d’affichage sauvegardée dans GagMusic, pas dans le fichier audio") { repository.mutate { saveCover(id, cover) } } }
     fun saveIdentity(id: String, mbid: String?) { persist("") { repository.mutate { saveIdentity(id, mbid) } } }
@@ -453,6 +467,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
     fun clearRemotePreviews() { viewModelScope.launch { remoteImages.clearPreviews() } }
+
+    /** Full-library backfill is user-started; reconnecting to the Internet must not scan the catalog. */
+    fun startLibraryLyrics() {
+        if (!internetAvailable.value) {
+            message("Connectez-vous à Internet avant de lancer la recherche des paroles.")
+            return
+        }
+        automaticLibraryLyrics.start(repository.library.value.tracks, _playback.value.currentId, enabled = true)
+    }
+
+    fun stopLibraryLyrics() = automaticLibraryLyrics.cancel()
 
     /**
      * Covers the library in the background, starting with the artist who has the most titles.
@@ -483,15 +508,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun stopLibraryPhotos() = automaticArtists.cancelQueue()
 
     init {
-        // Keep enrichment running with ongoing playback; otherwise stop background library work
-        // when the user leaves the app, and resume it when the app returns to the foreground.
+        // Explicit full-library jobs may continue with playback, but merely returning online or
+        // bringing the app to the foreground must never launch a catalog-wide network scan.
         viewModelScope.launch {
             ProcessLifecycleOwner.get().lifecycle.currentStateFlow.collect { state ->
                 if (state != Lifecycle.State.STARTED && !_playback.value.playing) {
                     automaticArtists.cancelQueue()
-                } else if (internetAvailable.value) {
-                    automaticLibraryLyrics.start(repository.library.value.tracks, _playback.value.currentId, lyricPreferences.automatic.value)
-                    startLibraryPhotos(silent = true)
+                    automaticLibraryLyrics.cancel()
                 }
             }
         }

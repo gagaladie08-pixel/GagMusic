@@ -103,6 +103,15 @@ fun ApiSettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                         lyricLibraryRun.running, lyricLibraryRun.lastNote)
                 }
                 item {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)) {
+                        Text("La connexion ne lance plus automatiquement une recherche sur toute la bibliothèque. La recherche complète est volontaire et peut être arrêtée.", style = MaterialTheme.typography.bodySmall)
+                        TextButton(
+                            onClick = { if (lyricLibraryRun.running) vm.stopLibraryLyrics() else vm.startLibraryLyrics() },
+                            modifier = Modifier.testTag("library_lyrics"),
+                        ) { Text(if (lyricLibraryRun.running) "Arrêter la recherche" else "Lancer la recherche des paroles") }
+                    }
+                }
+                item {
                     OutlinedCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
                         Column(Modifier.padding(16.dp)) {
                             Text("Biographies et portraits", style = MaterialTheme.typography.titleMedium)
@@ -149,11 +158,11 @@ fun ApiSettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                         OutlinedTextField(packFilter, { packFilter = it }, Modifier.fillMaxWidth().testTag("translation_pack_search"),
                             singleLine = true, label = { Text("Filtrer les langues") })
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton({ if (packsConsent) scope.launch {
-                                try { vm.translation.refreshInstalledPacks(); feedback = "État des packs actualisé." }
-                                catch (e: Exception) { feedback = e.publicMessage() }
-                            } }, enabled = packsConsent, modifier = Modifier.testTag("translation_packs_refresh")) { Text("Actualiser") }
-                            TextButton({ if (packsConsent) deletingPacks = true }, enabled = packsConsent && packDownload.phase != PackDownloadPhase.DOWNLOADING,
+                            TextButton({ if (packsConsent) vm.refreshTranslationPacks() },
+                                enabled = packsConsent && packDownload.phase !in setOf(PackDownloadPhase.DOWNLOADING, PackDownloadPhase.DELETING),
+                                modifier = Modifier.testTag("translation_packs_refresh")) { Text("Actualiser") }
+                            TextButton({ if (packsConsent) deletingPacks = true },
+                                enabled = packsConsent && packDownload.phase !in setOf(PackDownloadPhase.DOWNLOADING, PackDownloadPhase.DELETING),
                                 modifier = Modifier.testTag("translation_packs_delete")) { Text("Supprimer les packs") }
                         }
                     }
@@ -162,10 +171,11 @@ fun ApiSettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
                         if (packDownload.phase == PackDownloadPhase.DOWNLOADING || packDownload.phase == PackDownloadPhase.DELETING)
                             LinearProgressIndicator(Modifier.fillMaxWidth())
-                        Text(when (packDownload.phase) {
-                            PackDownloadPhase.DELETING -> "Suppression des modèles…"
-                            PackDownloadPhase.FAILED -> "Téléchargement non confirmé · ${packDownload.sourceName}"
-                            else -> "${packDownload.sourceName} · modèles ${packDownload.completedModels}/${packDownload.totalModels.coerceAtLeast(1)}${packDownload.currentModelCode.takeIf(String::isNotBlank)?.let { " · $it → français" }.orEmpty()}"
+                        Text(when {
+                            packDownload.phase == PackDownloadPhase.DELETING -> "Suppression des modèles…"
+                            packDownload.phase == PackDownloadPhase.FAILED -> "Téléchargement non confirmé · ${packDownload.sourceName}"
+                            packDownload.totalModels == 0 -> "${packDownload.sourceName} · préparation du pack…"
+                            else -> "${packDownload.sourceName} · modèles ${packDownload.completedModels}/${packDownload.totalModels}${packDownload.currentModelCode.takeIf(String::isNotBlank)?.let { " · $it → français" }.orEmpty()}"
                         }, style = MaterialTheme.typography.labelMedium)
                         if (packDownload.note.isNotBlank()) Text(packDownload.note, style = MaterialTheme.typography.labelSmall)
                     }
@@ -176,10 +186,9 @@ fun ApiSettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                         headlineContent = { Text(language.frenchName.replaceFirstChar { it.titlecase(Locale.FRENCH) }) },
                         supportingContent = { Text(if (language.code == "en") "Anglais intégré · modèle français requis" else "${language.code} → fr · ${if (ready) "pack prêt" else "pack absent"}") },
                         trailingContent = {
-                            TextButton(onClick = { if (packsConsent && packDownload.phase != PackDownloadPhase.DOWNLOADING) scope.launch {
-                                try { vm.translation.download(language.code, packsWifiOnly); feedback = "Pack ${language.frenchName} prêt hors ligne." }
-                                catch (e: Exception) { feedback = e.publicMessage() }
-                            } }, enabled = packsConsent && packDownload.phase != PackDownloadPhase.DOWNLOADING,
+                            TextButton(onClick = { if (packsConsent && packDownload.phase !in setOf(PackDownloadPhase.DOWNLOADING, PackDownloadPhase.DELETING))
+                                vm.downloadTranslationPack(language.code, packsWifiOnly) },
+                                enabled = packsConsent && packDownload.phase !in setOf(PackDownloadPhase.DOWNLOADING, PackDownloadPhase.DELETING),
                                 modifier = Modifier.testTag("translation_pack_${language.code}")) {
                                 Text(if (ready) "Téléchargé" else "Télécharger")
                             }
@@ -239,6 +248,13 @@ fun ApiSettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
         feedback = "Identifiant chiffré et enregistré uniquement sur ce téléphone. Aucun test réseau effectué."
         editing = null
     } }
+    if (deletingPacks) AlertDialog(
+        onDismissRequest = { deletingPacks = false },
+        title = { Text("Supprimer les packs de langue ?") },
+        text = { Text("Les modèles ML Kit téléchargés seront retirés de cet appareil. Les VF déjà sauvegardées ne seront pas supprimées.") },
+        confirmButton = { TextButton({ deletingPacks = false; vm.deleteTranslationPacks() }, modifier = Modifier.testTag("translation_packs_delete_confirm")) { Text("Supprimer") } },
+        dismissButton = { TextButton({ deletingPacks = false }) { Text("Annuler") } },
+    )
     if (deletingAll) AlertDialog(
         onDismissRequest = { deletingAll = false },
         title = { Text("Effacer tous les identifiants ?") },
