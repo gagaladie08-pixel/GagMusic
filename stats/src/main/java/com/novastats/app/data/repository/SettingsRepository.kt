@@ -114,6 +114,9 @@ class SettingsRepository(private val context: Context) {
     val firstLaunchDone: Flow<Boolean> = context.dataStore.data.map { it[Keys.FIRST_LAUNCH_DONE] ?: false }
 
     suspend fun setTheme(id: String) = context.dataStore.edit { it[Keys.THEME] = id }
+
+    /** Same as [setTheme] but returns nothing, so other modules need no DataStore dependency to call it. */
+    suspend fun chooseTheme(id: String) { setTheme(id) }
     suspend fun setThreshold(sec: Int) {
         require(sec in ScrobbleRules.ALLOWED_THRESHOLDS_SEC)
         context.dataStore.edit { it[Keys.THRESHOLD] = sec }

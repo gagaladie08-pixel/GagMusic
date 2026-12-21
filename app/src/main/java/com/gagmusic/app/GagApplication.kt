@@ -66,12 +66,12 @@ class GagApplication : com.novastats.app.NovaStatsApp() {
         applicationScope.launch {
             val chosen = themes.state.value.selected
             val twin = ThemeLink.novaIdFor(chosen)
-            if (twin != null && settings.themeId.first() != twin) settings.setTheme(twin)
+            if (twin != null && settings.themeId.first() != twin) settings.chooseTheme(twin)
             // Gag -> Stats
             launch {
                 themes.state.map { it.selected }.distinctUntilChanged().collect { id ->
                     val nova = ThemeLink.novaIdFor(id) ?: return@collect
-                    if (settings.themeId.first() != nova) settings.setTheme(nova)
+                    if (settings.themeId.first() != nova) settings.chooseTheme(nova)
                 }
             }
             // Stats -> Gag
