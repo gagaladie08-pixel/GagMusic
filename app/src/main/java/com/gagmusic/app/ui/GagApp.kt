@@ -282,7 +282,7 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                                         } else PlaylistIndex(playable, data, vm, ::openPlaylist) { createPlaylist = true }
                                     }
                                     5 -> PartyScreen(partyVm, HostPlayer(playback, current, partyLyrics, vm::toggle, vm::previous, vm::forward, vm::seek), Modifier.fillMaxSize())
-                                    7 -> NovaStatsTheme(theme = NovaThemes.byId(statsThemeId)) { NovaApp() }
+                                    7 -> NovaStatsTheme(theme = if (settings.selected == "custom") com.gagmusic.app.ui.theme.ThemeLink.novaTheme(settings.universe) else NovaThemes.byId(statsThemeId)) { NovaApp() }
                                     else -> EmptyState("YouTube", "Cet onglet reste à concevoir ensemble. Aucun service YouTube ni téléchargement n’est activé dans cette version.", Icons.Outlined.OndemandVideo, Modifier.fillMaxSize())
                                 }
                                 }

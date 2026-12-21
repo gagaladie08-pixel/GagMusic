@@ -40,11 +40,12 @@ android {
         // 0.8.18 — Nova becomes the Stats tab (GagMusic feeds it every listen), plus a sound report in
         // the Listening Party and an encoder that tries lower bitrates when a phone refuses 256 kbit/s.
         // 0.8.19 — one theme for the whole app: the Stats tab follows the GagMusic choice and back.
+        // 0.8.20 — GagMusic describes its theme to every screen the way Nova does (effects, motion, charts).
         // 0.8.5 — the fiche is a row of releases and the artist's whole library below it; the
         // participation rule asks who is the main artist; same title and same main artist now
         // merge; and a mis-decoded title can be corrected in bulk.
-        versionCode = 35
-        versionName = "0.8.19"
+        versionCode = 36
+        versionName = "0.8.20"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
     }

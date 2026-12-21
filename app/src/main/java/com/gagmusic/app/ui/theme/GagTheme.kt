@@ -22,6 +22,9 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
+import com.novastats.app.ui.theme.LocalNovaFonts
+import com.novastats.app.ui.theme.LocalNovaTheme
+import com.novastats.app.ui.theme.NovaFontSet
 import org.json.JSONObject
 
 val LocalUniverse = staticCompositionLocalOf { themeCatalog.first() }
@@ -100,7 +103,12 @@ fun GagTheme(spec: ThemeSpec, effects: Boolean = true, content: @Composable () -
         labelSmall = TextStyle(fontFamily = body, fontSize = 12.sp, lineHeight = 17.sp),
     )
     val shape = universeShape(spec)
-    CompositionLocalProvider(LocalUniverse provides spec, LocalEffects provides effects, androidx.compose.material3.LocalContentColor provides spec.text) {
+    // The same universe, described the way Nova describes it, so any screen can use Nova's effects and components.
+    val nova = androidx.compose.runtime.remember(spec) { ThemeLink.novaTheme(spec) }
+    CompositionLocalProvider(
+        LocalUniverse provides spec, LocalEffects provides effects, androidx.compose.material3.LocalContentColor provides spec.text,
+        LocalNovaTheme provides nova, LocalNovaFonts provides NovaFontSet(title, body),
+    ) {
         MaterialTheme(colorScheme = colors, typography = typography, shapes = Shapes(shape, shape, shape, shape, shape), content = content)
     }
 }

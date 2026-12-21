@@ -56,7 +56,16 @@ différents (`cyber` / `cyber_nova`, `queen` / `slay_queen`, etc.). `ThemeLink` 
 - au démarrage, le thème choisi dans GagMusic est recopié dans les réglages de Nova ;
 - si l'utilisateur change de thème dans GagMusic, l'onglet Stats suit ;
 - si l'utilisateur change de thème dans les réglages de l'onglet Stats, GagMusic suit ;
-- un thème personnalisé n'a pas de jumeau de l'autre côté : il reste indépendant.
+- un thème personnalisé n'a pas de jumeau dans la liste de Nova : l'onglet Stats utilise alors celui de GagMusic (voir l'étape 2).
 
 Chaque recopie est ignorée quand les deux côtés sont déjà d'accord, ce qui évite qu'ils se renvoient la balle.
 Les moteurs de rendu restent séparés pour l'instant : les écrans de GagMusic utilisent encore `GagTheme`.
+
+### Étape 2 : GagMusic décrit son thème comme Nova
+
+Les quinze thèmes sont identiques des deux côtés (couleurs, polices, coins, durées) ; seuls les noms de styles
+d'icônes diffèrent. `ThemeLink.novaTheme(spec)` donne le `NovaTheme` complet d'un thème de GagMusic (jumeau exact
+pour un préréglage, thème Nova construit pour un thème personnalisé). `GagTheme` le publie dans `LocalNovaTheme`
+et `LocalNovaFonts`, avec les polices locales de GagMusic : n'importe quel écran peut donc utiliser les effets,
+formes et graphiques de Nova sans changer de moteur. L'onglet Stats prend le thème personnalisé de GagMusic quand
+il est choisi. Un test garde les deux catalogues identiques.
