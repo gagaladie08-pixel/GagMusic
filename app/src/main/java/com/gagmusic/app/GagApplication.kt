@@ -3,6 +3,7 @@ package com.gagmusic.app
 import com.gagmusic.app.data.MusicRepository
 import com.gagmusic.app.data.StatsBridge
 import com.gagmusic.app.enrichment.*
+import com.gagmusic.app.ui.theme.ThemeLink
 import com.gagmusic.app.ui.theme.ThemePreferences
 import com.novastats.app.data.importer.GagListenStatsImporter
 import kotlinx.coroutines.CoroutineScope
@@ -10,6 +11,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** The application is also the Stats tab's container (database, rebuilds, workers): Nova lives inside GagMusic. */
@@ -37,6 +41,7 @@ class GagApplication : com.novastats.app.NovaStatsApp() {
     /** GagMusic owns each listen; the Stats tab receives them here, with no notification listening involved. */
     override fun onCreate() {
         super.onCreate()
+        linkThemes()
         applicationScope.launch(Dispatchers.IO) {
             combine(repository.data, repository.trackById) { local, tracks -> StatsBridge.toStatsEvents(local.events, tracks) }
                 .distinctUntilChanged()
@@ -49,6 +54,33 @@ class GagApplication : com.novastats.app.NovaStatsApp() {
                         runCatching { rebuilder.rebuildAll(fullBillboard = true) }
                     }
                 }
+        }
+    }
+
+    /**
+     * One theme for the whole app: the GagMusic choice wins at start-up and is copied to the Stats tab,
+     * and a choice made inside the Stats tab is copied back. Each copy is skipped when both already agree,
+     * so the two sides never bounce. Custom themes have no twin and stay independent.
+     */
+    private fun linkThemes() {
+        applicationScope.launch {
+            val chosen = themes.state.value.selected
+            val twin = ThemeLink.novaIdFor(chosen)
+            if (twin != null && settings.themeId.first() != twin) settings.setTheme(twin)
+            // Gag -> Stats
+            launch {
+                themes.state.map { it.selected }.distinctUntilChanged().collect { id ->
+                    val nova = ThemeLink.novaIdFor(id) ?: return@collect
+                    if (settings.themeId.first() != nova) settings.setTheme(nova)
+                }
+            }
+            // Stats -> Gag
+            launch {
+                settings.themeId.drop(1).distinctUntilChanged().collect { id ->
+                    val gag = ThemeLink.gagIdFor(id) ?: return@collect
+                    if (themes.state.value.selected != gag) themes.select(gag)
+                }
+            }
         }
     }
 }

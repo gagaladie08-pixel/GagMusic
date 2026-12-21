@@ -29,7 +29,7 @@ imports suivants (elle a été transmise le jour où elle a eu lieu).
 | `stats/` | Module Gradle de bibliothèque, code de NovaStats 0.22.83 repris sans changement de logique. Namespace `com.novastats.app`. |
 | `GagApplication` | Hérite de `NovaStatsApp` : la base, les workers et les canaux de notification de Nova vivent dans le même processus. |
 | `data/StatsBridge.kt` | Transforme le journal d'écoutes de GagMusic en écoutes pour Nova (testé dans `StatsBridgeTest`). |
-| `ui/GagApp.kt` | Onglet « Stats » (dernier), avec le thème propre de Nova ; ouverture depuis une notification de Nova. |
+| `ui/GagApp.kt` | Onglet « Stats » (dernier), qui suit le thème choisi dans GagMusic ; ouverture depuis une notification de Nova. |
 | `MainActivity` | Transmet les ouvertures depuis les notifications de Nova et lance sa vérification de santé au retour dans l'app. |
 
 ## Limites connues
@@ -46,3 +46,17 @@ imports suivants (elle a été transmise le jour où elle a eu lieu).
 - Non éprouvé sur téléphone : l'import réel, l'onglet et les notifications de Nova.
 - L'APK est plus lourd (environ 90 Mo) et la compilation plus longue (environ 12 minutes) ; Gradle dispose de
   4 Go de mémoire pour l'empaqueter.
+
+## Un seul thème pour toute l'appli
+
+GagMusic et Nova avaient chacun leurs quinze thèmes, avec les mêmes couleurs principales mais des identifiants
+différents (`cyber` / `cyber_nova`, `queen` / `slay_queen`, etc.). `ThemeLink` (dans `ui/theme/`) les associe un
+à un. `GagApplication.linkThemes()` s'en sert :
+
+- au démarrage, le thème choisi dans GagMusic est recopié dans les réglages de Nova ;
+- si l'utilisateur change de thème dans GagMusic, l'onglet Stats suit ;
+- si l'utilisateur change de thème dans les réglages de l'onglet Stats, GagMusic suit ;
+- un thème personnalisé n'a pas de jumeau de l'autre côté : il reste indépendant.
+
+Chaque recopie est ignorée quand les deux côtés sont déjà d'accord, ce qui évite qu'ils se renvoient la balle.
+Les moteurs de rendu restent séparés pour l'instant : les écrans de GagMusic utilisent encore `GagTheme`.
