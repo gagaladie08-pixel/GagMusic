@@ -281,7 +281,7 @@ fun FullPlayer(track: Track, data: LocalData, tracks: List<Track>, vm: MainViewM
                     if (!currentLyrics || abs(amount.x) > abs(amount.y)) { change.consume(); dx += amount.x; dy += amount.y }
                 }
             }) {
-            UniverseBackdrop()
+            UniverseBackdrop(novaAmbience = true)
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 96.dp))
             if (!lyricsPage) {
                 AsyncImage(track.artwork, null, Modifier.fillMaxSize().alpha(.55f), contentScale = ContentScale.Crop)

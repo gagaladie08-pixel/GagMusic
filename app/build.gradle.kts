@@ -43,11 +43,12 @@ android {
         // 0.8.20 — GagMusic describes its theme to every screen the way Nova does (effects, motion, charts).
         // 0.8.21 — Nova's signature effects (glitch, curtain, flash...) play across GagMusic's tabs.
         // 0.8.22 — Nova's tab icons and shapes on the bottom bar, signature effects on the full player.
+        // 0.8.23 — Nova's animated ambience on every screen and its artist of the week on the home page.
         // 0.8.5 — the fiche is a row of releases and the artist's whole library below it; the
         // participation rule asks who is the main artist; same title and same main artist now
         // merge; and a mis-decoded title can be corrected in bulk.
-        versionCode = 38
-        versionName = "0.8.22"
+        versionCode = 39
+        versionName = "0.8.23"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
     }

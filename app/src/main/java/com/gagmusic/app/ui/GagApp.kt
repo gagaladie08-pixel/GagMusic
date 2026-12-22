@@ -114,8 +114,7 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
     LaunchedEffect(pendingStatsNav) {
         if (pendingStatsNav != null) { tab = mainTabs.lastIndex; route = ""; routeParent = "" }
     }
-    // Nova's signature effects (glitch, curtain, flash...) play when the tab changes. GagMusic keeps its own backdrop,
-    // so the host only adds Nova's ambience on the Stats tab, where Nova draws its own pages.
+    // Nova's ambience and signature effects (glitch, curtain, flash...) cover every screen; the latter play on tab change.
     var lastTab by rememberSaveable { mutableIntStateOf(tab) }
     LaunchedEffect(tab) { if (tab != lastTab) { lastTab = tab; ThemeEvents.tabChanged() } }
     // Opening the full player also plays the theme's signature effect, over the player itself.
@@ -174,7 +173,7 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
     }
     GagTheme(settings.universe, settings.effects) {
         Box(Modifier.fillMaxSize().testTag("app_window")) {
-            UniverseBackdrop()
+            UniverseBackdrop(novaAmbience = true)
             Scaffold(modifier = if (playerOpen && current != null) Modifier.clearAndSetSemantics {} else Modifier,
                 containerColor = Color.Transparent, snackbarHost = { SnackbarHost(snackbar) }, topBar = {
                 Column(Modifier.statusBarsPadding()) {
@@ -220,7 +219,7 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                 }
             }) { padding ->
                 Box(Modifier.fillMaxSize().padding(padding)) {
-                    ThemeFxHost(Modifier.fillMaxSize(), ambient = tab == mainTabs.lastIndex && route.isEmpty(), active = settings.effects) {
+                    ThemeFxHost(Modifier.fillMaxSize(), active = settings.effects) {
                     when (route) {
                         "themes" -> AppearanceScreen(settings, vm.themes, ::goBack) { route = "custom" }
                         "custom" -> CustomThemeScreen(settings, vm.themes, ::goBack)
@@ -277,7 +276,7 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                                 } else if (library.error != null && activeTab < 5) {
                                     EmptyState("Bibliothèque indisponible", library.error!!, Icons.Outlined.ErrorOutline, Modifier.fillMaxSize(), action = { Button({ vm.repository.refresh() }) { Text("Réessayer") } })
                                 } else when (activeTab) {
-                                    0 -> HomeScreen(playable, data, vm, onLibrary = { tab = 1 }, onFavorites = { routeParent = ""; route = "favorites" }, onHistory = { routeParent = ""; route = "history" }, onPlaylist = ::openPlaylist)
+                                    0 -> HomeScreen(playable, data, vm, onStats = { tab = mainTabs.lastIndex }, onLibrary = { tab = 1 }, onFavorites = { routeParent = ""; route = "favorites" }, onHistory = { routeParent = ""; route = "history" }, onPlaylist = ::openPlaylist)
                                     1 -> TrackListScreen("Bibliothèque", visible, data, playback, vm, actions)
                                     2 -> {
                                         val artist = artists.find { it.id == artistId }
@@ -312,7 +311,7 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
             }
             // Same activity window and real measured viewport as the application. A second
             // edge-to-edge Dialog can report a different height/inset set on some devices.
-            if (playerOpen && current != null) ThemeFxHost(Modifier.fillMaxSize(), ambient = false, active = settings.effects) { FullPlayer(current, data, playable, vm, lyricsFor(current.id), automatic,
+            if (playerOpen && current != null) ThemeFxHost(Modifier.fillMaxSize(), active = settings.effects) { FullPlayer(current, data, playable, vm, lyricsFor(current.id), automatic,
                 onDismiss = { presentation = presentation.dismiss() }, onMenu = { menuTrack = current },
                 onTranslateLyrics = { enrichment = EnrichmentRequest(EnrichmentMode.TRANSLATE, current) }, onAdd = { addTracks = listOf(current) },
                 onEditLyrics = { editingLyrics = current }, onLyricsInfo = { lyricsInfo = current },

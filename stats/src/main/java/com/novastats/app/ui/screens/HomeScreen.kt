@@ -522,6 +522,21 @@ fun HomeScreen(onOpenTab: (NovaTab) -> Unit) {
     }
 }
 
+/**
+ * The "artist of the week" card of this home page, usable from the host application. It follows the weekly chart live.
+ * [fallbackImage] lets the host offer its own picture for that artist when Nova has no portrait.
+ */
+@Composable
+fun ArtistOfTheWeekCard(onOpenCharts: () -> Unit, fallbackImage: (artistName: String) -> String? = { null }) {
+    val db = (LocalContext.current.applicationContext as NovaStatsApp).database
+    val week = remember(Dates.today()) { Dates.statsRangeFor(Period.WEEKLY) }
+    val artists by remember(week) { db.artistDao().topForPeriod(week.fromIso, week.toIso, 1) }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val tracks by remember(week) { db.trackDao().topForPeriod(week.fromIso, week.toIso, 1) }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val artist = artists.firstOrNull()?.artist
+    val portrait = artist?.photoUrl ?: artist?.name?.let(fallbackImage)
+    HomeSpotlightCard(portrait ?: tracks.firstOrNull()?.track?.coverUrl, artist?.name, portrait, onOpenCharts)
+}
+
 @Composable
 private fun HomeSpotlightCard(artUrl: String?, artistName: String?, artistPhotoUrl: String?, onOpenCharts: () -> Unit) {
     val theme = Nova.theme

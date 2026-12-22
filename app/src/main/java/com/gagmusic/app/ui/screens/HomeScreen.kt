@@ -25,7 +25,7 @@ import com.gagmusic.app.ui.theme.LocalUniverse
 import java.time.LocalDate
 
 @Composable
-fun HomeScreen(tracks: List<Track>, data: LocalData, vm: MainViewModel, onLibrary: () -> Unit, onFavorites: () -> Unit, onHistory: () -> Unit, onPlaylist: (String) -> Unit) {
+fun HomeScreen(tracks: List<Track>, data: LocalData, vm: MainViewModel, onStats: () -> Unit = {}, onLibrary: () -> Unit, onFavorites: () -> Unit, onHistory: () -> Unit, onPlaylist: (String) -> Unit) {
     val theme = LocalUniverse.current
     val added = remember(tracks) { tracks.sortedByDescending { it.dateAdded }.take(40) }
     val favorites = tracks.filter { it.id in data.favorites }
@@ -37,6 +37,12 @@ fun HomeScreen(tracks: List<Track>, data: LocalData, vm: MainViewModel, onLibrar
     val smartView by vm.smartView.collectAsStateWithLifecycle()
     val pinnedCards = remember(smartView) { smartView.cards.filter { it.pinned } }
     LazyColumn(Modifier.fillMaxSize(), state = rememberKeptListState("home")) {
+        item {
+            // Same card as the Stats tab; a cover from the local library stands in when Nova has no portrait.
+            com.novastats.app.ui.screens.ArtistOfTheWeekCard(onOpenCharts = onStats, fallbackImage = { name ->
+                tracks.firstOrNull { it.artist.equals(name, ignoreCase = true) }?.artwork
+            })
+        }
         item {
             Column(Modifier.padding(20.dp)) {
                 Text("VOTRE UNIVERS, VOTRE MUSIQUE", style = MaterialTheme.typography.labelMedium, color = theme.accent)

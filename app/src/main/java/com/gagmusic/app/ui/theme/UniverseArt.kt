@@ -27,9 +27,12 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 @Composable
-fun UniverseBackdrop(modifier: Modifier = Modifier) {
+fun UniverseBackdrop(modifier: Modifier = Modifier, novaAmbience: Boolean = false) {
     val spec = LocalUniverse.current
     val enabled = LocalEffects.current
+    // Where Nova's ambience is drawn over the screen, only the background colour stays here. A custom theme has no
+    // Nova ambience, and with effects off the still artwork is kept: both keep GagMusic's own drawing.
+    val plain = novaAmbience && enabled && spec.id != "custom"
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var resumed by remember { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
     DisposableEffect(lifecycle) {
@@ -37,7 +40,7 @@ fun UniverseBackdrop(modifier: Modifier = Modifier) {
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    val phase = if (enabled && resumed) {
+    val phase = if (enabled && resumed && !plain) {
         val infinite = rememberInfiniteTransition(label = "Décor ${spec.name}")
         infinite.animateFloat(0f, 1f, infiniteRepeatable(tween(20_000, easing = LinearEasing), RepeatMode.Restart), label = "ambiance").value
     } else 0f
@@ -46,6 +49,7 @@ fun UniverseBackdrop(modifier: Modifier = Modifier) {
         val h = size.height
         drawRect(spec.background)
         drawRect(Brush.radialGradient(listOf(spec.glow.copy(alpha = .14f), Color.Transparent), center = Offset(w * .9f, h * .12f), radius = w * 1.1f))
+        if (plain) return@Canvas
         fun diamond(x: Float, y: Float, r: Float, color: Color, filled: Boolean = false) {
             val p = Path().apply { moveTo(x, y - r); lineTo(x + r, y); lineTo(x, y + r); lineTo(x - r, y); close() }
             if (filled) drawPath(p, color) else drawPath(p, color, style = Stroke(1.dp.toPx()))

@@ -77,10 +77,13 @@ signature de chaque thème : glitch et scanlines (Cyber Nova), rideau (Velvet St
 (Pink Venom), bulles (Pink Y2K), paillettes (Rainbow Pop), confettis (Survivor), etc. Ils se déclenchent à chaque
 changement d'onglet (`ThemeEvents.tabChanged()`).
 
-- GagMusic garde son propre fond animé : l'hôte n'ajoute le voile d'ambiance de Nova que sur l'onglet Stats.
+- Le voile d'ambiance animé de Nova couvre tous les écrans ; `UniverseBackdrop` ne garde alors que la couleur de fond.
+  Le thème personnalisé (sans ambiance chez Nova) et le mode sans effets gardent le dessin de GagMusic.
+- L'accueil de GagMusic affiche la carte « Artiste de la semaine » de Nova (`ArtistOfTheWeekCard`), avec la pochette
+  d'un titre local de cet artiste quand Nova n'a pas de portrait ; « Voir les charts » ouvre l'onglet Stats.
 - Un hôte placé dans un autre hôte ne fait rien : l'onglet Stats (qui a déjà le sien) n'a pas d'effets doublés.
 - Le réglage « effets » de l'apparence coupe tout (`active = false`), sans changer la structure de l'écran.
-- Le lecteur plein écran a son propre hôte (sans voile d'ambiance) : l'effet se joue à son ouverture.
+- Le lecteur plein écran a son propre hôte : l'ambiance y est dessinée et l'effet se joue à son ouverture.
 - La barre du bas utilise `ThemedTabIcon` de Nova (icônes habillées et animées selon le thème ; glyphes dessinés pour
   Accueil et Stats) et surligne l'onglet choisi avec la forme du thème. Effets désactivés : anciennes icônes.
 
