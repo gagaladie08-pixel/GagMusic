@@ -1,5 +1,6 @@
 package com.gagmusic.app.ui.theme
 
+import androidx.compose.ui.graphics.Color
 import com.novastats.app.ui.theme.CustomThemeSpec
 import com.novastats.app.ui.theme.NovaTheme
 import com.novastats.app.ui.theme.NovaThemes
@@ -41,10 +42,17 @@ object ThemeLink {
             transitionMs = spec.transitionMs ?: 280,
             icons = novaIcons(spec.icons, spec.radius == null),
         ).toTheme()
+        // Palette order is P/S/G/F/Surf/T/T2/A. Read from the hex text so this also runs in plain JVM tests.
+        val c = spec.palette.map(::hexColor)
         return base.copy(
-            primary = spec.primary, secondary = spec.secondary, glowSecondary = spec.glow, background = spec.background,
-            surface = spec.surface, text = spec.text, textSecondary = spec.secondaryText, accent = spec.accent,
+            primary = c[0], secondary = c[1], glowSecondary = c[2], background = c[3],
+            surface = c[4], text = c[5], textSecondary = c[6], accent = c[7],
         )
+    }
+
+    private fun hexColor(hex: String): Color {
+        val v = hex.removePrefix("#").toLong(16)
+        return Color(red = ((v shr 16) and 0xFF).toInt(), green = ((v shr 8) and 0xFF).toInt(), blue = (v and 0xFF).toInt())
     }
 
     /** GagMusic's icon styles under the names Nova gives them. Cut corners use Nova's spiky look. */

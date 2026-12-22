@@ -47,9 +47,9 @@ class ThemeLinkTest {
     @Test fun twinsAreTheSameUniverseOnEveryColourFontAndCorner() {
         themeCatalog.forEach { gag ->
             val nova = ThemeLink.novaTheme(gag)
-            val gagColours = listOf(gag.primary, gag.secondary, gag.glow, gag.background, gag.surface, gag.text, gag.secondaryText, gag.accent)
+            val gagColours = gag.palette.map { it.removePrefix("#").toLong(16).toInt() }
             val novaColours = listOf(nova.primary, nova.secondary, nova.glowSecondary, nova.background, nova.surface, nova.text, nova.textSecondary, nova.accent)
-            assertEquals("couleurs de ${gag.id}", gagColours.map(::rgb), novaColours.map(::rgb))
+            assertEquals("couleurs de ${gag.id}", gagColours, novaColours.map(::rgb))
             assertEquals("police des titres de ${gag.id}", key(gag.titleFont), key(nova.titleFont))
             assertEquals("police du corps de ${gag.id}", key(gag.bodyFont), key(nova.bodyFont))
             if (gag.radius != null) assertEquals("rayon de ${gag.id}", gag.radius, nova.cornerDp)
@@ -65,7 +65,7 @@ class ThemeLinkTest {
         val nova = ThemeLink.novaTheme(custom)
         assertEquals("custom", nova.id)
         assertEquals("Mon univers", nova.name)
-        assertEquals(rgb(custom.primary), rgb(nova.primary))
+        assertEquals(custom.palette[0].removePrefix("#").toLong(16).toInt(), rgb(nova.primary))
         assertEquals("Anton", nova.titleFont)
         assertEquals("Inter", nova.bodyFont)
         assertEquals(com.novastats.app.ui.theme.IconStyle.HUD, nova.icons)
