@@ -167,7 +167,7 @@ fun HomeScreen(onOpenTab: (NovaTab) -> Unit) {
         /* ---------- 1. En cours de lecture ---------- */
         item {
             SectionTitle("En cours de lecture")
-            NovaCard {
+            if (com.novastats.app.NovaHost.embedded) HostNowPlayingCard() else NovaCard {
                 val np = nowPlaying
                 val track by produceState<TrackEntity?>(initialValue = null, np?.trackId) { value = np?.trackId?.let { db.nowPlayingDao().track(it) } }
                 val active = np?.rawTitle != null && np.scrobbleStatus != "IDLE"
@@ -535,6 +535,50 @@ fun ArtistOfTheWeekCard(onOpenCharts: () -> Unit, fallbackImage: (artistName: St
     val artist = artists.firstOrNull()?.artist
     val portrait = artist?.photoUrl ?: artist?.name?.let(fallbackImage)
     HomeSpotlightCard(portrait ?: tracks.firstOrNull()?.track?.coverUrl, artist?.name, portrait, onOpenCharts)
+}
+
+/** "En cours de lecture" when embedded: exactly what the host's mini player shows. */
+@Composable
+private fun HostNowPlayingCard() {
+    val theme = Nova.theme
+    val np by com.novastats.app.NovaHost.nowPlaying.collectAsStateWithLifecycle()
+    NovaCard {
+        val current = np
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CoverArt(current?.artworkUrl, current?.title ?: "♪", size = 64)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    if (current == null) {
+                        Text("Rien en lecture", color = theme.textSecondary)
+                        Text("Lance un titre dans GagMusic", style = MaterialTheme.typography.bodySmall, color = theme.textSecondary)
+                    } else {
+                        Text(current.title, color = theme.text, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(current.artist, color = theme.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (current.album.isNotBlank()) Text(current.album, color = theme.textSecondary, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Spacer(Modifier.height(4.dp))
+                        Text(if (current.playing) "▶ En lecture" else "⏸ En pause", color = theme.textSecondary, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+                if (current?.playing == true) {
+                    Spacer(Modifier.width(8.dp))
+                    EqualizerBars(theme.accent)
+                }
+            }
+            if (current != null && current.durationMs > 0) {
+                Spacer(Modifier.height(10.dp))
+                LinearProgressIndicator(
+                    progress = { (current.positionMs.toFloat() / current.durationMs).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                    color = theme.primary, trackColor = theme.primary.copy(alpha = 0.15f)
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(formatClock(current.positionMs), color = theme.textSecondary, style = MaterialTheme.typography.labelSmall)
+                    Text(formatClock(current.durationMs), color = theme.textSecondary, style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+    }
 }
 
 @Composable

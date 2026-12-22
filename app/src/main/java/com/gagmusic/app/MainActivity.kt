@@ -101,7 +101,6 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         // The Stats tab checks its own background work each time the app comes back.
-        runCatching { com.novastats.app.service.Watchdog.check(this, "ouverture de l'app", fromForeground = true) }
         // Coming back from another app must not re-scan the whole library: the index
         // persisted on the previous run is already on screen, and real file changes still
         // arrive through the ContentObserver. Only a scan older than a minute is worth it.

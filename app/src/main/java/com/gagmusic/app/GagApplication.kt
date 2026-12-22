@@ -40,6 +40,8 @@ class GagApplication : com.novastats.app.NovaStatsApp() {
 
     /** GagMusic owns each listen; the Stats tab receives them here, with no notification listening involved. */
     override fun onCreate() {
+        // Before Nova starts: GagMusic is the only source of listens, so Stats detects nothing.
+        com.novastats.app.NovaHost.embedded = true
         super.onCreate()
         linkThemes()
         applicationScope.launch(Dispatchers.IO) {

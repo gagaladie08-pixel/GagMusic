@@ -175,7 +175,7 @@ object ShareCards {
         lines.take(2).forEachIndexed { i, s -> c.drawText(s, 72f, y + i * 44f, foot) }
 
         val brand = textPaint(bold, 30f, theme.primary.toArgb()).apply { letterSpacing = 0.3f; textAlign = Paint.Align.RIGHT }
-        c.drawText("NOVASTATS", W - 72f, 1850f, brand)
+        c.drawText(com.novastats.app.NovaHost.brandName, W - 72f, 1850f, brand)
         if (survivor) {
             // Ruban arc-en-ciel discret en bas
             val flags = NovaColors.PrideFlags.flatten()
@@ -343,7 +343,7 @@ object ShareCards {
             c.drawText(ellipsize(label.uppercase(java.util.Locale.FRANCE), textPaint(bold, 14f, withAlpha(AColor.WHITE, 0.64f)), rect.width() - 30f), left + 16f, top + 26f, textPaint(bold, 14f, withAlpha(AColor.WHITE, 0.64f)))
             drawWrapped(c, value, left + 16f, top + 55f, rect.width() - 30f, textPaint(bold, 19f, AColor.WHITE), maxLines = 2, lineH = 21f)
         }
-        c.drawText("NOVASTATS", W - 72f, 1855f, textPaint(bold, 27f, accentArgb).apply { textAlign = Paint.Align.RIGHT; letterSpacing = 0.25f })
+        c.drawText(com.novastats.app.NovaHost.brandName, W - 72f, 1855f, textPaint(bold, 27f, accentArgb).apply { textAlign = Paint.Align.RIGHT; letterSpacing = 0.25f })
         c.drawRect(0f, H - 9f, W.toFloat(), H.toFloat(), Paint().apply { shader = LinearGradient(0f, 0f, W.toFloat(), 0f, accentArgb, gold, Shader.TileMode.CLAMP) })
         writePng(ctx, bmp, "nova_movement_${recordId.lowercase(java.util.Locale.ROOT)}_${entityId}_${period?.dbName ?: "chart"}.png")
     }
@@ -453,7 +453,7 @@ object ShareCards {
             c.drawText(ellipsize(label.uppercase(java.util.Locale.FRANCE), textPaint(bold, 14f, withAlpha(AColor.WHITE, 0.64f)), rect.width() - 30f), left + 16f, 1628f, textPaint(bold, 14f, withAlpha(AColor.WHITE, 0.64f)))
             drawWrapped(c, value, left + 16f, 1664f, rect.width() - 30f, textPaint(bold, 23f, AColor.WHITE), maxLines = 1, lineH = 25f)
         }
-        c.drawText("NOVASTATS  ·  COLLECTIONS QUI BRILLENT", W - 72f, 1856f, textPaint(bold, 23f, accentArgb).apply { textAlign = Paint.Align.RIGHT; letterSpacing = 0.10f })
+        c.drawText(com.novastats.app.NovaHost.brandName + "  ·  COLLECTIONS QUI BRILLENT", W - 72f, 1856f, textPaint(bold, 23f, accentArgb).apply { textAlign = Paint.Align.RIGHT; letterSpacing = 0.10f })
         c.drawRect(0f, H - 10f, W.toFloat(), H.toFloat(), Paint().apply { shader = LinearGradient(0f, 0f, W.toFloat(), 0f, accentArgb, gold, Shader.TileMode.CLAMP) })
         writePng(ctx, bmp, "nova_certified_treasure_${categoryLabel.lowercase(java.util.Locale.ROOT)}_${entityId}_${tierLabel.lowercase(java.util.Locale.ROOT)}.png")
     }
@@ -573,7 +573,7 @@ object ShareCards {
             c.drawText(ellipsize(label.uppercase(java.util.Locale.FRANCE), textPaint(bold, 14f, withAlpha(AColor.WHITE, 0.64f)), rect.width() - 30f), left + 16f, 1620f, textPaint(bold, 14f, withAlpha(AColor.WHITE, 0.64f)))
             drawWrapped(c, value, left + 16f, 1660f, rect.width() - 30f, textPaint(bold, 21f, AColor.WHITE), maxLines = 1, lineH = 24f)
         }
-        c.drawText("NOVASTATS  ·  LE SOMMET D'UN INSTANT", W - 72f, 1856f, textPaint(bold, 22f, accentArgb).apply { textAlign = Paint.Align.RIGHT; letterSpacing = 0.08f })
+        c.drawText(com.novastats.app.NovaHost.brandName + "  ·  LE SOMMET D'UN INSTANT", W - 72f, 1856f, textPaint(bold, 22f, accentArgb).apply { textAlign = Paint.Align.RIGHT; letterSpacing = 0.08f })
         c.drawRect(0f, H - 10f, W.toFloat(), H.toFloat(), Paint().apply { shader = LinearGradient(0f, 0f, W.toFloat(), 0f, accentArgb, gold, Shader.TileMode.CLAMP) })
         writePng(ctx, bmp, "nova_peak_${period.dbName.lowercase(java.util.Locale.ROOT)}_${categoryLabel.lowercase(java.util.Locale.ROOT)}_${entityId}_${peakDate ?: "archive"}.png")
     }
@@ -730,7 +730,7 @@ object ShareCards {
             c.drawText(ellipsize(label.uppercase(java.util.Locale.FRANCE), textPaint(bold, 13f, withAlpha(AColor.WHITE, 0.62f)), rect.width() - 30f), left + 15f, top + 24f, textPaint(bold, 13f, withAlpha(AColor.WHITE, 0.62f)))
             drawWrapped(c, value, left + 15f, top + 51f, rect.width() - 30f, textPaint(bold, 18f, AColor.WHITE), maxLines = 2, lineH = 20f)
         }
-        c.drawText("NOVASTATS  ·  PREMIÈRES QUI RESTENT", W - 72f, 1865f, textPaint(bold, 23f, accentArgb).apply { textAlign = Paint.Align.RIGHT; letterSpacing = 0.10f })
+        c.drawText(com.novastats.app.NovaHost.brandName + "  ·  PREMIÈRES QUI RESTENT", W - 72f, 1865f, textPaint(bold, 23f, accentArgb).apply { textAlign = Paint.Align.RIGHT; letterSpacing = 0.10f })
         c.drawRect(0f, H - 10f, W.toFloat(), H.toFloat(), Paint().apply { shader = LinearGradient(0f, 0f, W.toFloat(), 0f, accentArgb, gold, Shader.TileMode.CLAMP) })
         writePng(ctx, bmp, "nova_debut_${recordId.lowercase(java.util.Locale.ROOT)}_${entityId}.png")
     }
@@ -891,7 +891,7 @@ object ShareCards {
         if (visual.featuredTracks.isEmpty()) {
             c.drawText("Aucun titre signature disponible.", 72f, rowY + 35f, textPaint(inter, 24f, theme.textSecondary.toArgb()))
         }
-        c.drawText("NOVASTATS", W - 72f, H - 74f, textPaint(bold, 30f, withAlpha(theme.primary.toArgb(), 0.96f)).apply { textAlign = Paint.Align.RIGHT; letterSpacing = 0.28f })
+        c.drawText(com.novastats.app.NovaHost.brandName, W - 72f, H - 74f, textPaint(bold, 30f, withAlpha(theme.primary.toArgb(), 0.96f)).apply { textAlign = Paint.Align.RIGHT; letterSpacing = 0.28f })
         c.drawRect(0f, H - 9f, W.toFloat(), H.toFloat(), Paint().apply {
             shader = LinearGradient(0f, 0f, W.toFloat(), 0f, theme.primary.toArgb(), theme.secondary.toArgb(), Shader.TileMode.CLAMP)
         })
@@ -1034,7 +1034,7 @@ object ShareCards {
             c.drawText(pillar.label, legendX + 15f, 1851f, labelPaint)
             legendX += 15f + labelPaint.measureText(pillar.label) + 32f
         }
-        c.drawText("NOVASTATS", W - 72f, H - 27f, textPaint(bold, 20f, withAlpha(violet, 0.98f)).apply { textAlign = Paint.Align.RIGHT; letterSpacing = 0.16f })
+        c.drawText(com.novastats.app.NovaHost.brandName, W - 72f, H - 27f, textPaint(bold, 20f, withAlpha(violet, 0.98f)).apply { textAlign = Paint.Align.RIGHT; letterSpacing = 0.16f })
         c.drawRect(0f, H - 8f, W.toFloat(), H.toFloat(), Paint().apply { shader = LinearGradient(0f, 0f, W.toFloat(), 0f, violet, cyan, Shader.TileMode.CLAMP) })
         writePng(ctx, bmp, "nova_artist_cumulative_no1_${entityId}_${visual.period.dbName}_${visual.selectedChart}.png")
     }
@@ -1155,7 +1155,7 @@ object ShareCards {
             }
         }
         c.drawText("PERFECT ALL KILL · DISTINCTION INTER-CHARTS", W / 2f, 1815f, textPaint(inter, 20f, theme.textSecondary.toArgb()).apply { textAlign = Paint.Align.CENTER; letterSpacing = 0.08f })
-        c.drawText("NOVASTATS", W - 72f, H - 75f, textPaint(bold, 30f, withAlpha(violet, 0.98f)).apply { textAlign = Paint.Align.RIGHT; letterSpacing = 0.25f })
+        c.drawText(com.novastats.app.NovaHost.brandName, W - 72f, H - 75f, textPaint(bold, 30f, withAlpha(violet, 0.98f)).apply { textAlign = Paint.Align.RIGHT; letterSpacing = 0.25f })
         c.drawRect(0f, H - 9f, W.toFloat(), H.toFloat(), Paint().apply { shader = LinearGradient(0f, 0f, W.toFloat(), 0f, violet, cyan, Shader.TileMode.CLAMP) })
         writePng(ctx, bmp, "nova_perfect_all_kill_${visual.periodType.lowercase()}_${visual.artistId}_${visual.dateIso}.png")
     }
@@ -1289,7 +1289,7 @@ object ShareCards {
             c.drawText("${recent.first().dateIso}  →  ${recent.last().dateIso} · $pakCount PAK récents / ${visual.dates.size} au total", W / 2f, 1647f, textPaint(inter, 15f, theme.textSecondary.toArgb()).apply { textAlign = Paint.Align.CENTER })
         } else c.drawText("Aucun snapshot conservé", W / 2f, 1515f, textPaint(inter, 18f, theme.textSecondary.toArgb()).apply { textAlign = Paint.Align.CENTER })
         c.drawText("UNE DATE · HOT 100 + ARTIST 50 + ALBUMS 75", W / 2f, 1745f, textPaint(bold, 18f, withAlpha(gold, 0.96f)).apply { textAlign = Paint.Align.CENTER; letterSpacing = 0.04f })
-        c.drawText("NOVASTATS", W - 72f, H - 75f, textPaint(bold, 30f, withAlpha(violet, 0.98f)).apply { textAlign = Paint.Align.RIGHT; letterSpacing = 0.25f })
+        c.drawText(com.novastats.app.NovaHost.brandName, W - 72f, H - 75f, textPaint(bold, 30f, withAlpha(violet, 0.98f)).apply { textAlign = Paint.Align.RIGHT; letterSpacing = 0.25f })
         c.drawRect(0f, H - 9f, W.toFloat(), H.toFloat(), Paint().apply { shader = LinearGradient(0f, 0f, W.toFloat(), 0f, violet, cyan, Shader.TileMode.CLAMP) })
         writePng(ctx, bmp, "nova_most_perfect_all_kill_${entityId}_${visual.period.dbName}.png")
     }
@@ -1488,7 +1488,7 @@ object ShareCards {
         }
 
         c.drawText("Données de distinctions distinctes · classement #${visual.rank} sur ${visual.boardSize.coerceAtLeast(1)} entités", 72f, H - 118f, textPaint(inter, 18f, theme.textSecondary.toArgb()))
-        c.drawText("NOVASTATS", W - 72f, H - 72f, textPaint(bold, 30f, withAlpha(accent, 0.96f)).apply { textAlign = Paint.Align.RIGHT; letterSpacing = 0.28f })
+        c.drawText(com.novastats.app.NovaHost.brandName, W - 72f, H - 72f, textPaint(bold, 30f, withAlpha(accent, 0.96f)).apply { textAlign = Paint.Align.RIGHT; letterSpacing = 0.28f })
         c.drawRect(0f, H - 9f, W.toFloat(), H.toFloat(), Paint().apply {
             shader = LinearGradient(0f, 0f, W.toFloat(), 0f, accent, secondary, Shader.TileMode.CLAMP)
         })

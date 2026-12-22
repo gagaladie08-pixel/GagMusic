@@ -98,6 +98,11 @@ enum class SettingsPage(val emoji: String, val title: String, val subtitle: Stri
     ABOUT("ℹ️", "À propos", "Version, nouveautés, crédits")
 }
 
+/** Pages qui ne concernent que la détection d'autres applications : masquées quand Stats est intégré à GagMusic. */
+private val DETECTION_PAGES = setOf(
+    SettingsPage.DETECTION, SettingsPage.SOURCE_APPS, SettingsPage.SERVICE, SettingsPage.HEALTH, SettingsPage.GUIDE,
+)
+
 /**
  * ⚙️ Paramètres — écran d'accueil (résumé + liste) et sous-pages. Retour Android ferme la sous-page.
  */
@@ -180,10 +185,11 @@ private fun SettingsHome(onOpen: (SettingsPage) -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
             Text("⚙️ Paramètres", style = MaterialTheme.typography.headlineSmall, color = theme.text, fontWeight = FontWeight.Bold)
-            Text("NovaStats ${BuildConfig.VERSION_NAME} · 100 % local", color = theme.textSecondary, style = MaterialTheme.typography.bodySmall)
+            Text("${com.novastats.app.NovaHost.brandName} ${BuildConfig.VERSION_NAME} · 100 % local", color = theme.textSecondary, style = MaterialTheme.typography.bodySmall)
         }
         NovaCard {
             Column(Modifier.padding(16.dp)) {
+                if (!com.novastats.app.NovaHost.embedded) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(if (running) "🟢" else if (accessGranted) "🟠" else "🔴")
                     Spacer(Modifier.width(8.dp))
@@ -193,6 +199,7 @@ private fun SettingsHome(onOpen: (SettingsPage) -> Unit) {
                     )
                 }
                 Spacer(Modifier.height(12.dp))
+                }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
                     StatPill(formatCount(scrobbles), "écoutes")
                     StatPill(formatCount(tracks), "titres", accent = theme.secondary)
@@ -207,7 +214,8 @@ private fun SettingsHome(onOpen: (SettingsPage) -> Unit) {
             }
         }
         Spacer(Modifier.height(8.dp))
-        SettingsPage.entries.filterNot { it == SettingsPage.SOURCE_APPS }.forEach { p -> NavRow(p) { onOpen(p) } }
+        val hidden = if (com.novastats.app.NovaHost.embedded) DETECTION_PAGES else setOf(SettingsPage.SOURCE_APPS)
+        SettingsPage.entries.filterNot { it in hidden }.forEach { p -> NavRow(p) { onOpen(p) } }
     }
 }
 

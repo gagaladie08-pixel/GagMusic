@@ -171,8 +171,10 @@ fun MiniPlayer(
                 }
                 // Scrubbable: a drag on the bar seeks, a tap jumps. The hit area is 24 dp tall
                 // around a 3 dp line, because a 3 dp target cannot be hit with a thumb.
+                // The time has its own place to the right of the line, so it never sits on top of it.
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    Modifier.fillMaxWidth().height(24.dp)
+                    Modifier.weight(1f).height(24.dp)
                         .pointerInput(duration) {
                             detectTapGestures { offset -> if (duration > 0) vm.seek((offset.x / size.width * duration).toLong()) }
                         }
@@ -190,19 +192,17 @@ fun MiniPlayer(
                         Modifier.fillMaxWidth(if (scrubbing) scrubTo else fraction).height(3.dp)
                             .background(universe.accent),
                     )
-                    // The time sits at the right of the bar, in the empty quarter that the
-                    // blurred cover leaves legible; "remaining" is the question a listener asks.
-                    Row(Modifier.fillMaxWidth().padding(end = 12.dp), horizontalArrangement = Arrangement.End) {
+                }
                         Text(
                             if (duration > 0) {
                                 val left = ((if (scrubbing) scrubTo else fraction) * duration).toLong()
                                 if (playback.queue.size > 1) "${durationLabel(duration - left)} · ${playback.index + 1}/${playback.queue.size}"
                                 else durationLabel(duration - left)
                             } else "",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = universe.text.copy(alpha = .7f),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = universe.text,
+                            modifier = Modifier.padding(start = 10.dp, end = 12.dp),
                         )
-                    }
                 }
             }
         }

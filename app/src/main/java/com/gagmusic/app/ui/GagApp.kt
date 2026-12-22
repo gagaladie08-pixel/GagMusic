@@ -171,12 +171,20 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
             partyVm.publishPlayback(PlaybackInfo(livePlayback.playing, livePlayback.position, livePlayback.duration))
         }
     }
+    // The Stats home shows exactly what the mini player shows.
+    val loaded = playable.firstOrNull { it.id == playback.currentId }
+    LaunchedEffect(loaded, playback.playing, playback.position, playback.duration) {
+        com.novastats.app.NovaHost.nowPlaying.value = loaded?.let {
+            com.novastats.app.NovaHost.NowPlaying(it.title, it.artist, it.album, it.artwork, playback.playing, playback.position, playback.duration)
+        }
+    }
     GagTheme(settings.universe, settings.effects) {
         Box(Modifier.fillMaxSize().testTag("app_window")) {
             UniverseBackdrop(novaAmbience = true)
             Scaffold(modifier = if (playerOpen && current != null) Modifier.clearAndSetSemantics {} else Modifier,
                 containerColor = Color.Transparent, snackbarHost = { SnackbarHost(snackbar) }, topBar = {
-                Column(Modifier.statusBarsPadding()) {
+                // On the Stats tab its own header (GagStats) is the only one.
+                if (!(tab == mainTabs.lastIndex && route.isEmpty())) Column(Modifier.statusBarsPadding()) {
                     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         GagIcon(Icons.Outlined.GraphicEq, modifier = Modifier.size(33.dp), tint = LocalUniverse.current.accent)
                         Spacer(Modifier.width(10.dp))
@@ -218,7 +226,10 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                     }
                 }
             }) { padding ->
-                Box(Modifier.fillMaxSize().padding(padding)) {
+                // Stats draws its own header behind the status bar. The padding is consumed, so nothing inside adds it again.
+                val ownHeader = tab == mainTabs.lastIndex && route.isEmpty()
+                val contentPadding = if (ownHeader) PaddingValues(bottom = padding.calculateBottomPadding()) else padding
+                Box(Modifier.fillMaxSize().padding(contentPadding).consumeWindowInsets(contentPadding)) {
                     ThemeFxHost(Modifier.fillMaxSize(), active = settings.effects) {
                     when (route) {
                         "themes" -> AppearanceScreen(settings, vm.themes, ::goBack) { route = "custom" }

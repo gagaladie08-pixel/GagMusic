@@ -198,6 +198,8 @@ fun NovaApp() {
         }
     ) { padding ->
       Column(Modifier.padding(padding)) {
+        // Aucune détection à surveiller quand l'application hôte envoie elle-même les écoutes.
+        if (!com.novastats.app.NovaHost.embedded) {
         // Bannière 🔴 permanente tant que l'accès aux notifications n'est pas accordé (détection impossible)
         val ctx = LocalContext.current
         var listenerOk by remember { mutableStateOf(com.novastats.app.service.NovaListenerService.isEnabled(ctx)) }
@@ -263,6 +265,7 @@ fun NovaApp() {
                 "🔕 Whitelist active : ${wl.size} app(s) écoutée(s), toutes les autres ignorées. Touche pour gérer.",
                 color = Color.White, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f)
             )
+        }
         }
         ThemeFxHost(Modifier.weight(1f)) {
         NavHost(

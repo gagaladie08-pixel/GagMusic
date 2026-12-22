@@ -180,7 +180,7 @@ fun BrandBar(onSearch: () -> Unit) {
             val titleColors = if (pride) NovaColors.PrideCycle else listOf(theme.primary, theme.accent, Color.White, theme.accent, theme.primary)
             val w = 900f
             Text(
-                "NOVASTATS",
+                com.novastats.app.NovaHost.brandName,
                 style = TextStyle(
                     fontFamily = fonts.title, fontWeight = FontWeight.Black, fontSize = 27.sp, letterSpacing = 2.5.sp,
                     brush = Brush.linearGradient(titleColors, start = Offset(shimmer * w * 2 - w, 0f), end = Offset(shimmer * w * 2, 0f), tileMode = TileMode.Mirror),

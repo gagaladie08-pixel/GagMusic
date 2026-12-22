@@ -15,10 +15,9 @@
       app asks for it explicitly and refuses to open anything when it is missing.
     -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
-    <!-- Nova (onglet Stats) : service de maintien, relance après redémarrage, et demande d'exclusion de l'économiseur de batterie. -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Onglet Stats : GagMusic envoie lui-même les écoutes, la détection de Nova (et ses permissions) est retirée. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" tools:node="remove" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" tools:node="remove" />
     <application
         android:name=".GagApplication"
         android:allowBackup="false"
@@ -30,6 +29,10 @@
         android:roundIcon="@drawable/ic_gagmusic"
         android:supportsRtl="true"
         android:theme="@style/Theme.GagMusic">
+        <service android:name="com.novastats.app.service.NovaListenerService" tools:node="remove" />
+        <service android:name="com.novastats.app.service.NovaKeepAliveService" tools:node="remove" />
+        <receiver android:name="com.novastats.app.service.BootReceiver" tools:node="remove" />
+        <receiver android:name="com.novastats.app.service.ReviveReceiver" tools:node="remove" />
         <!-- No ML Kit initialization or pack download at startup. Consent is in the translation screen. -->
         <provider android:name="com.google.mlkit.common.internal.MlKitInitProvider" tools:node="remove" />
         <activity android:name=".MainActivity" android:exported="true">
