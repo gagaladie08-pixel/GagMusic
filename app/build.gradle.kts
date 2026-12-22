@@ -45,11 +45,12 @@ android {
         // 0.8.22 — Nova's tab icons and shapes on the bottom bar, signature effects on the full player.
         // 0.8.23 — Nova's animated ambience on every screen and its artist of the week on the home page.
         // 0.8.24 — Stats without detection, one GagStats header, and Nova's look on the whole app.
+        // 0.8.25 — artist photos, artist listen figures and smart playlists read from the Stats tab.
         // 0.8.5 — the fiche is a row of releases and the artist's whole library below it; the
         // participation rule asks who is the main artist; same title and same main artist now
         // merge; and a mis-decoded title can be corrected in bulk.
-        versionCode = 40
-        versionName = "0.8.24"
+        versionCode = 41
+        versionName = "0.8.25"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
     }

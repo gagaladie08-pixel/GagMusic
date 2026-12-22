@@ -490,7 +490,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val local = repository.data.value
         val ranked = artistGroups(playableTracks(repository.library.value.tracks, local.hidden), local.catalog)
             .sortedWith(compareByDescending<ArtistGroup> { it.tracks.size }.thenBy { it.name.normalized() })
-        val settings = artistPreferences.state.value
+        // Artist photographs come from the Stats tab only: GagMusic no longer fetches its own.
+        val settings = artistPreferences.state.value.copy(portrait = false)
         val targets = automaticArtists.plan(ranked.map { group ->
             val note = artistNote(group, local)
             val chosen = local.identities["artist:${group.id}"] ?: if (group.inheritLegacy) local.identities["artist:${group.legacyId}"] else null
@@ -619,9 +620,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         .first { it }
 
 
-    private fun smartStateFlow(): Flow<SmartState> = combine(repository.library, repository.data) { library, data ->
+    /** The history the recipes read: the Stats tab's, or GagMusic's own until Stats has been read once. */
+    private fun listenEvents(): List<ListenEvent> = app.insights.value?.events ?: repository.data.value.events
+
+    private fun smartStateFlow(): Flow<SmartState> = combine(repository.library, repository.data, app.insights) { library, data, insights ->
         SmartState(
-            library.tracks, data.favorites, data.events, data.hidden, data.catalog,
+            library.tracks, data.favorites, insights?.events ?: data.events, data.hidden, data.catalog,
             slot = java.time.LocalTime.now().hour / 6,
         )
     }.distinctUntilChanged { a, b -> a.sameAs(b) }
@@ -659,7 +663,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun smartState(): SmartState {
         val data = repository.data.value
         return SmartState(
-            repository.library.value.tracks, data.favorites, data.events, data.hidden, data.catalog,
+            repository.library.value.tracks, data.favorites, listenEvents(), data.hidden, data.catalog,
             slot = java.time.LocalTime.now().hour / 6,
         )
     }
@@ -811,9 +815,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val playable = shared.tracks
         // Indexed, not scanned: this runs on every redraw of the playlists tab.
         val playableIds = playable.mapTo(HashSet()) { it.id }
-        val played = local.events.mapNotNullTo(HashSet()) { event -> event.trackId.takeIf { it in playableIds } }
+        val played = listenEvents().mapNotNullTo(HashSet()) { event -> event.trackId.takeIf { it in playableIds } }
         val today = java.time.LocalDate.now()
-        val daysOfData = local.events.maxOfOrNull { event ->
+        val daysOfData = listenEvents().maxOfOrNull { event ->
             runCatching { today.toEpochDay() - java.time.LocalDate.parse(event.localDate).toEpochDay() }.getOrDefault(0L)
         }?.let { (it + 1).coerceAtMost(30L).toInt() } ?: 0
         // Best burst of one title: how many listens fall inside the forty-eight hours that
@@ -823,14 +827,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // cheapest way to know: the same scan answers readiness and the greyed card, so the
         // recipe is never announced on a library where its only promise is impossible.
         val feats = Constellation.bridges(playable, local.catalog).size
-        val bestBurst = local.events.groupBy { it.trackId }.values.maxOfOrNull { times ->
+        val bestBurst = listenEvents().groupBy { it.trackId }.values.maxOfOrNull { times ->
             val start = times.minOf { it.at }
             times.count { it.at - start in 0..BURST_WINDOW_MS }
         } ?: 0
         return SmartReadiness(
             playable = playable.size,
             listened = played.size,
-            listens = local.events.count { event -> event.trackId in played },
+            listens = listenEvents().count { event -> event.trackId in played },
             favourites = local.favorites.count { id -> id in playableIds },
             releases = shared.albums.size,
             artists = playable.map { it.artistKey }.filter { it.isNotBlank() }.distinct().size,
@@ -842,7 +846,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** True when a track was listened to recently enough for the recency rules to mean anything. */
     fun smartHistorySpanDays(): Long {
-        val events = repository.data.value.events
+        val events = listenEvents()
         if (events.isEmpty()) return 0
         val today = java.time.LocalDate.now()
         return events.maxOf { event -> today.toEpochDay() - java.time.LocalDate.parse(event.localDate).toEpochDay() }

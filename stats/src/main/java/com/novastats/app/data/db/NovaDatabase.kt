@@ -71,6 +71,7 @@ import com.novastats.app.data.db.entity.*
 )
 abstract class NovaDatabase : RoomDatabase() {
     abstract fun trackDao(): TrackDao
+    abstract fun hostDao(): com.novastats.app.data.db.dao.HostDao
     abstract fun artistDao(): ArtistDao
     abstract fun albumDao(): AlbumDao
     abstract fun trackLinkDao(): TrackLinkDao

@@ -114,7 +114,6 @@ fun LegacyArtistProfilesDialog(group: ArtistGroup, ids: List<String>, data: Loca
             Text("Ces données étaient rattachées au crédit collectif. Vérifiez leur sujet avant de les attribuer à ${group.name}. Les originaux ne seront pas supprimés.")
             ids.forEach { id -> data.artists[id]?.let { note ->
                 Text(id, style = MaterialTheme.typography.titleSmall)
-                note.portrait?.let { uri -> Artwork(uri, id, Modifier.size(100.dp)); TextButton({ vm.saveArtistPortrait(group.id, uri, note.portraitSource); onDismiss() }) { Text("Attribuer ce portrait à ${group.name}") } }
                 if (note.biography.isNotBlank()) { Text(note.biography.take(500)); TextButton({ vm.saveArtistBiography(group.id, note.biography, note.source); onDismiss() }) { Text("Attribuer cette biographie à ${group.name}") } }
             } }
         }

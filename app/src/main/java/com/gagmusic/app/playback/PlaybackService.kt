@@ -341,7 +341,7 @@ class PlaybackService : MediaSessionService() {
                 val artists = if (active == null) emptyList() else artistGroups(playableTracks(library.tracks, local.hidden), local.catalog).filter { group -> group.tracks.any { it.id == active.trackId } }
                 val track = active?.let { playing -> library.tracks.firstOrNull { it.id == playing.trackId } }
                 val request = track?.let { ArtistPlayback(it.id, artistRequestsForTrack(it, local, artists), true) }
-                app.automaticArtists.onPlayback(request, settings, artists.associate { it.id to artistNote(it, local) }, ready)
+                app.automaticArtists.onPlayback(request, settings.copy(portrait = false), artists.associate { it.id to artistNote(it, local) }, ready)
             }.collect { }
         }
         scope.launch {

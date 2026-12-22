@@ -95,3 +95,13 @@ changement d'onglet (`ThemeEvents.tabChanged()`).
 - `GagTheme` appelle `novaColorScheme`, `novaTypography` et `novaShapes` : mêmes couleurs, mêmes textes et mêmes
   formes que Stats. Cartes, titres, icônes et barre d'onglets suivent le même style.
 
+## Ce que GagMusic lit dans Stats (0.8.25)
+
+Lecture seule, par `HostStats` : les écoutes confirmées et les photos d'artistes.
+
+- photos d'artistes : uniquement celles de Stats, sinon les initiales ;
+- tri des artistes et Top 10 : Semaine, Mois, Année, Tout (défaut), coupés comme dans Stats ;
+- playlists intelligentes : même historique, règles inchangées ;
+- pochettes et titres : chaque côté garde les siens.
+
+Une écoute retrouve son morceau par les textes transmis par GagMusic, sinon par titre et artiste.

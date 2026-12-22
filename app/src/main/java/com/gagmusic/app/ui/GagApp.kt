@@ -181,7 +181,9 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
             com.novastats.app.NovaHost.NowPlaying(it.title, it.artist, it.album, it.artwork, playback.playing, playback.position, playback.duration)
         }
     }
+    val insights by (LocalContext.current.applicationContext as com.gagmusic.app.GagApplication).insights.collectAsStateWithLifecycle()
     GagTheme(settings.universe, settings.effects) {
+        androidx.compose.runtime.CompositionLocalProvider(com.gagmusic.app.ui.components.LocalStatsInsights provides insights) {
         Box(Modifier.fillMaxSize().testTag("app_window")) {
             UniverseBackdrop(novaAmbience = true)
             Scaffold(modifier = if (playerOpen && current != null) Modifier.clearAndSetSemantics {} else Modifier,
@@ -370,4 +372,5 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
             }, confirmButton = { TextButton({ onDeleteFiles(list); deleteTracks = null }) { Text("Effacer les fichiers") } }, dismissButton = { TextButton({ deleteTracks = null }) { Text("Annuler") } })
         }
     }
-}
+    }
+    }

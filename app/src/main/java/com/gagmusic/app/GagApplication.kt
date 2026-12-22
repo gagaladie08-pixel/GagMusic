@@ -2,6 +2,7 @@ package com.gagmusic.app
 
 import com.gagmusic.app.data.MusicRepository
 import com.gagmusic.app.data.StatsBridge
+import com.gagmusic.app.data.StatsInsights
 import com.gagmusic.app.enrichment.*
 import com.gagmusic.app.ui.theme.ThemeLink
 import com.gagmusic.app.ui.theme.ThemePreferences
@@ -9,6 +10,9 @@ import com.novastats.app.data.importer.GagListenStatsImporter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
@@ -38,12 +42,23 @@ class GagApplication : com.novastats.app.NovaStatsApp() {
         persist = repository::saveAutomaticArtist, discoverPortraits = { request, mbid -> artistPortraits.initial(PhotoSubject(request.name, mbid)) }) }
     val translation by lazy { LocalTranslation(this) }
 
+    private val _insights = MutableStateFlow<StatsInsights?>(null)
+    /** What GagMusic reads back from Stats: listens, artist figures and photographs. Null until first read. */
+    val insights: StateFlow<StatsInsights?> = _insights
+
     /** GagMusic owns each listen; the Stats tab receives them here, with no notification listening involved. */
     override fun onCreate() {
         // Before Nova starts: GagMusic is the only source of listens, so Stats detects nothing.
         com.novastats.app.NovaHost.embedded = true
         super.onCreate()
         linkThemes()
+        applicationScope.launch(Dispatchers.IO) {
+            combine(com.novastats.app.HostStats.observe(this@GagApplication), repository.library) { listening, library ->
+                listening to library.tracks
+            }.conflate().collect { (listening, tracks) ->
+                runCatching { StatsInsights.build(listening, tracks) }.onSuccess { _insights.value = it }
+            }
+        }
         applicationScope.launch(Dispatchers.IO) {
             combine(repository.data, repository.trackById) { local, tracks -> StatsBridge.toStatsEvents(local.events, tracks) }
                 .distinctUntilChanged()

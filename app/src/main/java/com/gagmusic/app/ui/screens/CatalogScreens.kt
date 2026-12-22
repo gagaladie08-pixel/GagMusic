@@ -70,8 +70,17 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
     // "Nombre d'écoutes" is this app's own order: the history is already on the phone, so the
     // artists actually listened to come first, without a single network call.
     val counts = remember(data.events) { data.events.groupingBy { it.trackId }.eachCount() }
-    val artistResults = remember(artistList, sort, query, counts) {
-        sortArtists(artistList.filter { query.normalized() in it.name.normalized() }, sort, counts)
+    // Listen figures come from the Stats tab; the period is the reader's choice, "Tout" by default.
+    val insights = LocalStatsInsights.current
+    var periodName by rememberSaveable { mutableStateOf(preferences.getString("artist_period", PlayPeriod.ALL.name) ?: PlayPeriod.ALL.name) }
+    val period = PlayPeriod.entries.firstOrNull { it.name == periodName } ?: PlayPeriod.ALL
+    val artistPlays = remember(artistList, insights, period, counts) {
+        artistList.associate { group ->
+            group.id to (insights?.artistPlays(group.name, period) ?: group.tracks.sumOf { counts.getOrDefault(it.id, 0) })
+        }
+    }
+    val artistResults = remember(artistList, sort, query, artistPlays) {
+        sortArtistsBy(artistList.filter { query.normalized() in it.name.normalized() }, sort) { artistPlays[it.id] ?: 0 }
     }
     val albumResults = sortCatalog(albumList.filter { group ->
         group.kind !in setOf(ReleaseKind.SINGLE, ReleaseKind.COMPILATION) && (kindName == "ALL" || group.kind.name == kindName) &&
@@ -90,7 +99,7 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
         val mine = group.tracks.map { it.id }.toSet()
         return releasesOf.count { (_, ids) -> ids.any { it in mine } }
     }
-    fun playsOf(group: ArtistGroup) = group.tracks.sumOf { counts.getOrDefault(it.id, 0) }
+    fun playsOf(group: ArtistGroup) = artistPlays[group.id] ?: 0
     // Typed on purpose: the two branches hold different card types, and the compiler would
     // otherwise look for a common supertype that has no tracks.
     val indexTracks: List<Track> = if (artists) artistResults.flatMap { it.tracks } else albumResults.flatMap { it.tracks }
@@ -177,6 +186,9 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
             color = LocalUniverse.current.text.copy(alpha = .8f),
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 3.dp).testTag("catalog_figures"),
         )
+        if (artists && insights != null) PeriodChips(period, {
+            periodName = it.name; preferences.edit().putString("artist_period", it.name).apply()
+        }, Modifier.padding(horizontal = 20.dp).testTag("artist_period"))
         HorizontalDivider(color = LocalUniverse.current.primary.copy(alpha = .22f))
         if (searching) SearchField(query, { query = it; selected = emptySet() }, if (artists) "Nom de l’artiste" else "Album, édition ou artiste")
         if (selected.isNotEmpty()) Row(
@@ -195,7 +207,7 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
                         ArtistIndexRow(
                             number = number + 1,
                             group = group,
-                            portrait = artistNote(group, data).portrait,
+                            portrait = insights?.photo(group.name),
                             releases = releasesOf(group),
                             plays = playsOf(group),
                             selected = group.id in selected,
@@ -251,7 +263,7 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
                         val plays = playsOf(group)
                         ArtistGridCard(
                             name = group.name,
-                            portrait = artistNote(group, data).portrait,
+                            portrait = insights?.photo(group.name),
                             badge = compactCount(if (badgeCountsPlays) plays else group.tracks.size),
                             badgeLabel = if (badgeCountsPlays) plural(plays, "écoute") else plural(group.tracks.size, "titre"),
                             circle = cell,
@@ -327,8 +339,15 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
             .groupingBy { it.name.normalized() }.eachCount().filterValues { it > 1 }.keys
     }
     val counts = remember(data.events) { data.events.groupingBy { it.trackId }.eachCount() }
-    val top = remember(group, counts) { group.tracks.filter { counts.getOrDefault(it.id, 0) > 0 }.sortedByDescending { counts[it.id] }.take(10) }
-    val topSince = remember(data.events) { data.events.minByOrNull { it.at }?.localDate }
+    val insights = LocalStatsInsights.current
+    var topPeriod by rememberSaveable(group.id) { mutableStateOf(PlayPeriod.ALL) }
+    val allPlays = remember(insights, counts) { insights?.trackPlays(PlayPeriod.ALL) ?: counts }
+    val topPlays = remember(insights, topPeriod, allPlays) { insights?.trackPlays(topPeriod) ?: allPlays }
+    fun ranked(plays: Map<String, Int>) = group.tracks.filter { plays.getOrDefault(it.id, 0) > 0 }
+        .sortedByDescending { plays[it.id] }.take(10)
+    val hasTop = remember(group, allPlays) { ranked(allPlays).isNotEmpty() }
+    val top = remember(group, topPlays) { ranked(topPlays) }
+    val topSince = remember(insights, data.events) { (insights?.events ?: data.events).minByOrNull { it.at }?.localDate }
     // The header line is "53 titres · 21 sorties · 2 h 29 min": the time it would take to
     // hear everything, which is the question a header actually answers. The years are still
     // in the page, in "À propos", where a reader looks for them.
@@ -379,7 +398,7 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
             // so the portrait and the name never leave the screen.
             stickyHeader(key = "hero") {
                 ArtistHero(
-                    name = group.name, portrait = note.portrait, stats = facts, collapse = collapse,
+                    name = group.name, portrait = insights?.photo(group.name), stats = facts, collapse = collapse,
                     onBack = onBack, onMenu = { menu = true },
                     caption = if (!hasBiography) "Sans biographie · vos textes restent hors ligne" else null,
                     heightTrim = heightTrim,
@@ -452,7 +471,6 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
                                 Spacer(Modifier.width(6.dp))
                                 Text("Modifier")
                             }
-                            if (note.portraitSource.isNotBlank()) TextButton({ biographyOpen = !biographyOpen }) { Text("Crédits des images") }
                         }
                     } else {
                         Text(
@@ -473,7 +491,6 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
                             if (biographyOpen && status.note.isNotBlank()) Text(status.note, style = MaterialTheme.typography.bodySmall)
                         }
                     }
-                    if (biographyOpen && note.portraitSource.isNotBlank()) CreditChip("Portrait", note.portraitSource)
                 }
             }
             // One row, one reading: albums, then singles, then participations, left to right.
@@ -497,7 +514,7 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
                                 IconButton({ picked = emptySet(); grouping = false }, Modifier.testTag("artist_pick_close")) {
                                     Icon(Icons.Outlined.Close, "Terminer la sélection")
                                 }
-                            } else if (top.isNotEmpty()) TextButton({ topOpen = true }, Modifier.testTag("artist_top_button")) {
+                            } else if (hasTop) TextButton({ topOpen = true }, Modifier.testTag("artist_top_button")) {
                                 Icon(Icons.Outlined.TrendingUp, null, Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("Top 10")
@@ -592,8 +609,10 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
             title = { Text("Vos écoutes") },
             text = {
                 Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+                    if (insights != null) PeriodChips(topPeriod, { topPeriod = it })
+                    if (top.isEmpty()) Text("Aucune écoute sur cette période.", style = MaterialTheme.typography.bodyMedium)
                     Text(
-                        "Classement personnel${if (topSince != null) " · depuis le $topSince" else ""}",
+                        "Classement personnel${if (topPeriod == PlayPeriod.ALL && topSince != null) " · depuis le $topSince" else ""}",
                         style = MaterialTheme.typography.labelSmall,
                         color = universe.text.copy(alpha = .65f),
                     )
@@ -612,7 +631,7 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
                                 Text(track.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(track.album, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                            val plays = counts[track.id] ?: 0
+                            val plays = topPlays[track.id] ?: 0
                             Text(if (plays == 1) "1 écoute" else "$plays écoutes", style = MaterialTheme.typography.labelMedium, color = universe.accent)
                         }
                     }
@@ -970,8 +989,6 @@ private fun ArtistActionsSheet(
             ArtistActionRow(Icons.Outlined.LibraryMusic, "Ouvrir la bibliothèque complète", onLibrary)
             HorizontalDivider(Modifier.padding(vertical = 6.dp))
             ArtistActionRow(Icons.Outlined.Search, "Rechercher une biographie en ligne", onBiography)
-            ArtistActionRow(Icons.Outlined.ImageSearch, "Rechercher des photos en ligne", onPhotos)
-            ArtistActionRow(Icons.Outlined.PhotoLibrary, "Choisir une photo locale", onPortrait)
             HorizontalDivider(Modifier.padding(vertical = 6.dp))
             ArtistActionRow(Icons.Outlined.EditNote, if (hasBiography) "Modifier la biographie" else "Écrire la biographie", onEditBiography)
             if (onAllowMissing != null) ArtistActionRow(Icons.Outlined.LockOpen, "Autoriser le remplissage des champs vides", onAllowMissing)

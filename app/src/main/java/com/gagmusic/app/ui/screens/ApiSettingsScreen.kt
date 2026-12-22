@@ -90,10 +90,6 @@ fun ApiSettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                     SettingSwitch("Biographies", "Artistes classés selon leur nombre de titres. Un texte choisi reste intact.", artistAutomation.biography,
                         { vm.artistPreferences.biography(it) }, "automatic_artist_biography")
                 }
-                item {
-                    SettingSwitch("Portraits", "Attribution automatique seulement si l’identité et la licence sont vérifiées.", artistAutomation.portrait,
-                        { vm.artistPreferences.portrait(it) }, "automatic_artist_portrait")
-                }
                 item { DetailDisclosure("Quelles données partent ?", "Uniquement les métadonnées utiles à la recherche (titre, artiste, album ou durée selon le service). Aucun audio, historique ou envoi de la bibliothèque complète. Les champs choisis ou verrouillés ne sont pas remplacés.") }
             }
             ApiSection.LIBRARY -> {

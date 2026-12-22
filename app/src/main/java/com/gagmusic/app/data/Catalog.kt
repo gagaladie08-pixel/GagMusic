@@ -528,9 +528,12 @@ data class CatalogIndex(
  * counts its plays; an artist counts the plays of all their tracks. Unplayed artists keep
  * their alphabetical order after the played ones rather than a random one.
  */
-fun sortArtists(values: List<ArtistGroup>, sort: CatalogSort, counts: Map<String, Int>): List<ArtistGroup> {
+fun sortArtists(values: List<ArtistGroup>, sort: CatalogSort, counts: Map<String, Int>): List<ArtistGroup> =
+    sortArtistsBy(values, sort) { group -> group.tracks.sumOf { counts.getOrDefault(it.id, 0) } }
+
+/** The same orders, with the listen figure supplied per artist card. */
+fun sortArtistsBy(values: List<ArtistGroup>, sort: CatalogSort, plays: (ArtistGroup) -> Int): List<ArtistGroup> {
     val alpha = compareBy<ArtistGroup> { it.name.normalized() }.thenBy { it.name }
-    fun plays(group: ArtistGroup) = group.tracks.sumOf { counts.getOrDefault(it.id, 0) }
     val order = when (sort) {
         CatalogSort.NAME_ASC -> alpha
         CatalogSort.NAME_DESC -> alpha.reversed()
