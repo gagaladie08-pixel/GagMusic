@@ -248,7 +248,7 @@ fun FullPlayer(track: Track, data: LocalData, tracks: List<Track>, vm: MainViewM
         val text = if (showFrench) saved.french else saved.original
         val timed = remember(text, showFrench, saved.originalTiming) { if (showFrench) LrcParser.parse(text) else LyricTiming.decode(text, saved.originalTiming) }
         val active = LrcParser.activeIndex(timed, playback.position)
-        val villainShow = t.id == "villain" && !controls && !lyricsPage
+        val immersive = !controls && !lyricsPage
         Box(Modifier.fillMaxSize().background(t.background).testTag("full_player").semantics { paneTitle = "Lecteur plein écran" }
             .pointerInput(Unit) {
                 awaitPointerEventScope {
@@ -285,8 +285,8 @@ fun FullPlayer(track: Track, data: LocalData, tracks: List<Track>, vm: MainViewM
             UniverseBackdrop(novaAmbience = true)
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 96.dp))
             if (!lyricsPage) {
-                AsyncImage(track.artwork, null, Modifier.fillMaxSize().alpha(if (villainShow) .95f else .55f), contentScale = ContentScale.Crop)
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(t.background.copy(alpha = if (villainShow) .2f else .5f), Color.Transparent, t.background.copy(alpha = if (villainShow) .35f else .92f)))))
+                AsyncImage(track.artwork, null, Modifier.fillMaxSize().alpha(if (immersive) .95f else .55f), contentScale = ContentScale.Crop)
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(t.background.copy(alpha = if (immersive) .2f else .5f), Color.Transparent, t.background.copy(alpha = if (immersive) .35f else .92f)))))
             } else {
                 PuzzleBackdrop(track.artwork, playback.playing)
                 // Dark (or light) veil so the lyrics stay readable over the cover.
@@ -299,7 +299,7 @@ fun FullPlayer(track: Track, data: LocalData, tracks: List<Track>, vm: MainViewM
                 header = { compact -> if (controls || lyricsPage) PlayerHeader(track, lyricsPage, compact, onDismiss, onMenu) },
                 footer = { compact ->
                     if (controls || lyricsPage) PlayerTransport(playback, compact, vm::seek, vm::toggle, vm::previous, vm::forward, vm::cycleRepeat, { queue = true }, { repeatTimes = true })
-                    else if (!villainShow) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    else if (!immersive) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         TextButton({ controls = true }) { Text("Afficher les commandes") }
                     }
                 }
@@ -325,7 +325,7 @@ fun FullPlayer(track: Track, data: LocalData, tracks: List<Track>, vm: MainViewM
                         }
                     }
                     if (showFrench && saved.frenchSource.startsWith("Google Translate")) GoogleTranslationAttribution()
-                } else if (villainShow) VillainImmersive(track.title, track.artist, timed, active, playback.position, playback.playing) {
+                } else if (immersive) ImmersiveLyrics(track.title, track.artist, timed, active, playback.position, playback.playing) {
                     controls = true; lastTouch = System.currentTimeMillis()
                 } else PlayerCoverPage(track, controls, compact, lyricWindow(timed, active),
                     text.isBlank() && automatic.trackId == track.id && automatic.status == com.gagmusic.app.enrichment.AutoLyricStatus.LOADING,
