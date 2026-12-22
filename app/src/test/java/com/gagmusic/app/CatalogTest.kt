@@ -284,4 +284,15 @@ class CatalogTest {
         assertFalse(groups.any { it.name.contains("\u00c3") })
     }
 
+
+    @Test fun duetsWithoutAlbumArtistStayOnOneRecord() {
+        val tracks = listOf(
+            track("a", artist = "Artiste Principal", album = "Bande originale", number = 1),
+            track("b", artist = "Artiste Principal feat. Invitée", album = "Bande originale", number = 2),
+            track("c", artist = "Artiste Principal feat. Autre", album = "Bande originale", number = 3),
+        )
+        val album = albumGroups(tracks.map { it.copy(albumArtist = "") }).single()
+        org.junit.Assert.assertEquals("Artiste Principal", album.artist)
+        org.junit.Assert.assertEquals(listOf("a", "b", "c"), album.tracks.map { it.id })
+    }
 }

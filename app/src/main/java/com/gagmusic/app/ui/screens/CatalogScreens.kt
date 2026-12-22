@@ -108,7 +108,7 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
     val indexTracks: List<Track> = if (artists) artistResults.flatMap { it.tracks } else albumResults.flatMap { it.tracks }
 
     // Each of the five header buttons wears the theme's silhouette, like the player's.
-    val chrome = Modifier.size(44.dp).padding(2.dp).themedChrome()
+    val chrome = Modifier.size(44.dp).padding(4.dp).themedFrame()
 
     Box(Modifier.fillMaxSize()) {
     if (artists) {
@@ -410,7 +410,7 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
     val heightTrim = with(density) { (-topBarOffset.floatValue).toDp() }
     val sectionNumberFormat: (Int) -> String = { if (it == 1) "1 titre" else "$it titres" }
 
-    val chrome = Modifier.size(44.dp).padding(2.dp).themedChrome()
+    val chrome = Modifier.size(44.dp).padding(4.dp).themedFrame()
     val backdrop = insights?.photo(group.name) ?: group.tracks.firstOrNull { it.artwork.isNotBlank() }?.artwork
     // On the artist's own page a row only names the other artists of a shared title.
     val featured = remember(group, data.catalog) {
@@ -480,7 +480,7 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
                                 modifier = Modifier.testTag("artist_years"),
                             )
                         }
-                        TextButton({ biographyOpen = !biographyOpen }, Modifier.themedChrome()) {
+                        TextButton({ biographyOpen = !biographyOpen }) {
                             Text(if (biographyOpen) "Réduire" else "Lire la suite")
                         }
                     }
@@ -502,7 +502,7 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
                             color = universe.text.copy(alpha = .55f),
                         )
                         Row {
-                            TextButton({ editing = true }, Modifier.themedChrome()) {
+                            TextButton({ editing = true }) {
                                 Icon(Icons.Outlined.EditNote, null, Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("Modifier")
@@ -531,7 +531,7 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
                                 IconButton({ picked = emptySet(); grouping = false }, Modifier.testTag("artist_pick_close")) {
                                     Icon(Icons.Outlined.Close, "Terminer la sélection")
                                 }
-                            } else if (hasTop) TextButton({ topOpen = true }, Modifier.themedChrome().testTag("artist_top_button")) {
+                            } else if (hasTop) TextButton({ topOpen = true }, Modifier.padding(vertical = 6.dp).height(36.dp).themedFrame().testTag("artist_top_button")) {
                                 Icon(Icons.Outlined.TrendingUp, null, Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("Top 10")
@@ -757,7 +757,7 @@ private fun ArtistTopDialog(
                         }
                     }
                 }
-                TextButton(onDismiss, Modifier.align(Alignment.End).themedChrome()) { Text("Fermer") }
+                TextButton(onDismiss, Modifier.align(Alignment.End)) { Text("Fermer") }
             }
         }
     }
@@ -924,15 +924,15 @@ private fun ReleaseCard(
                 // An unknown kind leaves its line blank, so every card keeps the same height.
                 Text(if (group.kind == ReleaseKind.UNKNOWN) "" else group.kind.label, style = MaterialTheme.typography.labelSmall, color = universe.text.copy(alpha = .55f), maxLines = 1)
                 Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                    val button = Modifier.size(40.dp).padding(3.dp).themedChrome()
+                    val button = Modifier.size(40.dp).padding(3.dp)
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        IconButton(onNext, button) { Icon(Icons.Outlined.QueueMusic, "Lire ${group.name} ensuite", Modifier.size(17.dp)) }
+                        IconButton(onNext, button) { Icon(Icons.Outlined.QueueMusic, "Lire ${group.name} ensuite", Modifier.size(19.dp), tint = universe.accent) }
                     }
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        IconButton(onPlay, button) { Icon(Icons.Outlined.PlayArrow, "Lire ${group.name}", Modifier.size(19.dp)) }
+                        IconButton(onPlay, button.themedFrame()) { Icon(Icons.Outlined.PlayArrow, "Lire ${group.name}", Modifier.size(19.dp), tint = universe.accent) }
                     }
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        IconButton({ menu = true }, button) { Icon(Icons.Outlined.MoreVert, "Actions pour ${group.name}", Modifier.size(17.dp)) }
+                        IconButton({ menu = true }, button) { Icon(Icons.Outlined.MoreVert, "Actions pour ${group.name}", Modifier.size(19.dp), tint = universe.accent) }
                     }
                 }
             }

@@ -403,9 +403,27 @@ fun albumGroups(tracks: List<Track>, choices: CatalogChoices = CatalogChoices())
         if (identities.size <= 1) listOf(id to songs)
         else songs.groupBy { nativeAlbumArtists(it) ?: "unidentified:${it.id}" }.map { (artist, files) -> "$id:album-artists:$artist" to files }
     }
-    val editions = sources.map { (id, songs) ->
+    // Without an album-artist tag, each track artist is used instead, so every duet or "feat."
+    // became a one-track "single" of its own. Such fragments of one title join under the first
+    // credited artist, keeping that artist's usual edition id so choices made on it survive.
+    val handMade = choices.separated + choices.families.values.flatMap { it.editions }
+    fun untaggedKey(id: String, songs: List<Track>): String? {
+        if (id in handMade || id.startsWith("unidentified-album:")) return null
+        if (songs.any { it.albumArtist.isNotBlank() || it.nativeAlbumArtist.isNotBlank() || validMusicId(it.releaseId) }) return null
+        val main = ArtistCredits.parse(songs.first().artist).firstOrNull()?.name ?: return null
+        return "${songs.first().album.normalized()}\n${main.artistNameKey()}"
+    }
+    val joined = sources.groupBy { (id, songs) -> untaggedKey(id, songs) ?: id }.values.map { parts ->
+        if (parts.size == 1) Triple(parts.first().first, parts.first().second, null as String?)
+        else {
+            val largest = parts.maxByOrNull { it.second.size }!!.second.first()
+            val main = ArtistCredits.parse(largest.artist).first().name
+            Triple("${largest.albumId}:${main.normalized()}", parts.flatMap { it.second }, main as String?)
+        }
+    }
+    val editions = joined.map { (id, songs, mainArtist) ->
         val tagged = songs.map { it.releaseKind }.filter { it != ReleaseKind.UNKNOWN }.distinct().singleOrNull() ?: ReleaseKind.UNKNOWN
-        val artist = songs.first().catalogAlbumArtist
+        val artist = mainArtist ?: songs.first().catalogAlbumArtist
         val nativeCredits = songs.map { it.albumCredits }.filter { it.isNotEmpty() }.distinct().singleOrNull()
         AlbumEdition(id, songs.first().album, artist,
             songs.sortedWith(compareBy<Track> { it.discNumber }.thenBy { it.number }.thenBy { it.title.normalized() }.thenBy { it.id }),

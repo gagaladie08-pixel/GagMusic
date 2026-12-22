@@ -158,9 +158,9 @@ fun ArtistHero(
             Modifier.fillMaxWidth().padding(top = inset).height(ArtistPinnedHeight),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onBack, Modifier.themedChrome()) { GagIcon(Icons.Outlined.ArrowBack, "Retour") }
+            IconButton(onBack, Modifier.padding(6.dp).size(36.dp).themedFrame()) { GagIcon(Icons.Outlined.ArrowBack, "Retour") }
             Spacer(Modifier.weight(1f))
-            IconButton(onMenu, Modifier.themedChrome()) { GagIcon(Icons.Outlined.MoreVert, "Actions de l’artiste") }
+            IconButton(onMenu, Modifier.padding(6.dp).size(36.dp).themedFrame()) { GagIcon(Icons.Outlined.MoreVert, "Actions de l’artiste") }
         }
 
         Column(
