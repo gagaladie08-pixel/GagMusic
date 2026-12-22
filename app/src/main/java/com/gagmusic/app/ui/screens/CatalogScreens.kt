@@ -1090,7 +1090,7 @@ fun AlbumDetail(group: AlbumGroup, data: LocalData, playback: PlaybackUi, vm: Ma
     val universe = LocalUniverse.current
     val list = remember(group.id) { androidx.compose.foundation.lazy.LazyListState() }
     val hero = rememberHeroCollapse(group.id, list)
-    val cover = group.artwork.takeIf { it.isNotBlank() }
+    val cover = group.artwork?.takeIf { it.isNotBlank() }
     val facts = listOfNotNull(
         group.year.takeIf { it > 0 }?.toString(),
         plural(group.tracks.size, "titre"),
