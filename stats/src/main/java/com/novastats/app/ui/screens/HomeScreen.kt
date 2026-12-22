@@ -537,6 +537,16 @@ fun ArtistOfTheWeekCard(onOpenCharts: () -> Unit, fallbackImage: (artistName: St
     HomeSpotlightCard(portrait ?: tracks.firstOrNull()?.track?.coverUrl, artist?.name, portrait, onOpenCharts)
 }
 
+/** The picture of this week's artist, chosen exactly like [ArtistOfTheWeekCard]; null without listens. */
+@Composable
+fun rememberArtistOfTheWeekImage(fallbackImage: (artistName: String) -> String? = { null }): String? {
+    val db = (LocalContext.current.applicationContext as? NovaStatsApp)?.database ?: return null
+    val week = remember(Dates.today()) { Dates.statsRangeFor(Period.WEEKLY) }
+    val artists by remember(week) { db.artistDao().topForPeriod(week.fromIso, week.toIso, 1) }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val artist = artists.firstOrNull()?.artist ?: return null
+    return (artist.photoUrl ?: fallbackImage(artist.name))?.takeIf { it.isNotBlank() }
+}
+
 /** "En cours de lecture" when embedded: exactly what the host's mini player shows. */
 @Composable
 private fun HostNowPlayingCard() {

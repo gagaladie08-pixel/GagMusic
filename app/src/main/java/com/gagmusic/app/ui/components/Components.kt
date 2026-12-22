@@ -120,12 +120,13 @@ fun CompactPlayActions(
     modifier: Modifier = Modifier,
     playTag: String = "library_play",
     shuffleTag: String = "library_shuffle",
+    buttonModifier: Modifier = Modifier.size(44.dp),
 ) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onPlay, enabled = enabled, modifier = Modifier.size(44.dp).testTag(playTag)) {
+        IconButton(onPlay, enabled = enabled, modifier = buttonModifier.testTag(playTag)) {
             Icon(Icons.Outlined.PlayArrow, "Tout lire", Modifier.size(24.dp), tint = LocalUniverse.current.primary)
         }
-        if (onShuffle != null) IconButton(onShuffle, enabled = enabled, modifier = Modifier.size(44.dp).testTag(shuffleTag)) {
+        if (onShuffle != null) IconButton(onShuffle, enabled = enabled, modifier = buttonModifier.testTag(shuffleTag)) {
             Icon(Icons.Outlined.Shuffle, "Aléatoire", Modifier.size(21.dp), tint = LocalUniverse.current.primary)
         }
     }

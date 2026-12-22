@@ -74,9 +74,9 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
     val insights = LocalStatsInsights.current
     var periodName by rememberSaveable { mutableStateOf(preferences.getString("artist_period", PlayPeriod.ALL.name) ?: PlayPeriod.ALL.name) }
     val period = PlayPeriod.entries.firstOrNull { it.name == periodName } ?: PlayPeriod.ALL
-    val artistPlays = remember(artistList, insights, period, counts) {
+    val artistPlays = remember(artistList, insights, period, counts, sort) {
         artistList.associate { group ->
-            group.id to (insights?.artistPlays(group.name, period) ?: group.tracks.sumOf { counts.getOrDefault(it.id, 0) })
+            group.id to (insights?.artistPlays(group.name, if (sort == CatalogSort.MOST_PLAYS) period else PlayPeriod.ALL) ?: group.tracks.sumOf { counts.getOrDefault(it.id, 0) })
         }
     }
     val artistResults = remember(artistList, sort, query, artistPlays) {
@@ -104,6 +104,20 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
     // otherwise look for a common supertype that has no tracks.
     val indexTracks: List<Track> = if (artists) artistResults.flatMap { it.tracks } else albumResults.flatMap { it.tracks }
 
+    // Each of the five header buttons wears the theme's silhouette, like the player's.
+    val chrome = Modifier.size(44.dp).padding(2.dp).themedChrome()
+
+    Box(Modifier.fillMaxSize()) {
+    if (artists) {
+        // The artist of the week, endlessly taken apart and rebuilt behind the index.
+        val weekImage = com.novastats.app.ui.screens.rememberArtistOfTheWeekImage { name ->
+            tracks.firstOrNull { it.artist.equals(name, ignoreCase = true) }?.artwork
+        }
+        if (weekImage != null) {
+            PuzzleBackdrop(weekImage, playing = true, modifier = Modifier.matchParentSize())
+            Box(Modifier.matchParentSize().background(LocalUniverse.current.background.copy(alpha = .65f)))
+        }
+    }
     Column(Modifier.fillMaxSize().testTag("catalog_page")) {
         // The frame the zoning draws: the title on its own line, the figures on the next one,
         // a full-width rule, then the rows. The play and shuffle icons act on the whole index.
@@ -125,12 +139,13 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
                     onShuffle = { vm.play(indexTracks, shuffled = true) },
                     playTag = "catalog_play",
                     shuffleTag = "catalog_shuffle",
+                    buttonModifier = chrome,
                 )
-                IconButton({ searching = !searching }, Modifier.testTag("catalog_search")) {
+                IconButton({ searching = !searching }, chrome.testTag("catalog_search")) {
                     Icon(Icons.Outlined.Search, "Rechercher")
                 }
                 Box {
-                    IconButton({ sortOpen = true }, Modifier.testTag("catalog_sort")) {
+                    IconButton({ sortOpen = true }, chrome.testTag("catalog_sort")) {
                         Icon(Icons.Outlined.Sort, if (artists) "Trier par nom, titres ou écoutes" else "Trier par nom ou nombre de titres")
                     }
                     DropdownMenu(sortOpen, { sortOpen = false }) {
@@ -148,7 +163,7 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
                 IconButton({
                     columns = GridView.next(columns)
                     preferences.edit().putInt("catalog_columns_$preferenceKey", columns).apply()
-                }, Modifier.testTag("catalog_view_toggle")) {
+                }, chrome.testTag("catalog_view_toggle")) {
                     // The icon says what comes next, not what is on screen: a grid for the
                     // first step, a list once the last column count is reached.
                     Icon(
@@ -186,9 +201,9 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
             color = LocalUniverse.current.text.copy(alpha = .8f),
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 3.dp).testTag("catalog_figures"),
         )
-        if (artists && insights != null) PeriodChips(period, {
+        if (artists && insights != null && sort == CatalogSort.MOST_PLAYS) PeriodChips(period, {
             periodName = it.name; preferences.edit().putString("artist_period", it.name).apply()
-        }, Modifier.padding(horizontal = 20.dp).testTag("artist_period"))
+        }, Modifier.padding(horizontal = 20.dp).testTag("artist_period"), fill = true)
         HorizontalDivider(color = LocalUniverse.current.primary.copy(alpha = .22f))
         if (searching) SearchField(query, { query = it; selected = emptySet() }, if (artists) "Nom de l’artiste" else "Album, édition ou artiste")
         if (selected.isNotEmpty()) Row(
@@ -264,7 +279,11 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
                         ArtistGridCard(
                             name = group.name,
                             portrait = insights?.photo(group.name),
-                            badge = compactCount(if (badgeCountsPlays) plays else group.tracks.size),
+                            // The figure says what it counts: "999 écoutes", "20 titres".
+                            badge = (if (badgeCountsPlays) plays else group.tracks.size).let { figure ->
+                                val word = if (badgeCountsPlays) "écoute" else "titre"
+                                "${compactCount(figure)} $word${if (figure > 1) "s" else ""}"
+                            },
                             badgeLabel = if (badgeCountsPlays) plural(plays, "écoute") else plural(group.tracks.size, "titre"),
                             circle = cell,
                             gutter = gutter,
@@ -293,6 +312,7 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
                 }
             }
         }
+    }
     }
 
     if (grouping) GroupEditionsDialog(selectedAlbums, { grouping = false }) { original ->
@@ -1058,4 +1078,4 @@ fun AlbumDetail(group: AlbumGroup, data: LocalData, playback: PlaybackUi, vm: Ma
 
 /** "1 titre", "2 titres" — French singular, never "1 titres". */
 internal fun plural(count: Int, singular: String): String =
-    if (count <= 1) "$count $singular" else "$count ${singular}s"
+    if (count <= 1) "$count $singular" else "$count $singular${if (singular.endsWith("au")) "x" else "s"}"

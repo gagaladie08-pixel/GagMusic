@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
@@ -70,7 +71,8 @@ internal fun PuzzleBackdrop(artwork: String, playing: Boolean, modifier: Modifie
         }
     }
     val cut = cutFor(spec.id)
-    Canvas(modifier.fillMaxSize()) {
+    // Flying pieces stay inside the screen area that asked for them.
+    Canvas(modifier.fillMaxSize().clipToBounds()) {
         val bitmap = image ?: return@Canvas
         val cols = cut.columns
         val cell = max(size.width / cols, 1f)
