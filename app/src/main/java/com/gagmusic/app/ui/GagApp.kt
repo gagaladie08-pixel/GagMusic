@@ -29,7 +29,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.novastats.app.ui.navigation.NovaApp
 import com.novastats.app.ui.navigation.PendingNav
+import com.novastats.app.ui.theme.Nova
 import com.novastats.app.ui.theme.NovaStatsTheme
+import com.novastats.app.ui.theme.NovaTabGlyph
+import com.novastats.app.ui.theme.ThemedTabIcon
 import com.novastats.app.ui.theme.NovaThemes
 import com.novastats.app.ui.theme.ThemeEvents
 import com.novastats.app.ui.theme.ThemeFxHost
@@ -115,6 +118,8 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
     // so the host only adds Nova's ambience on the Stats tab, where Nova draws its own pages.
     var lastTab by rememberSaveable { mutableIntStateOf(tab) }
     LaunchedEffect(tab) { if (tab != lastTab) { lastTab = tab; ThemeEvents.tabChanged() } }
+    // Opening the full player also plays the theme's signature effect, over the player itself.
+    LaunchedEffect(playerOpen) { if (playerOpen) ThemeEvents.tabChanged() }
     val statsApp = remember(context) { context.applicationContext as com.novastats.app.NovaStatsApp }
     val statsThemeId by statsApp.settings.themeId.collectAsStateWithLifecycle(initialValue = NovaThemes.DEFAULT.id)
     val snackbar = remember { SnackbarHostState() }
@@ -200,8 +205,14 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                         itemsIndexed(mainTabs) { index, item ->
                             Column(Modifier.widthIn(min = 76.dp).selectable(selected = tab == index && route.isEmpty(), role = Role.Tab, onClick = {
                                 tab = index; route = ""; routeParent = ""; artistId = null; artistLibrary = false; albumId = null; playlistId = null
-                            }).testTag("tab_$index").padding(horizontal = 10.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                GagIcon(item.icon, tint = if (tab == index && route.isEmpty()) LocalUniverse.current.accent else LocalUniverse.current.text.copy(alpha = .6f))
+                            }).testTag("tab_$index").background(if (tab == index && route.isEmpty()) Nova.theme.primary.copy(alpha = .14f) else Color.Transparent, Nova.chipShape).padding(horizontal = 10.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                // The name under the icon already describes the tab, so the icon carries no description of its own.
+                                if (settings.effects) ThemedTabIcon(item.icon, "", selected = tab == index && route.isEmpty(), glyph = when (index) {
+                                    0 -> NovaTabGlyph.HOME
+                                    mainTabs.lastIndex -> NovaTabGlyph.STATS
+                                    else -> null
+                                })
+                                else GagIcon(item.icon, tint = if (tab == index && route.isEmpty()) LocalUniverse.current.accent else LocalUniverse.current.text.copy(alpha = .6f))
                                 Spacer(Modifier.height(4.dp)); Text(item.name, style = MaterialTheme.typography.labelSmall, color = if (tab == index && route.isEmpty()) LocalUniverse.current.accent else LocalUniverse.current.text.copy(alpha = .8f))
                             }
                         }
@@ -301,11 +312,11 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
             }
             // Same activity window and real measured viewport as the application. A second
             // edge-to-edge Dialog can report a different height/inset set on some devices.
-            if (playerOpen && current != null) FullPlayer(current, data, playable, vm, lyricsFor(current.id), automatic,
+            if (playerOpen && current != null) ThemeFxHost(Modifier.fillMaxSize(), ambient = false, active = settings.effects) { FullPlayer(current, data, playable, vm, lyricsFor(current.id), automatic,
                 onDismiss = { presentation = presentation.dismiss() }, onMenu = { menuTrack = current },
                 onTranslateLyrics = { enrichment = EnrichmentRequest(EnrichmentMode.TRANSLATE, current) }, onAdd = { addTracks = listOf(current) },
                 onEditLyrics = { editingLyrics = current }, onLyricsInfo = { lyricsInfo = current },
-                blocked = menuTrack != null || addTracks != null || editingLyrics != null || infoTrack != null || lyricsInfo != null || deleteTracks != null || enrichment != null)
+                blocked = menuTrack != null || addTracks != null || editingLyrics != null || infoTrack != null || lyricsInfo != null || deleteTracks != null || enrichment != null) }
         }
         // The queue, from the mini player: the same sheet the full player opens, so there is one
         // list of gestures to learn. A long press on the cover is the smallest possible door.

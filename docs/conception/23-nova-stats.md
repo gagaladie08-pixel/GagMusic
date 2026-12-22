@@ -80,6 +80,7 @@ changement d'onglet (`ThemeEvents.tabChanged()`).
 - GagMusic garde son propre fond animé : l'hôte n'ajoute le voile d'ambiance de Nova que sur l'onglet Stats.
 - Un hôte placé dans un autre hôte ne fait rien : l'onglet Stats (qui a déjà le sien) n'a pas d'effets doublés.
 - Le réglage « effets » de l'apparence coupe tout (`active = false`), sans changer la structure de l'écran.
-- Pas encore concerné : le lecteur plein écran et la barre de navigation du bas (les glyphes de navigation de Nova
-  sont internes à son module).
+- Le lecteur plein écran a son propre hôte (sans voile d'ambiance) : l'effet se joue à son ouverture.
+- La barre du bas utilise `ThemedTabIcon` de Nova (icônes habillées et animées selon le thème ; glyphes dessinés pour
+  Accueil et Stats) et surligne l'onglet choisi avec la forme du thème. Effets désactivés : anciennes icônes.
 
