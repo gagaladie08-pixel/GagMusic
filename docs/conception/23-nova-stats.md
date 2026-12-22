@@ -87,3 +87,11 @@ changement d'onglet (`ThemeEvents.tabChanged()`).
 - La barre du bas utilise `ThemedTabIcon` de Nova (icônes habillées et animées selon le thème ; glyphes dessinés pour
   Accueil et Stats) et surligne l'onglet choisi avec la forme du thème. Effets désactivés : anciennes icônes.
 
+## Stats intégré : sans détection, avec l'apparence de Nova partout (0.8.24)
+
+- `NovaHost.embedded` retire la détection : bandeaux, pages de réglages, services et récepteurs. Les écoutes viennent
+  seulement de GagMusic, et « En cours de lecture » montre ce que montre le mini-player.
+- Sur l'onglet Stats, l'en-tête GagStats est le seul ; ailleurs GagMusic porte le même en-tête (`BrandBar`).
+- `GagTheme` appelle `novaColorScheme`, `novaTypography` et `novaShapes` : mêmes couleurs, mêmes textes et mêmes
+  formes que Stats. Cartes, titres, icônes et barre d'onglets suivent le même style.
+

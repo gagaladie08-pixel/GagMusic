@@ -128,7 +128,11 @@ private val timeFmt: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Lo
  * date · heure repoussées à droite, 🔍 recherche globale.
  */
 @Composable
-fun BrandBar(onSearch: () -> Unit) {
+fun BrandBar(
+    onSearch: () -> Unit = {},
+    title: String = com.novastats.app.NovaHost.brandName,
+    actions: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)? = null,
+) {
     val theme = Nova.theme
     val fonts = LocalNovaFonts.current
     var now by remember { mutableStateOf(LocalDateTime.now()) }
@@ -180,15 +184,16 @@ fun BrandBar(onSearch: () -> Unit) {
             val titleColors = if (pride) NovaColors.PrideCycle else listOf(theme.primary, theme.accent, Color.White, theme.accent, theme.primary)
             val w = 900f
             Text(
-                com.novastats.app.NovaHost.brandName,
+                title,
                 style = TextStyle(
-                    fontFamily = fonts.title, fontWeight = FontWeight.Black, fontSize = 27.sp, letterSpacing = 2.5.sp,
+                    fontFamily = fonts.title, fontWeight = FontWeight.Black, fontSize = if (actions != null) 22.sp else 27.sp, letterSpacing = if (actions != null) 1.sp else 2.5.sp,
                     brush = Brush.linearGradient(titleColors, start = Offset(shimmer * w * 2 - w, 0f), end = Offset(shimmer * w * 2, 0f), tileMode = TileMode.Mirror),
                     shadow = Shadow(theme.primary.copy(alpha = 0.75f), Offset(0f, 0f), blurRadius = 18f)
                 ),
                 maxLines = 1, softWrap = false, overflow = TextOverflow.Clip,
                 modifier = Modifier.weight(1f)
             )
+            if (actions != null) actions() else {
             // ── Date · heure, repoussées à droite, compactes
             Column(horizontalAlignment = Alignment.End) {
                 Text(now.format(timeFmt), color = theme.text, fontWeight = FontWeight.Black, fontSize = 15.sp, letterSpacing = 1.sp, maxLines = 1, lineHeight = 16.sp)
@@ -202,6 +207,7 @@ fun BrandBar(onSearch: () -> Unit) {
                     .border(1.dp, Color.White.copy(alpha = 0.55f), CircleShape).clickable(onClick = onSearch),
                 contentAlignment = Alignment.Center
             ) { Icon(Icons.Default.Search, contentDescription = "Rechercher dans l'app", tint = Color.White, modifier = Modifier.size(22.dp)) }
+            }
         }
         // ── Liseré : fin trait lumineux primary → accent (ou ruban des 7 drapeaux pour Survivor)
         if (pride) PrideRibbon() else Box(Modifier.fillMaxWidth().height(1.5.dp).background(Brush.horizontalGradient(listOf(Color.Transparent, theme.primary, theme.accent, Color.Transparent))))

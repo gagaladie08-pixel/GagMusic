@@ -96,8 +96,8 @@ fun novaTypography(fonts: NovaFontSet, theme: NovaTheme): Typography {
     )
 }
 
-@Composable
-fun NovaStatsTheme(theme: NovaTheme = NovaThemes.DEFAULT, content: @Composable () -> Unit) {
+/** The Material colour scheme of a theme. Public so the host application dresses exactly like Stats. */
+fun novaColorScheme(theme: NovaTheme): androidx.compose.material3.ColorScheme {
     val onPrimary = if (theme.primary.luminance() > 0.5f) Color.Black else Color.White
     val scheme = if (theme.isLight) {
         lightColorScheme(
@@ -120,22 +120,31 @@ fun NovaStatsTheme(theme: NovaTheme = NovaThemes.DEFAULT, content: @Composable (
             outline = theme.textSecondary.copy(alpha = 0.4f)
         )
     }
+    return scheme
+}
+
+/** The Material shapes of a theme, shared with the host application. */
+fun novaShapes(theme: NovaTheme): Shapes {
+    val r = theme.cornerDp.toFloat()
+    return Shapes(
+        extraSmall = shapeFor(theme, (r / 4f).coerceAtLeast(1f)),
+        small = shapeFor(theme, (r / 2f).coerceAtLeast(2f)),
+        medium = shapeFor(theme, r.coerceAtLeast(2f) * 0.75f),
+        large = shapeFor(theme, r.coerceAtLeast(2f)),
+        extraLarge = shapeFor(theme, r.coerceAtLeast(2f) * 1.5f)
+    )
+}
+
+@Composable
+fun NovaStatsTheme(theme: NovaTheme = NovaThemes.DEFAULT, content: @Composable () -> Unit) {
+    val scheme = novaColorScheme(theme)
     val ctx = LocalContext.current
     val online = remember { NovaFonts.isProviderAvailable(ctx) }
     val fonts = remember(theme.titleFont, theme.bodyFont, online) {
         NovaFontSet(NovaFonts.family(theme.titleFont, online), NovaFonts.family(theme.bodyFont, online))
     }
     val typography = remember(fonts, theme.id) { novaTypography(fonts, theme) }
-    val r = theme.cornerDp.toFloat()
-    val shapes = remember(theme.id) {
-        Shapes(
-            extraSmall = shapeFor(theme, (r / 4f).coerceAtLeast(1f)),
-            small = shapeFor(theme, (r / 2f).coerceAtLeast(2f)),
-            medium = shapeFor(theme, r.coerceAtLeast(2f) * 0.75f),
-            large = shapeFor(theme, r.coerceAtLeast(2f)),
-            extraLarge = shapeFor(theme, r.coerceAtLeast(2f) * 1.5f)
-        )
-    }
+    val shapes = remember(theme.id) { novaShapes(theme) }
     CompositionLocalProvider(LocalNovaTheme provides theme, LocalNovaFonts provides fonts) {
         MaterialTheme(colorScheme = scheme, typography = typography, shapes = shapes, content = content)
     }

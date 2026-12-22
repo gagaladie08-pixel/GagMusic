@@ -1,6 +1,12 @@
 @file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 package com.gagmusic.app.ui.components
 
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import com.novastats.app.ui.theme.Nova
+import com.novastats.app.ui.theme.isPride
+import com.novastats.app.ui.theme.prideBorder
+import com.novastats.app.ui.theme.rememberPrideSweep
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -43,39 +49,23 @@ import kotlin.math.abs
 
 @Composable
 fun GagIcon(image: ImageVector, description: String? = null, modifier: Modifier = Modifier, tint: Color = LocalUniverse.current.text) {
-    val spec = LocalUniverse.current
+    // As in Stats: the plain pictogram, with no drawn frame around it.
     Box(modifier.size(26.dp), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.matchParentSize()) {
-            val c = spec.accent.copy(alpha = .45f)
-            when (spec.icons) {
-                IconStyle.HUD, IconStyle.FRAME -> {
-                    val d = size.width * .2f
-                    listOf(Offset.Zero, Offset(size.width, 0f), Offset(0f, size.height), Offset(size.width, size.height)).forEach { p ->
-                        val sx = if (p.x == 0f) 1 else -1
-                        val sy = if (p.y == 0f) 1 else -1
-                        drawLine(c, p, p + Offset(sx * d, 0f), 1.dp.toPx())
-                        drawLine(c, p, p + Offset(0f, sy * d), 1.dp.toPx())
-                    }
-                }
-                IconStyle.ROUND, IconStyle.BUBBLE, IconStyle.HALO -> drawCircle(c.copy(alpha = .22f), style = Stroke(1.dp.toPx()))
-                IconStyle.GEOMETRIC, IconStyle.PRISM, IconStyle.CRYSTAL -> {
-                    val p = Path().apply { moveTo(size.width / 2, 0f); lineTo(size.width, size.height / 2); lineTo(size.width / 2, size.height); lineTo(0f, size.height / 2); close() }
-                    drawPath(p, c.copy(alpha = .3f), style = Stroke(1.dp.toPx()))
-                }
-                IconStyle.ROYAL, IconStyle.SOLAR, IconStyle.STAGE -> drawCircle(c, 1.5.dp.toPx(), Offset(size.width / 2, 0f))
-                IconStyle.METAL, IconStyle.SHARP -> drawLine(c, Offset(0f, size.height), Offset(size.width * .3f, size.height), 2.dp.toPx())
-            }
-        }
-        Icon(image, description, tint = tint, modifier = Modifier.fillMaxSize().padding(3.dp))
+        Icon(image, description, tint = tint, modifier = Modifier.fillMaxSize().padding(1.dp))
     }
 }
 
 @Composable
 fun GagCard(modifier: Modifier = Modifier, selected: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    // Nova's card: its shape and surface, and the turning flag border of the Survivor theme.
     val t = LocalUniverse.current
-    Surface(modifier, shape = universeShape(t), color = t.surface.copy(alpha = .96f), border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) t.accent else t.primary.copy(alpha = .23f))) {
-        Column(content = content)
-    }
+    val pride = if (Nova.isPride) Modifier.prideBorder(Nova.cardShape, rememberPrideSweep()) else Modifier
+    Card(
+        modifier = modifier.then(pride),
+        shape = Nova.cardShape,
+        colors = CardDefaults.cardColors(containerColor = Nova.theme.surface),
+        border = if (selected) BorderStroke(2.dp, t.accent) else null,
+    ) { content() }
 }
 
 @Composable
@@ -97,9 +87,9 @@ fun Artwork(uri: String?, title: String, modifier: Modifier = Modifier, round: B
 fun PageTitle(title: String, subtitle: String, modifier: Modifier = Modifier, actions: @Composable RowScope.() -> Unit = {}) {
     Row(modifier.fillMaxWidth().padding(start = 20.dp, end = 10.dp, top = 18.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(title, modifier = Modifier.testTag("page_title"), style = MaterialTheme.typography.headlineMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(title, modifier = Modifier.testTag("page_title"), style = MaterialTheme.typography.headlineSmall, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(5.dp))
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = LocalUniverse.current.text.copy(alpha = .8f))
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Nova.theme.textSecondary)
         }
         actions()
     }

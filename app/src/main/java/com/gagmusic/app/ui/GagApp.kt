@@ -1,6 +1,8 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package com.gagmusic.app.ui
 
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clip
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.spring
@@ -30,6 +32,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.novastats.app.ui.navigation.NovaApp
 import com.novastats.app.ui.navigation.PendingNav
 import com.novastats.app.ui.theme.Nova
+import com.novastats.app.ui.theme.isPride
 import com.novastats.app.ui.theme.NovaStatsTheme
 import com.novastats.app.ui.theme.NovaTabGlyph
 import com.novastats.app.ui.theme.ThemedTabIcon
@@ -184,21 +187,12 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
             Scaffold(modifier = if (playerOpen && current != null) Modifier.clearAndSetSemantics {} else Modifier,
                 containerColor = Color.Transparent, snackbarHost = { SnackbarHost(snackbar) }, topBar = {
                 // On the Stats tab its own header (GagStats) is the only one.
-                if (!(tab == mainTabs.lastIndex && route.isEmpty())) Column(Modifier.statusBarsPadding()) {
-                    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        GagIcon(Icons.Outlined.GraphicEq, modifier = Modifier.size(33.dp), tint = LocalUniverse.current.accent)
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("GagMusic", style = MaterialTheme.typography.titleLarge)
-                            Text("LOCAL / ${settings.universe.name.uppercase()}", style = MaterialTheme.typography.labelSmall, color = LocalUniverse.current.accent, maxLines = 1)
-                        }
-                        IconButton({ routeParent = ""; route = "themes" }) { GagIcon(Icons.Outlined.Palette, "Choisir le thème") }
-                        IconButton({ routeParent = ""; route = "settings" }) { GagIcon(Icons.Outlined.Settings, "Réglages") }
-                    }
-                    HorizontalDivider(color = LocalUniverse.current.primary.copy(alpha = .2f))
+                if (!(tab == mainTabs.lastIndex && route.isEmpty())) com.novastats.app.ui.navigation.BrandBar(title = "GAGMUSIC") {
+                    IconButton({ routeParent = ""; route = "themes" }) { GagIcon(Icons.Outlined.Palette, "Choisir le thème", tint = LocalUniverse.current.accent) }
+                    IconButton({ routeParent = ""; route = "settings" }) { GagIcon(Icons.Outlined.Settings, "Réglages", tint = LocalUniverse.current.accent) }
                 }
             }, bottomBar = {
-                Column(Modifier.navigationBarsPadding().background(LocalUniverse.current.background)) {
+                Column(Modifier.background(Nova.theme.surface).navigationBarsPadding()) {
                     val current = playable.firstOrNull { it.id == playback.currentId }
                     if (current != null && !playerOpen) MiniPlayer(
                         track = current, vm = vm,
@@ -214,13 +208,16 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                                 tab = index; route = ""; routeParent = ""; artistId = null; artistLibrary = false; albumId = null; playlistId = null
                             }).testTag("tab_$index").background(if (tab == index && route.isEmpty()) Nova.theme.primary.copy(alpha = .14f) else Color.Transparent, Nova.chipShape).padding(horizontal = 10.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                 // The name under the icon already describes the tab, so the icon carries no description of its own.
-                                if (settings.effects) ThemedTabIcon(item.icon, "", selected = tab == index && route.isEmpty(), glyph = when (index) {
+                                ThemedTabIcon(item.icon, "", selected = tab == index && route.isEmpty(), glyph = when (index) {
                                     0 -> NovaTabGlyph.HOME
                                     mainTabs.lastIndex -> NovaTabGlyph.STATS
                                     else -> null
                                 })
-                                else GagIcon(item.icon, tint = if (tab == index && route.isEmpty()) LocalUniverse.current.accent else LocalUniverse.current.text.copy(alpha = .6f))
-                                Spacer(Modifier.height(4.dp)); Text(item.name, style = MaterialTheme.typography.labelSmall, color = if (tab == index && route.isEmpty()) LocalUniverse.current.accent else LocalUniverse.current.text.copy(alpha = .8f))
+                                Text(item.name, maxLines = 1, style = MaterialTheme.typography.labelSmall, color = if (tab == index && route.isEmpty()) Nova.theme.primary else Nova.theme.textSecondary)
+                                if (tab == index && route.isEmpty() && Nova.isPride) Box(
+                                    Modifier.padding(top = 2.dp).width(42.dp).height(2.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
+                                        .background(Brush.horizontalGradient(com.novastats.app.ui.theme.NovaColors.PrideCycle))
+                                )
                             }
                         }
                     }

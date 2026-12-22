@@ -48,8 +48,9 @@ fun UniverseBackdrop(modifier: Modifier = Modifier, novaAmbience: Boolean = fals
         val w = size.width
         val h = size.height
         drawRect(spec.background)
-        drawRect(Brush.radialGradient(listOf(spec.glow.copy(alpha = .14f), Color.Transparent), center = Offset(w * .9f, h * .12f), radius = w * 1.1f))
+        // Stats pages are a flat background under the ambience: the same here.
         if (plain) return@Canvas
+        drawRect(Brush.radialGradient(listOf(spec.glow.copy(alpha = .14f), Color.Transparent), center = Offset(w * .9f, h * .12f), radius = w * 1.1f))
         fun diamond(x: Float, y: Float, r: Float, color: Color, filled: Boolean = false) {
             val p = Path().apply { moveTo(x, y - r); lineTo(x + r, y); lineTo(x, y + r); lineTo(x - r, y); close() }
             if (filled) drawPath(p, color) else drawPath(p, color, style = Stroke(1.dp.toPx()))

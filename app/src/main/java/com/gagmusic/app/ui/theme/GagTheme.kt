@@ -5,15 +5,11 @@ import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
-import androidx.compose.material3.Typography
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -25,6 +21,9 @@ import org.json.JSONArray
 import com.novastats.app.ui.theme.LocalNovaFonts
 import com.novastats.app.ui.theme.LocalNovaTheme
 import com.novastats.app.ui.theme.NovaFontSet
+import com.novastats.app.ui.theme.novaColorScheme
+import com.novastats.app.ui.theme.novaShapes
+import com.novastats.app.ui.theme.novaTypography
 import org.json.JSONObject
 
 val LocalUniverse = staticCompositionLocalOf { themeCatalog.first() }
@@ -77,38 +76,21 @@ fun onColor(color: Color): Color = if (color.luminance() > 0.179f) Color.Black e
 fun GagTheme(spec: ThemeSpec, effects: Boolean = true, content: @Composable () -> Unit) {
     val title = FontFamily(Font(fontResources.getValue(spec.titleFont)))
     val body = FontFamily(Font(fontResources.getValue(spec.bodyFont)))
-    val scheme = if (spec.background.luminance() > .5f) lightColorScheme() else darkColorScheme()
-    val colors = scheme.copy(
-        primary = spec.primary, onPrimary = onColor(spec.primary), primaryContainer = spec.surface, onPrimaryContainer = spec.text,
-        secondary = spec.secondary, onSecondary = onColor(spec.secondary), secondaryContainer = spec.surface, onSecondaryContainer = spec.text,
-        tertiary = spec.accent, onTertiary = onColor(spec.accent), background = spec.background, onBackground = spec.text,
-        surface = spec.surface, onSurface = spec.text, surfaceVariant = spec.surface, onSurfaceVariant = spec.text,
-        outline = spec.secondaryText.copy(alpha = .6f), outlineVariant = spec.primary.copy(alpha = .2f),
-        surfaceContainer = spec.surface, surfaceContainerLow = spec.surface, surfaceContainerHigh = spec.surface,
-        surfaceContainerHighest = spec.surface, inverseSurface = spec.text, inverseOnSurface = spec.background,
-    )
-    val typography = Typography(
-        displaySmall = TextStyle(fontFamily = title, fontSize = 30.sp, lineHeight = 38.sp),
-        headlineLarge = TextStyle(fontFamily = title, fontSize = 28.sp, lineHeight = 36.sp),
-        headlineMedium = TextStyle(fontFamily = title, fontSize = 23.sp, lineHeight = 31.sp),
-        headlineSmall = TextStyle(fontFamily = title, fontSize = 21.sp, lineHeight = 29.sp),
-        titleLarge = TextStyle(fontFamily = title, fontSize = 19.sp, lineHeight = 27.sp),
-        titleMedium = TextStyle(fontFamily = body, fontWeight = FontWeight.Bold, fontSize = 18.sp, lineHeight = 25.sp),
-        titleSmall = TextStyle(fontFamily = body, fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 23.sp),
-        bodyLarge = TextStyle(fontFamily = body, fontSize = 18.sp, lineHeight = 26.sp),
-        bodyMedium = TextStyle(fontFamily = body, fontSize = 16.sp, lineHeight = 23.sp),
-        bodySmall = TextStyle(fontFamily = body, fontSize = 14.sp, lineHeight = 21.sp),
-        labelLarge = TextStyle(fontFamily = body, fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 22.sp),
-        labelMedium = TextStyle(fontFamily = body, fontWeight = FontWeight.Bold, fontSize = 13.sp, lineHeight = 18.sp),
-        labelSmall = TextStyle(fontFamily = body, fontSize = 12.sp, lineHeight = 17.sp),
-    )
-    val shape = universeShape(spec)
     // The same universe, described the way Nova describes it, so any screen can use Nova's effects and components.
     val nova = androidx.compose.runtime.remember(spec) { ThemeLink.novaTheme(spec) }
+    // Colours, type and shapes come from the very functions the Stats tab uses. GagMusic's screens highlight with
+    // "accent" where Nova highlights with its primary colour, so here the accent is the primary.
+    val shown = androidx.compose.runtime.remember(spec) { spec.copy(palette = spec.palette.toMutableList().also { it[7] = it[0] }) }
+    val fonts = NovaFontSet(title, body)
     CompositionLocalProvider(
-        LocalUniverse provides spec, LocalEffects provides effects, androidx.compose.material3.LocalContentColor provides spec.text,
-        LocalNovaTheme provides nova, LocalNovaFonts provides NovaFontSet(title, body),
+        LocalUniverse provides shown, LocalEffects provides effects, androidx.compose.material3.LocalContentColor provides spec.text,
+        LocalNovaTheme provides nova, LocalNovaFonts provides fonts,
     ) {
-        MaterialTheme(colorScheme = colors, typography = typography, shapes = Shapes(shape, shape, shape, shape, shape), content = content)
+        // Menus, sheets and tonal buttons take the theme surface instead of Material's default violet-grey.
+        val scheme = novaColorScheme(nova).copy(
+            primaryContainer = nova.surface, onPrimaryContainer = nova.text, secondaryContainer = nova.surface, onSecondaryContainer = nova.text,
+            surfaceContainer = nova.surface, surfaceContainerLow = nova.surface, surfaceContainerHigh = nova.surface, surfaceContainerHighest = nova.surface,
+        )
+        MaterialTheme(colorScheme = scheme, typography = novaTypography(fonts, nova), shapes = novaShapes(nova), content = content)
     }
 }
