@@ -31,6 +31,8 @@ import com.novastats.app.ui.navigation.NovaApp
 import com.novastats.app.ui.navigation.PendingNav
 import com.novastats.app.ui.theme.NovaStatsTheme
 import com.novastats.app.ui.theme.NovaThemes
+import com.novastats.app.ui.theme.ThemeEvents
+import com.novastats.app.ui.theme.ThemeFxHost
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gagmusic.app.PartyViewModel
 import com.gagmusic.app.PartyViewModelFactory
@@ -109,6 +111,10 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
     LaunchedEffect(pendingStatsNav) {
         if (pendingStatsNav != null) { tab = mainTabs.lastIndex; route = ""; routeParent = "" }
     }
+    // Nova's signature effects (glitch, curtain, flash...) play when the tab changes. GagMusic keeps its own backdrop,
+    // so the host only adds Nova's ambience on the Stats tab, where Nova draws its own pages.
+    var lastTab by rememberSaveable { mutableIntStateOf(tab) }
+    LaunchedEffect(tab) { if (tab != lastTab) { lastTab = tab; ThemeEvents.tabChanged() } }
     val statsApp = remember(context) { context.applicationContext as com.novastats.app.NovaStatsApp }
     val statsThemeId by statsApp.settings.themeId.collectAsStateWithLifecycle(initialValue = NovaThemes.DEFAULT.id)
     val snackbar = remember { SnackbarHostState() }
@@ -203,6 +209,7 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                 }
             }) { padding ->
                 Box(Modifier.fillMaxSize().padding(padding)) {
+                    ThemeFxHost(Modifier.fillMaxSize(), ambient = tab == mainTabs.lastIndex && route.isEmpty(), active = settings.effects) {
                     when (route) {
                         "themes" -> AppearanceScreen(settings, vm.themes, ::goBack) { route = "custom" }
                         "custom" -> CustomThemeScreen(settings, vm.themes, ::goBack)
@@ -288,6 +295,7 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                                 }
                             }
                         }
+                    }
                     }
                 }
             }

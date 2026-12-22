@@ -69,3 +69,17 @@ pour un préréglage, thème Nova construit pour un thème personnalisé). `GagT
 et `LocalNovaFonts`, avec les polices locales de GagMusic : n'importe quel écran peut donc utiliser les effets,
 formes et graphiques de Nova sans changer de moteur. L'onglet Stats prend le thème personnalisé de GagMusic quand
 il est choisi. Un test garde les deux catalogues identiques.
+
+### Étape 3 : les effets de Nova dans GagMusic (début)
+
+`ThemeFxHost` (Nova) entoure maintenant le contenu des pages et des onglets de GagMusic. Il apporte les effets
+signature de chaque thème : glitch et scanlines (Cyber Nova), rideau (Velvet Stage), flash noir et blanc au toucher
+(Pink Venom), bulles (Pink Y2K), paillettes (Rainbow Pop), confettis (Survivor), etc. Ils se déclenchent à chaque
+changement d'onglet (`ThemeEvents.tabChanged()`).
+
+- GagMusic garde son propre fond animé : l'hôte n'ajoute le voile d'ambiance de Nova que sur l'onglet Stats.
+- Un hôte placé dans un autre hôte ne fait rien : l'onglet Stats (qui a déjà le sien) n'a pas d'effets doublés.
+- Le réglage « effets » de l'apparence coupe tout (`active = false`), sans changer la structure de l'écran.
+- Pas encore concerné : le lecteur plein écran et la barre de navigation du bas (les glyphes de navigation de Nova
+  sont internes à son module).
+

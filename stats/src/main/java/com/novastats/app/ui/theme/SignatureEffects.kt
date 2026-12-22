@@ -57,11 +57,21 @@ import kotlin.random.Random
  * Les effets continus (bulles, paillettes, pulsation, scanlines) sont volontairement légers.
  * ===================================================================================== */
 
-/** Hôte des effets : à poser autour du contenu principal (NavHost). Capture aussi les taps (pass Initial, sans consommer). */
+/** Vrai quand un hôte d'effets englobe déjà ce contenu : un hôte imbriqué ne fait alors rien (pas d'effets doublés). */
+private val LocalFxNested = androidx.compose.runtime.staticCompositionLocalOf { false }
+
+/**
+ * Hôte des effets : à poser autour du contenu principal (NavHost). Capture aussi les taps (pass Initial, sans consommer).
+ *
+ * @param ambient dessine aussi le voile d'ambiance du thème. À désactiver quand l'application a déjà son propre fond animé.
+ * @param active  coupe tous les effets (réglage « effets » désactivé) sans changer la structure du contenu.
+ * Un hôte placé dans un autre hôte ne fait que poser son contenu : les effets ne sont jamais appliqués deux fois.
+ */
 @Composable
-fun ThemeFxHost(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+fun ThemeFxHost(modifier: Modifier = Modifier, ambient: Boolean = true, active: Boolean = true, content: @Composable () -> Unit) {
+    if (LocalFxNested.current) { Box(modifier) { content() }; return }
     val theme = Nova.theme
-    val fx = rememberContentFx(theme)
+    val fx = rememberContentFx(theme, active)
     Box(
         modifier
             .pointerInput(theme.signature) {
@@ -84,12 +94,14 @@ fun ThemeFxHost(modifier: Modifier = Modifier, content: @Composable () -> Unit) 
                 } else drawContent()
             }
     ) {
-        content()
-        // Survivor : voile de drapeaux + cœurs flottants par-dessus chaque onglet / page / sous-page
-        if (theme.id == "survivor") PrideVeil(Modifier.fillMaxSize())
-        // Autres thèmes : animation d'ambiance liée à l'univers du thème (onglets principaux uniquement)
-        else ThemeAmbient(theme, Modifier.fillMaxSize())
-        ThemeSignatureOverlay(theme, Modifier.fillMaxSize())
+        androidx.compose.runtime.CompositionLocalProvider(LocalFxNested provides true) { content() }
+        if (active) {
+            // Survivor : voile de drapeaux + cœurs flottants par-dessus chaque onglet / page / sous-page
+            if (ambient && theme.id == "survivor") PrideVeil(Modifier.fillMaxSize())
+            // Autres thèmes : animation d'ambiance liée à l'univers du thème (onglets principaux uniquement)
+            else if (ambient) ThemeAmbient(theme, Modifier.fillMaxSize())
+            ThemeSignatureOverlay(theme, Modifier.fillMaxSize())
+        }
     }
 }
 
@@ -102,12 +114,13 @@ class ContentFx {
 }
 
 @Composable
-private fun rememberContentFx(theme: NovaTheme): ContentFx {
+private fun rememberContentFx(theme: NovaTheme, active: Boolean = true): ContentFx {
     val fx = remember { ContentFx() }
     val tab = ThemeEvents.tabTick
     val tap = ThemeEvents.tapTick
-    // Reset quand le thème change
-    LaunchedEffect(theme.id) { fx.dx = 0f; fx.dy = 0f; fx.alpha = 1f; fx.saturation = 1f }
+    // Reset quand le thème change (ou quand les effets sont coupés)
+    LaunchedEffect(theme.id, active) { fx.dx = 0f; fx.dy = 0f; fx.alpha = 1f; fx.saturation = 1f }
+    if (!active) return fx
     when (theme.signature) {
         Signature.BW_FLASH -> {
             // N&B instantané → couleur en 150 ms (ease-out-expo)
