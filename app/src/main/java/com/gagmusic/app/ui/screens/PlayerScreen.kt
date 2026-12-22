@@ -325,12 +325,14 @@ fun FullPlayer(track: Track, data: LocalData, tracks: List<Track>, vm: MainViewM
                         }
                     }
                     if (showFrench && saved.frenchSource.startsWith("Google Translate")) GoogleTranslationAttribution()
-                } else if (immersive) ImmersiveLyrics(track.title, track.artist, timed, active, playback.position, playback.playing) {
-                    controls = true; lastTouch = System.currentTimeMillis()
-                } else PlayerCoverPage(track, controls, compact, lyricWindow(timed, active),
+                } else if (immersive) Spacer(Modifier.fillMaxSize())
+                else PlayerCoverPage(track, controls, compact, lyricWindow(timed, active),
                     text.isBlank() && automatic.trackId == track.id && automatic.status == com.gagmusic.app.enrichment.AutoLyricStatus.LOADING,
                     track.id in data.favorites, onReveal = { controls = true; lastTouch = System.currentTimeMillis() },
                     onFavorite = { vm.favorite(track) }, onAdd = onAdd, onLyrics = { lyricsPage = true }, onEditLyrics = onEditLyrics)
+            }
+            if (immersive) ImmersiveLyrics(track.title, track.artist, timed, active, playback.position, playback.playing) {
+                controls = true; lastTouch = System.currentTimeMillis()
             }
         }
         if (repeatTimes) RepeatTimesDialog(playback.repeatTimes, onDismiss = { repeatTimes = false }) { times ->

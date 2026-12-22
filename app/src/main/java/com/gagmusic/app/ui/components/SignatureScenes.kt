@@ -55,11 +55,12 @@ internal fun SignatureScene(velvet: Boolean, title: String, artist: String, line
     val energy = if (effects) AudioTap.energy else 0f
     val time = if (effects) now / 1000f else 0f
     val font = MaterialTheme.typography.titleLarge.fontFamily
+    val art = if (velvet) null else rememberAngelArt()
     Box(Modifier.fillMaxSize().testTag("immersive_lyrics").clickable(onClick = onReveal)) {
         Canvas(Modifier.fillMaxSize()) {
-            if (velvet) velvetStage(chorus, section, time, energy) else angelStage(chorus, section, time, energy)
+            if (velvet) velvetStage(chorus, section, time, energy) else angelStage(art!!, chorus, section, time, energy)
         }
-        Column(Modifier.align(Alignment.TopCenter).padding(top = 24.dp).background(Color.Black.copy(alpha = .7f))
+        Column(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp).background(Color.Black.copy(alpha = .7f))
             .padding(horizontal = 14.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = Cream, maxLines = 1,
                 modifier = Modifier.testTag("immersive_title"))
@@ -69,13 +70,15 @@ internal fun SignatureScene(velvet: Boolean, title: String, artist: String, line
         val words = Regex("\\S+").findAll(line.text).toList()
         val span = ((nextAt - line.timeMs) * .7f).coerceIn(300f, 4000f)
         val base = (if (words.size <= 5) 50 else if (words.size <= 11) 38 else 29) + if (chorus) 4 else 0
-        FlowRow(Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 24.dp).graphicsLayer {
-            alpha = 1f - leaving
+        FlowRow(Modifier.align(if (velvet) Alignment.Center else androidx.compose.ui.BiasAlignment(0f, .4f)).fillMaxWidth().padding(horizontal = 24.dp).graphicsLayer {
+            alpha = 1f - leaving * .6f
             translationY = leaving * (if (velvet) -90f else 120f)
         }, horizontalArrangement = Arrangement.Center) {
             words.forEachIndexed { index, word ->
                 val real = line.words.firstOrNull { word.range.first < it.endChar && word.range.last >= it.startChar }
-                val start = real?.startMs ?: (line.timeMs + (span * word.range.first / line.text.length).toLong())
+                val start = (real?.startMs ?: (line.timeMs + (span * word.range.first / line.text.length).toLong()))
+                    .coerceIn(line.timeMs, line.timeMs + span.toLong())
+                val shown = if (chorus) word.value.uppercase() else word.value
                 val end = real?.endMs ?: (start + (span * (word.value.length + 1) / line.text.length).toLong())
                 val t = if (effects) ((now - start) / 280f).coerceIn(0f, 1f) else 1f
                 val singing = now in start until end
@@ -87,11 +90,11 @@ internal fun SignatureScene(velvet: Boolean, title: String, artist: String, line
                 // Velvet chorus: the marquee lights the word letter by letter.
                 val lit = if (velvet && chorus && effects) (((now - start) / 60).toInt()).coerceIn(0, word.value.length) else word.value.length
                 val text = buildAnnotatedString {
-                    append(word.value.take(lit))
-                    withStyle(SpanStyle(color = color.copy(alpha = .15f), shadow = Shadow(Color.Transparent))) { append(word.value.drop(lit)) }
+                    append(shown.take(lit))
+                    withStyle(SpanStyle(color = color.copy(alpha = .15f), shadow = Shadow(Color.Transparent))) { append(shown.drop(lit)) }
                 }
                 val size = if (word.value.length > 8) base * 8 / word.value.length.coerceAtMost(18) else base
-                Text(if (chorus) text.toUpperCase() else text,
+                Text(text,
                     style = TextStyle(color = color, fontFamily = font, fontSize = size.sp, lineHeight = (size * 1.3f).sp,
                         textAlign = TextAlign.Center,
                         shadow = if (chorus || singing) Shadow(if (velvet) Color(0xFFFF8C00) else if (color == Red) Color.Black else Red, Offset(0f, 0f), 30f)
@@ -112,11 +115,6 @@ internal fun SignatureScene(velvet: Boolean, title: String, artist: String, line
             }
         }
     }
-}
-
-private fun AnnotatedString.toUpperCase() = buildAnnotatedString {
-    append(this@toUpperCase.text.uppercase().take(this@toUpperCase.length))
-    this@toUpperCase.spanStyles.forEach { addStyle(it.item, it.start, it.end) }
 }
 
 private fun DrawScope.velvetStage(chorus: Boolean, section: Float, time: Float, energy: Float) {
@@ -170,54 +168,3 @@ private fun DrawScope.velvetStage(chorus: Boolean, section: Float, time: Float, 
     for (i in 0..5) drawArc(Gold, 0f, 180f, false, Offset(w * i / 5f - w / 10f, -w / 10f), Size(w / 5f, w / 5f), style = Stroke(2.dp.toPx()))
 }
 
-private fun DrawScope.angelStage(chorus: Boolean, section: Float, time: Float, energy: Float) {
-    val w = size.width
-    val h = size.height
-    if (!chorus) {
-        // Heaven side: soft shade, a breathing halo above the words.
-        drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = .22f), Color.Black.copy(alpha = .55f), Color.Black.copy(alpha = .75f))))
-        val ring = Size(w * .46f, w * .12f)
-        val at = Offset((w - ring.width) / 2, h * .24f + sin(time * 1.5f) * 12f)
-        drawOval(Color.White.copy(alpha = .25f), at, ring, style = Stroke(18.dp.toPx() * (1f + energy)))
-        drawOval(Color.White, at, ring, style = Stroke(3.dp.toPx()))
-    } else {
-        drawRect(Color.Black.copy(alpha = .6f))
-        drawRect(Brush.radialGradient(listOf(Red.copy(alpha = .35f + energy * .3f), Color.Transparent), center, w * .9f))
-        // Shadow horns rise behind the lyrics.
-        for (side in listOf(-1f, 1f)) {
-            val x = w / 2 + side * w * .2f
-            val y = h * .36f + (1f - section) * h * .2f
-            val horn = Path().apply {
-                moveTo(x, y)
-                cubicTo(x + side * w * .25f, y - h * .02f, x + side * w * .27f, y - h * .11f, x + side * w * .17f, y - h * .18f)
-                cubicTo(x + side * w * .17f, y - h * .09f, x + side * w * .08f, y - h * .05f, x - side * w * .06f, y - h * .04f)
-                close()
-            }
-            drawPath(horn, Color.Black.copy(alpha = section))
-            drawPath(horn, Red.copy(alpha = section), style = Stroke(3.dp.toPx()))
-        }
-    }
-    // Feathers: white in the verses, black edged with red in the chorus.
-    val random = Random(11)
-    repeat(20) {
-        val speed = .04f + random.nextFloat() * .06f
-        val y = ((random.nextFloat() + time * speed) % 1f) * (h + 160f) - 80f
-        val x = random.nextFloat() * w + sin(time + it) * 40f
-        val length = 50f + random.nextFloat() * 70f
-        rotate(sin(time * 1.3f + it) * 45f, Offset(x, y)) {
-            val at = Offset(x - length * .14f, y - length / 2)
-            drawOval(if (chorus) Color.Black else Color.White.copy(alpha = .75f), at, Size(length * .28f, length))
-            if (chorus) drawOval(Red, at, Size(length * .28f, length), style = Stroke(2f))
-            drawLine(if (chorus) Red else Color.Gray, Offset(x, y - length / 2), Offset(x, y + length * .65f), 2f)
-        }
-    }
-    // The screen cracks open when the world flips.
-    if (section < 1f) {
-        val crack = Path().apply {
-            moveTo(w * .55f, 0f)
-            for (i in 1..10) if (i <= section * 14) lineTo(w * (.5f + if (i % 2 == 0) .12f else -.1f), h * i / 10f)
-        }
-        drawRect((if (chorus) Red else Color.White).copy(alpha = (1f - section * 2f).coerceAtLeast(0f) * .7f))
-        drawPath(crack, if (chorus) Red else Color.White, alpha = 1f - section, style = Stroke(10f))
-    }
-}
