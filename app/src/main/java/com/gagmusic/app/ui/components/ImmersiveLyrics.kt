@@ -57,6 +57,10 @@ internal fun ImmersiveLyrics(title: String, artist: String, lines: List<LyricLin
     val spec = LocalUniverse.current
     val accent = if (spec.id == "villain") Blood else spec.primary
     val line = lines.getOrNull(active)
+    if (spec.id == "velvet" || spec.id == "angel") {
+        SignatureScene(spec.id == "velvet", title, artist, lines, active, now, onReveal)
+        return
+    }
     val words = remember(line) { line?.text?.let { Regex("\\S+").findAll(it).toList() }.orEmpty() }
     Box(Modifier.fillMaxSize().testTag("immersive_lyrics").clickable(onClick = onReveal)) {
         Column(Modifier.align(Alignment.TopCenter).padding(top = 8.dp).background(Ink.copy(alpha = .8f))
