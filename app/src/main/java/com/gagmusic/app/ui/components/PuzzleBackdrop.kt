@@ -46,6 +46,7 @@ private fun cutFor(id: String) = when (id) {
 }
 
 @Composable
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal fun PuzzleBackdrop(artwork: String, playing: Boolean, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val spec = LocalUniverse.current
