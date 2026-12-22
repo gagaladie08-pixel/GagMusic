@@ -66,6 +66,8 @@ fun ArtistHero(
     caption: String? = null,
     /** Height already scrolled away; the banner gives it back so the collapse is seamless. */
     heightTrim: Dp = 0.dp,
+    roundPortrait: Boolean = true,
+    menuLabel: String = "Actions de l’artiste",
 ) {
     val universe = LocalUniverse.current
     val tint = rememberArtworkTint(portrait)
@@ -160,7 +162,7 @@ fun ArtistHero(
         ) {
             IconButton(onBack, Modifier.themedChrome()) { GagIcon(Icons.Outlined.ArrowBack, "Retour") }
             Spacer(Modifier.weight(1f))
-            IconButton(onMenu, Modifier.themedChrome()) { GagIcon(Icons.Outlined.MoreVert, "Actions de l’artiste") }
+            IconButton(onMenu, Modifier.themedChrome()) { GagIcon(Icons.Outlined.MoreVert, menuLabel) }
         }
 
         Column(
@@ -173,10 +175,10 @@ fun ArtistHero(
                 Box(
                     Modifier
                         .size(portraitSize)
-                        .clip(CircleShape)
+                        .clip(if (roundPortrait) CircleShape else androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
                         .background(tint.copy(alpha = .22f)),
                 ) {
-                    Artwork(portrait, name, Modifier.fillMaxSize(), round = true, artist = true)
+                    Artwork(portrait, name, Modifier.fillMaxSize(), round = roundPortrait, artist = roundPortrait)
                 }
                 Spacer(Modifier.width(gap))
                 Column(Modifier.weight(1f)) {

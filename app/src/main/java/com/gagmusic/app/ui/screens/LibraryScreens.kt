@@ -52,6 +52,10 @@ fun TrackListScreen(
      * arbitrary in the library. The caller knows which screen it is; the component does not.
      */
     screenKey: String = ListScreenKeys.LIBRARY,
+    /** Replaces the compact title row; receives the action that opens the search field. */
+    hero: (LazyListScope.(() -> Unit) -> Unit)? = null,
+    listState: androidx.compose.foundation.lazy.LazyListState? = null,
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("gagmusic_lists", 0) }
@@ -76,11 +80,11 @@ fun TrackListScreen(
     val playQueue = if (fullQueueWhenSearching) tracks.filter { it.playable } else playable
     val chosen = tracks.filter { it.id in selected && it.playable }
     fun select(track: Track) { if (track.playable) selected = if (track.id in selected) selected - track.id else selected + track.id }
-    val listState = rememberKeptListState(screenKey)
+    val shownState = listState ?: rememberKeptListState(screenKey)
     val scope = rememberCoroutineScope()
     Box(Modifier.fillMaxSize()) {
-    LazyColumn(Modifier.fillMaxSize().testTag("track_list"), state = listState) {
-        item {
+    LazyColumn(Modifier.fillMaxSize().then(modifier).testTag("track_list"), state = shownState) {
+        if (hero != null) hero { searching = !searching } else item {
             // One compact header instead of a display title then two full-width pills.
             // Four actions, ordered by how often they are used: play, shuffle, search,
             // sort. The words "Tout lire" and "Aléatoire" survive as content descriptions.
@@ -166,7 +170,7 @@ fun TrackListScreen(
             // which looks like the rail is broken.
             val headerItems = 1 + (if (searching) 1 else 0) + (if (selected.isNotEmpty()) 1 else 0)
             val target = AlphabetIndex.positionOf(filtered, bucket) ?: return@AlphabetRail
-            scope.launch { listState.scrollToItem(headerItems + target) }
+            scope.launch { shownState.scrollToItem(headerItems + target) }
         },
         modifier = Modifier.align(Alignment.CenterEnd).padding(vertical = 12.dp),
     )
