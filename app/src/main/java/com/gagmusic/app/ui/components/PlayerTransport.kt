@@ -1,4 +1,4 @@
-@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 
 package com.gagmusic.app.ui.components
 
@@ -38,7 +38,9 @@ internal fun PlayerTransport(playback: PlaybackUi, compactHeight: Boolean = fals
         val slider: @Composable (Modifier) -> Unit = { modifier ->
             Slider(value = value, onValueChange = { seek = it }, onValueChangeFinished = { seek?.let { onSeek(it.toLong()) }; seek = null },
                 valueRange = 0f..playback.duration.toFloat().coerceAtLeast(1f), enabled = playback.duration > 0,
-                modifier = modifier.testTag("player_seek"))
+                modifier = modifier.testTag("player_seek"),
+                thumb = { ThemedThumb() },
+                track = { ThemedTrack(if (playback.duration > 0) value / playback.duration else 0f) })
         }
         Column(Modifier.fillMaxWidth()) {
             if (compactTimeline) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -59,11 +61,11 @@ internal fun PlayerTransport(playback: PlaybackUi, compactHeight: Boolean = fals
             Row(Modifier.fillMaxWidth().padding(top = if (compact) 4.dp else 8.dp).testTag("player_controls"),
                 horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                 if (!separateExtras) RepeatControl(playback, onRepeat, onRepeatTimes)
-                IconButton(onPrevious, Modifier.size(skipSize).testTag("player_previous")) { Icon(Icons.Outlined.SkipPrevious, "Précédent", Modifier.size(32.dp)) }
-                FilledIconButton(onToggle, Modifier.size(playSize).testTag("player_toggle")) {
+                IconButton(onPrevious, Modifier.size(skipSize).themedChrome().testTag("player_previous")) { Icon(Icons.Outlined.SkipPrevious, "Précédent", Modifier.size(32.dp)) }
+                FilledIconButton(onToggle, Modifier.size(playSize).testTag("player_toggle"), shape = controlShape(LocalUniverse.current.id)) {
                     Icon(if (playback.playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, if (playback.playing) "Pause" else "Lecture", Modifier.size(36.dp))
                 }
-                IconButton(onNext, Modifier.size(skipSize).testTag("player_next")) { Icon(Icons.Outlined.SkipNext, "Suivant", Modifier.size(32.dp)) }
+                IconButton(onNext, Modifier.size(skipSize).themedChrome().testTag("player_next")) { Icon(Icons.Outlined.SkipNext, "Suivant", Modifier.size(32.dp)) }
                 if (!separateExtras) QueueControl(onQueue)
             }
         }
@@ -78,7 +80,7 @@ internal fun PlayerTransport(playback: PlaybackUi, compactHeight: Boolean = fals
 private fun RepeatControl(playback: PlaybackUi, onRepeat: () -> Unit, onRepeatTimes: () -> Unit) {
     val mode = playback.repeatMode
     val active = mode != RepeatMode.OFF
-    Box(Modifier.size(48.dp).testTag("player_repeat")
+    Box(Modifier.size(48.dp).themedChrome().testTag("player_repeat")
         .combinedClickable(
             onClick = onRepeat,
             onLongClick = onRepeatTimes,
@@ -114,5 +116,5 @@ private fun RepeatControl(playback: PlaybackUi, onRepeat: () -> Unit, onRepeatTi
 
 @Composable
 private fun QueueControl(onQueue: () -> Unit) {
-    IconButton(onQueue, Modifier.size(48.dp).testTag("player_queue")) { Icon(Icons.Outlined.QueueMusic, "File d’attente") }
+    IconButton(onQueue, Modifier.size(48.dp).themedChrome().testTag("player_queue")) { Icon(Icons.Outlined.QueueMusic, "File d’attente") }
 }

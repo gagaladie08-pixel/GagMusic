@@ -286,6 +286,10 @@ fun FullPlayer(track: Track, data: LocalData, tracks: List<Track>, vm: MainViewM
             if (!lyricsPage) {
                 AsyncImage(track.artwork, null, Modifier.fillMaxSize().alpha(.55f), contentScale = ContentScale.Crop)
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(t.background.copy(alpha = .5f), Color.Transparent, t.background.copy(alpha = .92f)))))
+            } else {
+                PuzzleBackdrop(track.artwork, playback.playing)
+                // Dark (or light) veil so the lyrics stay readable over the cover.
+                Box(Modifier.fillMaxSize().background(t.background.copy(alpha = .65f)))
             }
             PlayerFrame(
                 insets = WindowInsets.safeDrawing.union(WindowInsets.safeGestures).union(rememberPlayerWindowInsets()),
@@ -369,13 +373,13 @@ fun FullPlayer(track: Track, data: LocalData, tracks: List<Track>, vm: MainViewM
 @Composable
 internal fun PlayerHeader(track: Track, lyricsPage: Boolean, compact: Boolean, onDismiss: () -> Unit, onMenu: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = if (compact) 4.dp else 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onDismiss) { GagIcon(Icons.Outlined.KeyboardArrowDown, "Réduire le player") }
+        IconButton(onDismiss, Modifier.themedChrome()) { GagIcon(Icons.Outlined.KeyboardArrowDown, "Réduire le player") }
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
             if (!compact) Text(if (lyricsPage) "PAROLES" else "LECTURE LOCALE", style = MaterialTheme.typography.labelMedium, color = LocalUniverse.current.accent, maxLines = 1)
             Text(track.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(track.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        IconButton(onMenu) { GagIcon(Icons.Outlined.MoreVert, "Actions du morceau") }
+        IconButton(onMenu, Modifier.themedChrome()) { GagIcon(Icons.Outlined.MoreVert, "Actions du morceau") }
     }
 }
 
@@ -394,7 +398,7 @@ internal fun PlayerCoverPage(track: Track, controls: Boolean, compact: Boolean, 
         Column(Modifier.fillMaxSize().padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center) {
-                if (coverSize > 0.dp) Artwork(track.artwork, track.title, Modifier.size(coverSize).testTag("player_artwork"))
+                if (controls && coverSize > 0.dp) Artwork(track.artwork, track.title, Modifier.size(coverSize).testTag("player_artwork"))
                 // Immersive mode hides the header, and the header was the only place the
                 // title existed: the screen turned into an anonymous cover. When the
                 // controls are gone, the cover page names the track itself.
@@ -406,10 +410,10 @@ internal fun PlayerCoverPage(track: Track, controls: Boolean, compact: Boolean, 
             LyricsWindowView(lyrics, loading, Modifier.fillMaxWidth().clickable(onClick = onLyrics))
             if (controls) Row(Modifier.fillMaxWidth().padding(bottom = if (compact) 4.dp else 12.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly) {
-                IconButton(onFavorite) { Icon(if (favorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, "Favori", tint = if (favorite) t.primary else t.text) }
-                IconButton(onAdd) { Icon(Icons.Outlined.PlaylistAdd, "Ajouter à une playlist") }
-                IconButton(onLyrics) { Icon(Icons.Outlined.Lyrics, "Afficher les paroles") }
-                IconButton(onEditLyrics) { Icon(Icons.Outlined.EditNote, "Modifier les paroles") }
+                IconButton(onFavorite, Modifier.themedChrome()) { Icon(if (favorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, "Favori", tint = if (favorite) t.primary else t.text) }
+                IconButton(onAdd, Modifier.themedChrome()) { Icon(Icons.Outlined.PlaylistAdd, "Ajouter à une playlist") }
+                IconButton(onLyrics, Modifier.themedChrome()) { Icon(Icons.Outlined.Lyrics, "Afficher les paroles") }
+                IconButton(onEditLyrics, Modifier.themedChrome()) { Icon(Icons.Outlined.EditNote, "Modifier les paroles") }
             } else Spacer(Modifier.height(if (compact) 8.dp else 20.dp))
         }
     }
