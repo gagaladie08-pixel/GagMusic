@@ -123,6 +123,7 @@ fun ApiSettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
                 libraryRun?.takeIf { it.total > 0 }?.let { run ->
                     item { RunStatus("Artistes", run.done, run.total, run.current, run.running, run.lastNote) }
                 }
+                item { Text("Biographies et portraits admissibles peuvent être recherchés pendant l’écoute, uniquement si vous l’avez autorisé. Vos choix manuels restent prioritaires ; sources et crédits sont conservés hors ligne.", Modifier.padding(horizontal = 18.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall) }
             }
             ApiSection.SERVICES -> {
                 item { ShortIntro("Services et clés", "Les clés sont facultatives. Une clé enregistrée n’est pas testée automatiquement.") }

@@ -70,7 +70,8 @@ fun ArtistHero(
     val universe = LocalUniverse.current
     val tint = rememberArtworkTint(portrait)
     val density = LocalDensity.current
-    val inset = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
+    // The GagMusic bar above already covers the status bar; adding it here left an empty band.
+    val inset = 0.dp
     val open = (1f - collapse).coerceIn(0f, 1f)
     // Twenty steps over the scroll: the text is re-measured twenty times, not every frame.
     val step = (collapse * 20f).roundToInt() / 20f
@@ -157,9 +158,9 @@ fun ArtistHero(
             Modifier.fillMaxWidth().padding(top = inset).height(ArtistPinnedHeight),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onBack) { GagIcon(Icons.Outlined.ArrowBack, "Retour") }
+            IconButton(onBack, Modifier.themedChrome()) { GagIcon(Icons.Outlined.ArrowBack, "Retour") }
             Spacer(Modifier.weight(1f))
-            IconButton(onMenu) { GagIcon(Icons.Outlined.MoreVert, "Actions de l’artiste") }
+            IconButton(onMenu, Modifier.themedChrome()) { GagIcon(Icons.Outlined.MoreVert, "Actions de l’artiste") }
         }
 
         Column(
