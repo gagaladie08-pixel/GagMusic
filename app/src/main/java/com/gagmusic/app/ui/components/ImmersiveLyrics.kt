@@ -61,6 +61,10 @@ internal fun ImmersiveLyrics(title: String, artist: String, lines: List<LyricLin
         SignatureScene(spec.id == "velvet", title, artist, lines, active, now, onReveal)
         return
     }
+    if (spec.id == "chaos") {
+        ChaosScene(title, artist, lines, active, now, onReveal)
+        return
+    }
     if (spec.id == "survivor") {
         SurvivorScene(title, artist, lines, active, now, onReveal)
         return
