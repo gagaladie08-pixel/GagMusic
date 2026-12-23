@@ -38,6 +38,10 @@ class ClipParserTest {
         assertEquals("Ain’t My Fault", parse("Zara Larsson - Ain t My Fault.mp4").title)
     }
 
+    @Test fun `words that look like decorations stay in names`() {
+        assertEquals("Video Games", parse("aespa - Video Games.mp4").title)
+    }
+
     @Test fun `an unknown artist is left to the user`() {
         assertTrue(parse("Somebody - Something.mp4").review)
     }

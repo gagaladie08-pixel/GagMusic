@@ -38,7 +38,7 @@ object ClipParser {
     private val latin = Regex("[A-Za-z\\u00C0-\\u024F]")
     private val brackets = Regex("[\\(\\[【（]([^\\(\\)\\[\\]【】（）]*)[\\)\\]】）]?")
     private val quality = Regex("(?i)\\b(2160p|1440p|1080p|720p|480p|360p|4k|uhd|hd|hq|full hd)\\b")
-    private val noise = Regex("(?i)\\b(official\\s+(music\\s+|lyric\\s+)?(video|mv|m v|audio|clip)|official|clip officiel|music video|m v|mv|clean|video)\\b")
+    private val noise = Regex("(?i)\\b(official\\s+(music\\s+|lyric\\s+)?(video|mv|m v|audio|clip)|official|clip officiel|music video|m v|mv)\\b")
     private val versionStart = Regex(
         "(?i)\\b(\\[?#?\\d{4}\\s*mama|band live|live\\s+(from|at|on|in|performance|version)\\b|live\\s*@|live$|dance practice|" +
             "dance performance|performance\\s+(video|ver)|performance$|special\\s+(clip|video)|orchestral|acoustic|" +
@@ -76,7 +76,7 @@ object ClipParser {
             when {
                 featuring.containsMatchIn(inside) -> { featured += tidy(featuring.replace(cleaned, "")); " " }
                 versionStart.containsMatchIn(inside) -> { versions += latinOnly(cleaned); " " }
-                cleaned.isEmpty() || noise.containsMatchIn(inside) -> " "
+                cleaned.isEmpty() || cleaned.equals("clean", ignoreCase = true) || noise.containsMatchIn(inside) -> " "
                 foreign.containsMatchIn(inside) -> " "
                 else -> " $inside "
             }
