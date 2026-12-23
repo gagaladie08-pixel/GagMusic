@@ -58,7 +58,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private data class MainTab(val name: String, val icon: ImageVector)
-private val mainTabs = listOf(MainTab("Accueil", Icons.Outlined.Home), MainTab("Bibliothèque", Icons.Outlined.LibraryMusic), MainTab("Artistes", Icons.Outlined.PeopleOutline), MainTab("Albums", Icons.Outlined.Album), MainTab("Playlists", Icons.Outlined.QueueMusic), MainTab("Listening Party", Icons.Outlined.Groups), MainTab("YouTube", Icons.Outlined.OndemandVideo), MainTab("Stats", Icons.Outlined.BarChart))
+private val mainTabs = listOf(MainTab("Accueil", Icons.Outlined.Home), MainTab("Bibliothèque", Icons.Outlined.LibraryMusic), MainTab("Artistes", Icons.Outlined.PeopleOutline), MainTab("Albums", Icons.Outlined.Album), MainTab("Playlists", Icons.Outlined.QueueMusic), MainTab("Listening Party", Icons.Outlined.Groups), MainTab("GagTube", Icons.Outlined.OndemandVideo), MainTab("Stats", Icons.Outlined.BarChart))
 
 @Composable
 fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications: () -> Unit, onSystemSettings: () -> Unit, onDeleteFiles: (List<Track>) -> Unit, onChooseImage: (String, String) -> Unit) {
@@ -310,7 +310,7 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                                     }
                                     5 -> PartyScreen(partyVm, HostPlayer(playback, current, partyLyrics, vm::toggle, vm::previous, vm::forward, vm::seek), Modifier.fillMaxSize())
                                     7 -> NovaStatsTheme(theme = if (settings.selected == "custom") com.gagmusic.app.ui.theme.ThemeLink.novaTheme(settings.universe) else NovaThemes.byId(statsThemeId)) { NovaApp() }
-                                    else -> EmptyState("YouTube", "Cet onglet reste à concevoir ensemble. Aucun service YouTube ni téléchargement n’est activé dans cette version.", Icons.Outlined.OndemandVideo, Modifier.fillMaxSize())
+                                    else -> com.gagmusic.app.ui.screens.GagTubeScreen(library.tracks, onBeforePlay = { if (playback.playing) vm.toggle() })
                                 }
                                 }
                             }
