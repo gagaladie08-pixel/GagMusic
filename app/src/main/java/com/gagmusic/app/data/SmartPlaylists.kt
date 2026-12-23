@@ -148,7 +148,8 @@ fun constellationVoyage(
         ChronoUnit.DAYS.between(Instant.ofEpochMilli(event.at).atZone(zone).toLocalDate(), today)
     val oldest = events.maxOfOrNull { ago(it) } ?: 0L
     // Listens are read as of the day the period opened, so the voyage holds still.
-    val offset = oldest % VOYAGE_PERIOD
+    // Before the first period ends, everything heard so far counts, today included.
+    val offset = if (oldest < VOYAGE_PERIOD) -1L else oldest % VOYAGE_PERIOD
     val byId = tracks.associateBy { it.id }
     val plays = mutableMapOf<String, Int>()
     for (event in events) {
