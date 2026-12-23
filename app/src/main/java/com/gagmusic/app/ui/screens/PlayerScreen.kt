@@ -331,7 +331,7 @@ fun FullPlayer(track: Track, data: LocalData, tracks: List<Track>, vm: MainViewM
                     track.id in data.favorites, onReveal = { controls = true; lastTouch = System.currentTimeMillis() },
                     onFavorite = { vm.favorite(track) }, onAdd = onAdd, onLyrics = { lyricsPage = true }, onEditLyrics = onEditLyrics)
             }
-            if (immersive) ImmersiveLyrics(track.title, track.artist, timed, active, playback.position, playback.playing) {
+            if (immersive) ImmersiveLyrics(track.title, track.artist, timed, active, playback.position, playback.playing, track.artwork) {
                 controls = true; lastTouch = System.currentTimeMillis()
             }
         }

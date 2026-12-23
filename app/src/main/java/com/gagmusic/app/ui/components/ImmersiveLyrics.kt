@@ -42,7 +42,7 @@ private val Ink = Color(0xFF0A0A0A)
 /** Villain Era immersive mode: the current line as cut-out magazine words slamming onto the cover. */
 @Composable
 internal fun ImmersiveLyrics(title: String, artist: String, lines: List<LyricLine>, active: Int,
-                              position: Long, playing: Boolean, onReveal: () -> Unit) {
+                              position: Long, playing: Boolean, artwork: String = "", onReveal: () -> Unit) {
     // The player only reports twice a second: fill the gap frame by frame.
     var now by remember { mutableLongStateOf(position) }
     LaunchedEffect(position, playing) {
@@ -66,7 +66,7 @@ internal fun ImmersiveLyrics(title: String, artist: String, lines: List<LyricLin
         return
     }
     if (spec.id == "y2k") {
-        PinkScene(title, artist, lines, active, now, onReveal)
+        PinkScene(artwork, title, artist, lines, active, now, onReveal)
         return
     }
     val words = remember(line) { line?.text?.let { Regex("\\S+").findAll(it).toList() }.orEmpty() }
