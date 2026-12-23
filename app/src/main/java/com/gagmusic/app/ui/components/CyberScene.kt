@@ -17,7 +17,9 @@ import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
@@ -62,7 +64,7 @@ internal fun decodeWord(word: String, progress: Float, seed: Int): String {
     }
 }
 
-/** Cyber Nova, "Protocole Nova": verses are decoded in a viewfinder, the chorus overloads the system. */
+/** Cyber Nova, "Protocole Nova": verses are decoded above the city, the chorus dives into the system's core. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 internal fun CyberScene(title: String, artist: String, lines: List<LyricLine>, active: Int, now: Long, onReveal: () -> Unit) {
@@ -79,6 +81,8 @@ internal fun CyberScene(title: String, artist: String, lines: List<LyricLine>, a
     val energy = if (effects) AudioTap.energy else 0f
     val time = if (effects) now / 1000f else 0f
     val font = MaterialTheme.typography.titleLarge.fontFamily
+    // Camera move between the two worlds: 0 when the section has just changed, 1 once arrived.
+    val dive = if (effects && line != null && first > 0) ((now - lines[first].timeMs) / 650f).coerceIn(0f, 1f) else 1f
 
     val text = line?.text.orEmpty()
     val words = Regex("\\S+").findAll(text).toList()
@@ -95,9 +99,17 @@ internal fun CyberScene(title: String, artist: String, lines: List<LyricLine>, a
     BoxWithConstraints(Modifier.fillMaxSize().testTag("immersive_lyrics").clickable(onClick = onReveal)) {
         val screen = maxWidth.value
         Canvas(Modifier.fillMaxSize()) {
-            sky(time, chorus, energy)
-            city(time, chorus, energy)
-            grid(time, chorus)
+            val horizon = Offset(size.width / 2, size.height * .72f)
+            val smooth = dive * dive * (3f - 2f * dive)
+            if (chorus) {
+                tunnel(time, energy)
+                // Entering the chorus: the camera rushes through the city towards the horizon.
+                if (dive < 1f) faded(1f - smooth) { scale(1f + smooth * 3f, horizon) { cityWorld(time, energy) } }
+            } else {
+                // Back to the verse: the camera comes down on the city again.
+                scale(1f + (1f - smooth) * 1.5f, horizon) { cityWorld(time, energy) }
+                if (dive < 1f) faded(1f - smooth) { tunnel(time, energy) }
+            }
             if (chorus) {
                 dataRain(time, eased)
                 rings(time, energy, eased, Offset(size.width / 2, size.height * .5f))
@@ -149,12 +161,16 @@ internal fun CyberScene(title: String, artist: String, lines: List<LyricLine>, a
                         }) {
                             if (chorus) {
                                 // Split hologram: fuchsia and cyan ghosts drift apart with the sound.
-                                val split = if (effects) 2f + energy * 5f + (1f - t) * 14f else 2f
+                                val split = when {
+                                    !effects -> 1f
+                                    t <= 0f -> 16f + energy * 5f
+                                    else -> 1f + energy * 1.5f + (1f - t) * 12f
+                                }
                                 Text(value, style = style.copy(color = Pink.copy(alpha = .85f)), maxLines = 1, softWrap = false,
                                     modifier = Modifier.graphicsLayer { translationX = -split * density })
                                 Text(value, style = style.copy(color = Cyan.copy(alpha = .85f)), maxLines = 1, softWrap = false,
                                     modifier = Modifier.graphicsLayer { translationX = split * density })
-                                Text(value, style = style.copy(color = Frost, shadow = Shadow(Purple, Offset.Zero, 24f)), maxLines = 1, softWrap = false)
+                                Text(value, style = style.copy(color = Frost, shadow = Shadow(Night, Offset.Zero, 14f)), maxLines = 1, softWrap = false)
                             } else {
                                 // The invisible final word keeps the line still while the glyphs change.
                                 Text(value, style = style.copy(color = Color.Transparent), maxLines = 1, softWrap = false)
@@ -181,12 +197,30 @@ internal fun CyberScene(title: String, artist: String, lines: List<LyricLine>, a
     }
 }
 
-private fun DrawScope.sky(time: Float, chorus: Boolean, energy: Float) {
+/** Draws [block] as one translucent layer. */
+private fun DrawScope.faded(alpha: Float, block: DrawScope.() -> Unit) {
+    val paint = Paint().apply { this.alpha = alpha.coerceIn(0f, 1f) }
+    drawContext.canvas.saveLayer(Rect(Offset.Zero, size), paint)
+    block()
+    drawContext.canvas.restore()
+}
+
+/** The verse world: moon, traffic, holograms, skyline and floor. */
+private fun DrawScope.cityWorld(time: Float, energy: Float) {
+    sky(time, energy)
+    moon(time)
+    holograms(time)
+    traffic(time)
+    city(time, energy)
+    grid(time)
+}
+
+private fun DrawScope.sky(time: Float, energy: Float) {
     val w = size.width
     val h = size.height
-    drawRect(Brush.verticalGradient(listOf(Night, Panel, if (chorus) Color(0xFF3A0840) else Color(0xFF07224A), Night)))
+    drawRect(Brush.verticalGradient(listOf(Night, Panel, Color(0xFF07224A), Night)))
     val glow = Offset(w / 2, h * .7f)
-    drawCircle(Brush.radialGradient(listOf((if (chorus) Pink else Blue).copy(alpha = .3f + energy * .25f), Color.Transparent), glow, w * .8f), w * .8f, glow)
+    drawCircle(Brush.radialGradient(listOf(Blue.copy(alpha = .3f + energy * .25f), Color.Transparent), glow, w * .8f), w * .8f, glow)
     val random = Random(21)
     repeat(45) {
         val at = Offset(random.nextFloat() * w, random.nextFloat() * h * .55f)
@@ -194,8 +228,97 @@ private fun DrawScope.sky(time: Float, chorus: Boolean, energy: Float) {
     }
 }
 
+/** A holographic moon, striped, with a tilted orbit. */
+private fun DrawScope.moon(time: Float) {
+    val w = size.width
+    val center = Offset(w * .78f, size.height * .2f)
+    val radius = w * .13f
+    drawCircle(Brush.radialGradient(listOf(Purple.copy(alpha = .35f), Color.Transparent), center, radius * 2.2f), radius * 2.2f, center)
+    drawCircle(Brush.verticalGradient(listOf(Cyan, Blue, Purple), center.y - radius, center.y + radius), radius, center, alpha = .75f)
+    repeat(7) {
+        val y = center.y - radius * .1f + it * radius * .17f
+        drawLine(Night, Offset(center.x - radius, y), Offset(center.x + radius, y), radius * (.02f + it * .012f))
+    }
+    rotate(-18f, center) {
+        val orbit = Size(radius * 3.2f, radius * .8f)
+        val at = center - Offset(orbit.width / 2, orbit.height / 2)
+        drawArc(Cyan, 0f, 180f, false, at, orbit, alpha = .6f, style = Stroke(1.5f * density))
+        val angle = time * .8f
+        drawCircle(Frost, w * .008f, center + Offset(cos(angle) * orbit.width / 2, sin(angle) * orbit.height / 2))
+    }
+}
+
+/** Neon billboards floating on both sides of the sky. */
+private fun DrawScope.holograms(time: Float) {
+    val w = size.width
+    val h = size.height
+    listOf(Triple(.05f, .19f, Pink), Triple(.2f, .31f, Cyan), Triple(.82f, .33f, Pink)).forEachIndexed { i, (x, y, color) ->
+        val at = Offset(w * x, h * y + sin(time * .9f + i * 2f) * h * .006f)
+        val board = Size(w * .12f, h * .045f)
+        drawRect(color.copy(alpha = .08f), at, board)
+        drawRect(color, at, board, alpha = .55f, style = Stroke(1.5f * density))
+        repeat(3) { row ->
+            val length = .35f + .5f * abs(sin(i * 3f + row * 1.7f))
+            drawLine(color, at + Offset(board.width * .12f, board.height * (.25f + row * .25f)),
+                at + Offset(board.width * (.12f + .76f * length), board.height * (.25f + row * .25f)), 2f * density, alpha = .6f)
+        }
+        drawLine(color, at + Offset(board.width / 2, board.height), at + Offset(board.width / 2, board.height * 1.7f), 1f * density, alpha = .25f)
+    }
+}
+
+/** Flying vehicles with their light trails, crossing in both directions. */
+private fun DrawScope.traffic(time: Float) {
+    val w = size.width
+    val h = size.height
+    repeat(5) {
+        val rightwards = it % 2 == 0
+        val progress = (it * .23f + time * (.06f + it * .012f)) % 1f
+        val x = if (rightwards) -w * .3f + progress * w * 1.6f else w * 1.3f - progress * w * 1.6f
+        val y = h * (.15f + it * .065f)
+        val tail = if (rightwards) -w * .16f else w * .16f
+        val color = if (rightwards) Cyan else Pink
+        drawLine(Brush.horizontalGradient(if (rightwards) listOf(Color.Transparent, color) else listOf(color, Color.Transparent),
+            minOf(x, x + tail), maxOf(x, x + tail)), Offset(x, y), Offset(x + tail, y), 2f * density, alpha = .7f)
+        drawRoundRect(Frost, Offset(x - w * .015f, y - w * .006f), Size(w * .03f, w * .012f), CornerRadius(w * .006f))
+    }
+}
+
+/** The chorus world: inside the system, a tunnel rushing towards the AI core. */
+private fun DrawScope.tunnel(time: Float, energy: Float) {
+    val w = size.width
+    val h = size.height
+    val center = Offset(w / 2, h * .5f)
+    drawRect(Brush.radialGradient(listOf(Color(0xFF4A0850), Color(0xFF1E0536), Night), center, h * .6f))
+    val far = hypot(w, h) * .65f
+    for (i in 0 until 16) {
+        val angle = i * (PI.toFloat() / 8f) + time * .08f
+        val direction = Offset(cos(angle), sin(angle))
+        drawLine(Purple, center + direction * (w * .12f), center + direction * far, 1f * density, alpha = .35f)
+    }
+    repeat(11) {
+        val p = (it / 11f + time * .3f) % 1f
+        hexagon(center, w * .12f + far * p * p, time * 6f, if (it % 2 == 0) Pink else Purple, .08f + .5f * p, (1f + 3f * p) * density)
+    }
+    // The core: a dark heart, so the words stay readable, ringed by a beating light.
+    val core = w * (.34f + energy * .05f)
+    drawCircle(Brush.radialGradient(listOf(Night.copy(alpha = .9f), Night.copy(alpha = .7f), Color.Transparent), center, core), core, center)
+    hexagon(center, core, -time * 12f, Pink, .5f + energy * .4f, 2.5f * density)
+    hexagon(center, core * 1.08f, -time * 12f, Cyan, .25f + energy * .3f, 1f * density)
+}
+
+private fun DrawScope.hexagon(center: Offset, radius: Float, degrees: Float, color: Color, alpha: Float, stroke: Float) {
+    val path = Path()
+    repeat(6) {
+        val angle = (degrees + it * 60f) * PI.toFloat() / 180f
+        val at = center + Offset(cos(angle), sin(angle)) * radius
+        if (it == 0) path.moveTo(at.x, at.y) else path.lineTo(at.x, at.y)
+    }
+    path.close()
+    drawPath(path, color, alpha.coerceIn(0f, 1f), Stroke(stroke))
+}
+
 /** A virtual skyline standing on the horizon; a few windows blink. */
-private fun DrawScope.city(time: Float, chorus: Boolean, energy: Float) {
+private fun DrawScope.city(time: Float, energy: Float) {
     val w = size.width
     val horizon = size.height * .72f
     val random = Random(7)
@@ -204,7 +327,7 @@ private fun DrawScope.city(time: Float, chorus: Boolean, energy: Float) {
         val width = w * (.07f + random.nextFloat() * .08f)
         val height = size.height * (.04f + random.nextFloat() * .13f) * (1f + energy * .06f)
         drawRect(Night, Offset(x, horizon - height), Size(width, height))
-        drawLine(if (chorus) Pink else Cyan, Offset(x, horizon - height), Offset(x + width, horizon - height), 2f, alpha = .7f)
+        drawLine(Cyan, Offset(x, horizon - height), Offset(x + width, horizon - height), 2f, alpha = .7f)
         val window = width / 7f
         for (column in 0..2) for (row in 0..5) {
             val y = horizon - height + window * (1f + row * 2f)
@@ -217,18 +340,17 @@ private fun DrawScope.city(time: Float, chorus: Boolean, energy: Float) {
     }
 }
 
-/** Perspective floor scrolling towards the viewer, twice as fast during the chorus. */
-private fun DrawScope.grid(time: Float, chorus: Boolean) {
+/** Perspective floor scrolling towards the viewer. */
+private fun DrawScope.grid(time: Float) {
     val w = size.width
     val h = size.height
     val horizon = h * .72f
-    val color = if (chorus) Pink else Cyan
+    val color = Cyan
     drawRect(Night, Offset(0f, horizon), Size(w, h - horizon))
     drawLine(color, Offset(0f, horizon), Offset(w, horizon), 3f)
     for (i in -8..8) drawLine(color.copy(alpha = .35f), Offset(w / 2 + i * w * .04f, horizon), Offset(w / 2 + i * w * .3f, h), 2f)
-    val speed = if (chorus) .5f else .25f
     repeat(10) {
-        val p = (it / 10f + time * speed) % 1f
+        val p = (it / 10f + time * .25f) % 1f
         val y = horizon + (h - horizon) * p * p
         drawLine(color, Offset(0f, y), Offset(w, y), 2f, alpha = .1f + .5f * p)
     }
@@ -272,7 +394,7 @@ private fun DrawScope.scanlines(time: Float) {
     if (time > 0f) {
         val tall = size.height * .12f
         val top = ((time / 4f) % 1f) * (size.height + tall) - tall
-        drawRect(Brush.verticalGradient(listOf(Color.Transparent, Cyan.copy(alpha = .1f)), top, top + tall), Offset(0f, top), Size(size.width, tall))
+        drawRect(Brush.verticalGradient(listOf(Color.Transparent, Cyan.copy(alpha = .07f), Color.Transparent), top, top + tall), Offset(0f, top), Size(size.width, tall))
     }
 }
 
