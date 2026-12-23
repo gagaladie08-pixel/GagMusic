@@ -307,4 +307,17 @@ class CatalogTest {
             org.junit.Assert.assertEquals(1, albumGroups(tracks).size)
         }
     }
+
+    @Test fun aSlashFollowedByASpaceSeparatesArtistsAndKeepsTheRecordTogether() {
+        assertEquals(listOf("Rihanna", "Drake"), ArtistCredits.parse("Rihanna/ Drake").map { it.name })
+        val tracks = listOf(
+            track("a", artist = "Rihanna", album = "ANTI (Deluxe)", number = 1),
+            track("b", artist = "Rihanna/ Drake", album = "ANTI (Deluxe)", number = 2),
+        ).map { it.copy(albumArtist = "") }
+        assertEquals("Rihanna", albumGroups(tracks).single().artist)
+    }
+    @Test fun japanVersionJoinsItsAlbumAndADeluxeTitleSongIsNotASingle() {
+        assertEquals(1, albumGroups(listOf(track("1", album = "Disque"), track("2", album = "Disque (Japan Version)", albumId = 2))).size)
+        assertEquals(ReleaseKind.UNKNOWN, albumGroups(listOf(track("1", album = "Titre 1 (Deluxe)"))).single().kind)
+    }
 }

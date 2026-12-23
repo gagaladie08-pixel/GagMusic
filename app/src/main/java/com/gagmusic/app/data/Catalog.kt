@@ -80,7 +80,8 @@ object ArtistCredits {
             parts.size in 2..MAX_CREDITS && parts.all { it.length > 1 || it.artistNameKey() in knownNames } &&
                 (!knownMatch || parts.any { it.artistNameKey() in knownNames })
         val slash = pieces(part.split('/'))
-        val slashOk = accepted(slash) && (part.contains(" / ") || slash.any { it.artistNameKey() in knownNames })
+        // "Rihanna/ Drake" is a list too; only a slash glued on both sides can belong to a name.
+        val slashOk = accepted(slash) && (part.contains("/ ") || slash.any { it.artistNameKey() in knownNames })
         val x = pieces(part.split(xSeparator))
         // ` x ` is only a join when one side is already a known artist, otherwise
         // "Malcolm X" and "X Ambassadors" would be cut in half.
@@ -397,7 +398,10 @@ fun artistNote(group: ArtistGroup, data: LocalData): ArtistNote = data.artists[g
 private fun looksLikeSingle(editions: List<AlbumEdition>, track: Track): Boolean {
     val marked = Regex("(?i)(?:\\s[—–-]\\s*|[(\\[]\\s*)single\\s*[)\\]]?\\s*$")
     val song = track.title.replace(Regex("(?i)\\s*[(\\[](?:feat|ft)\\b[^)\\]]*[)\\]]"), "")
-    return editions.any { marked.containsMatchIn(it.name) || AlbumFamilies.baseTitle(it.name) == AlbumFamilies.baseTitle(song) }
+    if (editions.any { marked.containsMatchIn(it.name) }) return true
+    // A "Deluxe" or "Japan Version" names a whole album, even when only its title song is here.
+    if (editions.any { AlbumFamilies.baseTitle(it.name) != AlbumFamilies.titleKey(it.name) }) return false
+    return editions.any { AlbumFamilies.baseTitle(it.name) == AlbumFamilies.baseTitle(song) }
 }
 
 /** Edition relationships are local; recording identity remains separate from album title matching. */
