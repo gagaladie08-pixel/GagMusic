@@ -113,8 +113,16 @@ class PlaybackService : MediaSessionService() {
             ),
         )
     }
+    /** The single threshold shared by GagMusic and Stats. */
+    private var thresholdSec = 30
+    private fun applyThreshold() {
+        val duration = player.currentMediaItem?.mediaMetadata?.extras?.getLong("duration_ms")?.takeIf { it > 0 }
+            ?: player.duration.coerceAtLeast(0)
+        counter.thresholdMs = listenThresholdMs(thresholdSec, duration)
+    }
     private fun sample(position: Long = player.currentPosition, playing: Boolean = player.isPlaying) {
         val id = player.currentMediaItem?.mediaId ?: return
+        if (id == passageId) applyThreshold()
         if (id != passageId) {
             passageId = id
             counter.newPassage(position, SystemClock.elapsedRealtime(), playing, player.playbackParameters.speed)
@@ -217,6 +225,7 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         refreshRepeatSetting()
+        scope.launch { app.settings.thresholdSec.collect { thresholdSec = it } }
         // Not exported, and only accepted from our own package: the visibility of a private
         // screen is not something another application may claim to know.
         // Android 13 introduced an explicit "this listener is private" flag. ContextCompat

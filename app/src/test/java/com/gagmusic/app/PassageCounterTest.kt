@@ -47,3 +47,14 @@ class PassageCounterTest {
         assertFalse(c.sample(60_000, 30_000, true, 2f)); assertEquals(30_000L, c.playedMs)
     }
 }
+
+class ListenThresholdTest {
+    @org.junit.Test fun `a long song uses the chosen threshold`() {
+        org.junit.Assert.assertEquals(30_000L, com.gagmusic.app.playback.listenThresholdMs(30, 200_000L))
+        org.junit.Assert.assertEquals(15_000L, com.gagmusic.app.playback.listenThresholdMs(15, 0L))
+    }
+
+    @org.junit.Test fun `a short song counts when played to the end`() {
+        org.junit.Assert.assertEquals(58_500L, com.gagmusic.app.playback.listenThresholdMs(90, 60_000L))
+    }
+}
