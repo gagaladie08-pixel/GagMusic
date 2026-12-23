@@ -181,7 +181,7 @@ class SmartPlaylistsTest {
     fun `un artiste dominant ne prend que trois places`() {
         val songs = (1..20).map { track("$it", artist = "Dominant") } +
             (21..80).map { track("$it", artist = "Artiste ${it % 15}") }
-        val events = (1..20).flatMap { id -> List(9) { event("$id", 3) } } + (21..80).map { event("$it", 20) }
+        val events = (1..20).flatMap { id -> List(9) { event("$id", 8) } } + (21..80).map { event("$it", 20) }
         assertEquals(3, nova(songs, events).count { it.artist == "Dominant" })
     }
 
