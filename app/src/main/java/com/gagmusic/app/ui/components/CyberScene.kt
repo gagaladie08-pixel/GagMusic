@@ -198,8 +198,8 @@ internal fun CyberScene(title: String, artist: String, lines: List<LyricLine>, a
 }
 
 /** Draws [block] as one translucent layer. */
-private fun DrawScope.faded(alpha: Float, block: DrawScope.() -> Unit) {
-    val paint = Paint().apply { this.alpha = alpha.coerceIn(0f, 1f) }
+private fun DrawScope.faded(opacity: Float, block: DrawScope.() -> Unit) {
+    val paint = Paint().apply { alpha = opacity.coerceIn(0f, 1f) }
     drawContext.canvas.saveLayer(Rect(Offset.Zero, size), paint)
     block()
     drawContext.canvas.restore()
