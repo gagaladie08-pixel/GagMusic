@@ -1,0 +1,186 @@
+package com.gagmusic.app.ui.components
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.*
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.gagmusic.app.data.LyricLine
+import com.gagmusic.app.playback.AudioTap
+import com.gagmusic.app.ui.theme.LocalEffects
+import kotlin.math.*
+
+private val Night = Color(0xFF1A0A00)
+private val Terracotta = Color(0xFFC4622D)
+private val Orange = Color(0xFFFF6B35)
+private val Cream = Color(0xFFFFF3E0)
+private val Gold = Color(0xFFFFD700)
+private val DeepGold = Color(0xFF7A4A00)
+
+/** Background, plain word colour, strong word colour. */
+private data class Tone(val back: Color, val ink: Color, val strong: Color)
+
+private val tones = listOf(
+    Tone(Night, Cream, Gold),
+    Tone(Terracotta, Cream, Night),
+    Tone(Cream, Night, Terracotta),
+    Tone(Orange, Night, Cream),
+)
+
+/** The chorus always stays on the dark background so the gold necklace shines. */
+private fun toneAt(lines: List<LyricLine>, index: Int): Tone =
+    if (isChorus(lines, index)) tones[0] else tones[(index.coerceAtLeast(0) / 3) % tones.size]
+
+/** Short rows of words, as in kinetic typography; long lines get wider rows. */
+private fun rows(words: List<MatchResult>): List<List<MatchResult>> {
+    var limit = 8
+    while (true) {
+        val result = mutableListOf<MutableList<MatchResult>>()
+        words.forEach { word ->
+            val row = result.lastOrNull()
+            if (row != null && row.sumOf { it.value.length + 1 } + word.value.length <= limit) row.add(word)
+            else result.add(mutableListOf(word))
+        }
+        if (result.size <= 5 || limit >= 40) return result
+        limit += 3
+    }
+}
+
+/** Solara: huge golden-hour words, a sun that swallows the screen between verses, a name necklace for the chorus. */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@Composable
+internal fun SolaraScene(title: String, artist: String, lines: List<LyricLine>, active: Int, now: Long, onReveal: () -> Unit) {
+    DisposableEffect(Unit) { angelImmersive = true; onDispose { angelImmersive = false } }
+    val effects = LocalEffects.current
+    val line = lines.getOrNull(active)
+    val chorus = isChorus(lines, active)
+    val tone = toneAt(lines, active)
+    var first = active.coerceAtLeast(0)
+    while (first > 0 && toneAt(lines, first - 1) == tone) first--
+    val before = if (first > 0) toneAt(lines, first - 1) else tones[0]
+    val arrival = if (effects) ((now - (lines.getOrNull(first)?.timeMs ?: 0L)) / 650f).coerceIn(0f, 1f) else 1f
+    val time = if (effects) now / 1000f else 0f
+    val energy = if (effects) AudioTap.energy else 0f
+    val measurer = rememberTextMeasurer()
+    val family = MaterialTheme.typography.titleLarge.fontFamily
+    Box(Modifier.fillMaxSize().testTag("immersive_lyrics").clickable(onClick = onReveal)) {
+        Canvas(Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            // The next background rises like a sun.
+            drawRect(before.back)
+            val eased = 1f - (1f - arrival).pow(3)
+            val origin = Offset(w / 2, h * 1.05f)
+            val radius = hypot(w / 2, h * 1.05f) * eased
+            drawCircle(tone.back, radius, origin)
+            if (arrival < 1f) drawCircle(Gold.copy(alpha = 1f - arrival), radius, origin, style = Stroke(10.dp.toPx()))
+            // Low sun breathing with the music.
+            val sun = Offset(w / 2, h * .88f)
+            val glow = w * (.62f + .05f * sin(time * 1.6f) + .12f * energy)
+            drawCircle(Brush.radialGradient(listOf(Gold.copy(alpha = .35f), Color.Transparent), sun, glow), glow, sun)
+
+            val words = line?.text?.let { Regex("\\S+").findAll(it).toList() }.orEmpty()
+            if (line == null || words.isEmpty()) {
+                drawCircle(Brush.verticalGradient(listOf(Gold, Orange), sun.y - w * .3f, sun.y + w * .3f), w * .22f, sun)
+                return@Canvas
+            }
+            val next = lines.getOrNull(active + 1)?.timeMs ?: line.endMs ?: (line.timeMs + 4_000L)
+            val span = ((next - line.timeMs) * .7f).coerceIn(300f, 4_000f)
+            fun appeared(word: MatchResult): Float {
+                if (!effects) return 1f
+                val real = line.words.firstOrNull { word.range.first < it.endChar && word.range.last >= it.startChar }
+                val start = real?.startMs ?: (line.timeMs + (span * word.range.first / line.text.length).toLong())
+                return ((now - start) / 260f).coerceIn(0f, 1f)
+            }
+            val strong = words.maxBy { it.value.length }
+
+            fun style(px: Float, color: Color) = TextStyle(fontFamily = family, fontSize = (px / density / fontScale).sp, color = color)
+            /** A size at which the text is exactly this wide, within the height limit. */
+            fun fit(text: String, width: Float, tallest: Float): Float {
+                val measured = measurer.measure(text, style(100f, tone.ink), maxLines = 1, softWrap = false).size.width
+                return (100f * width / measured.coerceAtLeast(1)).coerceAtMost(tallest)
+            }
+
+            if (chorus) {
+                // The strongest word hangs from the chain like a name necklace.
+                val name = strong.value.trim(',', '.', '!', '?').lowercase().replaceFirstChar { it.uppercase() }
+                val px = fit(name, w * .76f, h * .17f)
+                val gold = Brush.linearGradient(listOf(DeepGold, Gold, Cream, Gold, DeepGold),
+                    Offset(w * ((time * .45f) % 2f - .5f), 0f), Offset(w * ((time * .45f) % 2f + .2f), h * .2f), TileMode.Mirror)
+                val look = measurer.measure(name, style(px, Gold).copy(fontStyle = FontStyle.Italic), maxLines = 1, softWrap = false)
+                val left = (w - look.size.width) / 2
+                val top = h * .48f - look.size.height / 2
+                val rest = words.filter { it !== strong }.joinToString(" ") { it.value }
+                if (rest.isNotEmpty()) {
+                    val small = measurer.measure(rest, style(w * .07f, Cream).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+                        constraints = androidx.compose.ui.unit.Constraints.fixedWidth((w * .84f).toInt()))
+                    drawText(small, topLeft = Offset(w * .08f, top + look.size.height + h * .04f))
+                }
+                rotate(sin(time * 2.2f) * 2.5f, Offset(w / 2, 0f)) {
+                    val hang = top + look.size.height * .5f
+                    listOf(-.05f * w to left, 1.05f * w to left + look.size.width).forEach { (from, to) ->
+                        repeat(25) { i ->
+                            val t = i / 24f
+                            val x = from + (to - from) * t
+                            val y = h * .14f + (hang - h * .14f) * t * t
+                            drawCircle(Gold, 5.dp.toPx(), Offset(x, y), style = Stroke(2.dp.toPx()))
+                        }
+                    }
+                    val pop = 1f + .35f * (1f - appeared(strong)) + .04f * energy
+                    scale(pop, pop, Offset(w / 2, hang)) {
+                        drawText(look, topLeft = Offset(left + 3.dp.toPx(), top + 4.dp.toPx()), color = Color.Black.copy(alpha = .5f))
+                        drawText(look, brush = gold, topLeft = Offset(left, top))
+                    }
+                }
+            } else {
+                val lined = rows(words)
+                val texts = lined.map { row -> row.joinToString(" ") { it.value }.uppercase() }
+                val sizes = texts.map { fit(it, w * .88f, h * .15f) }
+                val shrink = (h * .6f / sizes.sumOf { (it * 1.2f).toDouble() }.toFloat()).coerceAtMost(1f)
+                var y = h * .5f - sizes.sum() * 1.2f * shrink / 2
+                lined.forEachIndexed { index, row ->
+                    val px = sizes[index] * shrink
+                    val t = appeared(row.first())
+                    val left = 1f - (1f - (1f - t).pow(3))
+                    val coloured = buildAnnotatedString {
+                        row.forEachIndexed { i, word ->
+                            if (i > 0) append(" ")
+                            val color = if (word === strong) tone.strong else tone.ink
+                            withStyle(SpanStyle(color = color.copy(alpha = appeared(word)))) { append(word.value.uppercase()) }
+                        }
+                    }
+                    val look = measurer.measure(coloured, style(px, tone.ink), maxLines = 1, softWrap = false)
+                    val x = (w - look.size.width) / 2
+                    val centre = Offset(w / 2, y + look.size.height / 2)
+                    // First row bursts in huge, the others glide in from alternating sides.
+                    val zoom = if (index == 0) 1f + left * 2.2f else 1f
+                    val slide = if (index == 0) 0f else left * w * (if (index % 2 == 0) -1f else 1f)
+                    if (t > 0f) translate(left = slide) {
+                        scale(zoom, zoom, centre) { drawText(look, topLeft = Offset(x, y)) }
+                    }
+                    y += px * 1.2f
+                }
+            }
+        }
+        Column(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp, start = 16.dp, end = 16.dp)
+            .background(Night.copy(alpha = .85f), RoundedCornerShape(50)).padding(horizontal = 22.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = Cream, maxLines = 1,
+                modifier = Modifier.titleMarquee().testTag("immersive_title"))
+            Text(artist, style = MaterialTheme.typography.bodySmall, color = Gold, maxLines = 1)
+        }
+    }
+}
