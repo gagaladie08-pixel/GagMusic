@@ -1,5 +1,3 @@
-@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-
 package com.gagmusic.app.ui.components
 
 import androidx.compose.foundation.Canvas
@@ -13,88 +11,71 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.text.*
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.Typeface
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
-import com.gagmusic.app.playback.AudioTap
-import com.gagmusic.app.R
 import com.gagmusic.app.data.LyricLine
+import com.gagmusic.app.playback.AudioTap
 import com.gagmusic.app.ui.theme.LocalEffects
 import kotlin.math.*
 
-private val Night = Color(0xFF120800)
-private val Gold = Color(0xFFD4A017)
+private val Ink = Color(0xFF261208)
+private val Red = Color(0xFFB02818)
+private val Ochre = Color(0xFFD49617)
+private val Green = Color(0xFF2D5A27)
+private val Parchment = Color(0xFFECD6A6)
+private val Court = Color(0xFF802214)
 private val Cream = Color(0xFFFFF3E0)
-private val DryInk = Color(0xFF3B1606)
-private val WetInk = Color(0xFFB34A00)
 
-private fun DrawScope.art(image: ImageBitmap, x: Float, y: Float, width: Float, alpha: Float = 1f, height: Float = width * image.height / image.width) {
-    drawImage(image, dstOffset = IntOffset(x.toInt(), y.toInt()), dstSize = IntSize(width.toInt(), height.toInt()), alpha = alpha.coerceIn(0f, 1f))
-}
+private fun ease(t: Float) = 1f - (1f - t.coerceIn(0f, 1f)).pow(3)
 
-private fun DrawScope.diamond(c: Offset, r: Float, color: Color) {
-    drawPath(Path().apply { moveTo(c.x, c.y - r); lineTo(c.x + r * .65f, c.y); lineTo(c.x, c.y + r); lineTo(c.x - r * .65f, c.y); close() }, color)
-}
-
-/** A continuous woven band: two gold threads around touching diamonds. */
-private fun DrawScope.frieze(x: Float, r: Float, alpha: Float) {
-    repeat(2) { drawRect(Gold.copy(alpha = alpha * .7f), Offset(x + (if (it == 0) -r else r) - 1.5f, 0f), Size(3f, size.height)) }
-    var y = 0f
-    var i = 0
-    while (y < size.height + r) {
-        diamond(Offset(x, y), r, (if (i++ % 2 == 0) Gold else Color(0xFF2D5A27)).copy(alpha = alpha))
-        y += r * 2f
+/** The interlaced band of illuminated manuscripts, growing with [grow]. */
+private fun DrawScope.harag(at: Float, vertical: Boolean, grow: Float) {
+    val length = (if (vertical) size.height else size.width) * ease(grow)
+    if (length < 8f) return
+    val amplitude = size.width * .028f
+    val period = size.width * .04f
+    listOf(Red, Green, Ochre).forEachIndexed { k, color ->
+        val path = Path()
+        var i = 0f
+        while (i <= length) {
+            val wave = at + amplitude * sin(i / period + k * 2.094f)
+            val x = if (vertical) wave else i
+            val y = if (vertical) i else wave
+            if (i == 0f) path.moveTo(x, y) else path.lineTo(x, y)
+            i += 6f
+        }
+        drawPath(path, Ink, style = Stroke(size.width * .024f, cap = StrokeCap.Round))
+        drawPath(path, color, style = Stroke(size.width * .015f, cap = StrokeCap.Round))
     }
 }
 
-/** Teardrop flame; stacked translucent layers give it soft edges. */
-private fun DrawScope.flame(base: Offset, tall: Float, sway: Float) {
-    fun drop(scale: Float, color: Color) {
-        val height = tall * scale
-        val half = height * .3f
-        val bottom = base.y + height * .08f
-        drawPath(Path().apply {
-            moveTo(base.x + sway * scale, bottom - height)
-            cubicTo(base.x + half * .3f, bottom - height * .65f, base.x + half, bottom - height * .45f, base.x + half, bottom - height * .25f)
-            cubicTo(base.x + half, bottom + height * .08f, base.x - half, bottom + height * .08f, base.x - half, bottom - height * .25f)
-            cubicTo(base.x - half, bottom - height * .45f, base.x - half * .3f, bottom - height * .65f, base.x + sway * scale, bottom - height)
-            close()
-        }, color)
+/** Almond eye of Ethiopian painting; [open] goes from closed to open. */
+private fun DrawScope.eye(center: Offset, width: Float, open: Float, look: Float) {
+    val height = width * .34f * open.coerceIn(.05f, 1f)
+    fun lid(sign: Float, lift: Float = 0f) = Path().apply {
+        moveTo(center.x - width / 2, center.y - lift)
+        quadraticBezierTo(center.x, center.y + sign * height * 2f - lift, center.x + width / 2, center.y - lift)
     }
-    drop(1.3f, Color(0x22FF6A00))
-    drop(1.12f, Color(0x55FF7A10))
-    drop(.95f, Color(0xCCFF8C1A))
-    drop(.7f, Color(0xDDFFC24A))
-    drop(.42f, Cream)
+    val almond = lid(-1f).apply { quadraticBezierTo(center.x, center.y + height * 2f, center.x - width / 2, center.y); close() }
+    drawPath(almond, Cream)
+    drawCircle(Ink, min(width * .17f, height * .95f), Offset(center.x + look, center.y))
+    drawPath(almond, Ink, style = Stroke(width * .035f))
+    drawPath(lid(-1f, width * .16f), Ink, style = Stroke(width * .04f, cap = StrokeCap.Round))
 }
 
-/** African Confessions: the queen confides in verses on a scroll; the chorus is the coronation. */
+/** African Confessions: the lyrics compose a living illuminated manuscript. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 internal fun AfricanScene(artwork: String, title: String, artist: String, lines: List<LyricLine>, active: Int, now: Long, onReveal: () -> Unit) {
-    val scroll = ImageBitmap.imageResource(R.drawable.african_scroll)
-    val pen = ImageBitmap.imageResource(R.drawable.african_pen)
-    val lamp = ImageBitmap.imageResource(R.drawable.african_lamp)
-    val seal = ImageBitmap.imageResource(R.drawable.african_seal)
-    val crown = ImageBitmap.imageResource(R.drawable.african_crown)
-    val throne = ImageBitmap.imageResource(R.drawable.african_throne)
-    val column = ImageBitmap.imageResource(R.drawable.african_column)
-    val door = ImageBitmap.imageResource(R.drawable.african_door)
     DisposableEffect(Unit) { angelImmersive = true; onDispose { angelImmersive = false } }
     val effects = LocalEffects.current
     val line = lines.getOrNull(active)
@@ -102,158 +83,110 @@ internal fun AfricanScene(artwork: String, title: String, artist: String, lines:
     val chorus = isChorus(lines, active)
     var first = active
     while (first > 0 && isChorus(lines, first - 1) == chorus) first--
-    val elapsed = if (effects) (now - (lines.getOrNull(first)?.timeMs ?: 0L)).toFloat() else 5000f
+    val section = if (effects) (now - (lines.getOrNull(first)?.timeMs ?: 0L)) / 1000f else 9f
+    val age = if (effects) (now - (line?.timeMs ?: 0L)) / 1000f else 9f
     val energy = if (effects) AudioTap.energy else 0f
     val time = if (effects) now / 1000f else 0f
-    val following = lines.getOrNull(active + 1)
-    // The wax seal is stamped just before the chorus, then splits open.
-    val stamp = if (effects && !chorus && following != null && isChorus(lines, active + 1)) (1f - (following.timeMs - now) / 700f).coerceIn(0f, 1f) else 0f
-    val split = if (chorus) (elapsed / 550f).coerceIn(0f, 1f) else 1f
-    val opening = if (chorus) ((elapsed - 400f) / 1000f).coerceIn(0f, 1f) else 1f
-    val back = if (!chorus && first > 0) (elapsed / 800f).coerceIn(0f, 1f) else 1f
+    // Verses alternate between a written page and horizontal registers.
+    val registers = !chorus && active % 2 == 1
 
-    // Word timing: real word stamps when present, otherwise spread over the line.
-    val nextAt = following?.timeMs ?: line?.endMs ?: ((line?.timeMs ?: 0L) + 4000L)
-    val span = ((nextAt - (line?.timeMs ?: 0L)) * .7f).coerceIn(300f, 4000f)
     val words = Regex("\\S+").findAll(text).toList()
+    val next = lines.getOrNull(active + 1)?.timeMs ?: line?.endMs ?: ((line?.timeMs ?: 0L) + 4000L)
+    val span = ((next - (line?.timeMs ?: 0L)) * .7f).coerceIn(300f, 4000f)
     val offset = line?.text?.indexOf(text) ?: 0
-    val timing = words.map { word ->
-        val real = line?.words?.firstOrNull { word.range.first + offset < it.endChar && word.range.last + offset >= it.startChar }
-        val start = (real?.startMs ?: ((line?.timeMs ?: 0L) + (span * word.range.first / text.length).toLong()))
-        start to (span * (word.value.length + 1) / text.length).coerceAtLeast(120f)
+    val starts = words.map { word ->
+        line?.words?.firstOrNull { word.range.first + offset < it.endChar && word.range.last + offset >= it.startChar }?.startMs
+            ?: ((line?.timeMs ?: 0L) + (span * word.range.first / text.length).toLong())
+    }
+    // The longest word gets its own row, bigger and in colour; short words share rows.
+    val key = words.indices.maxByOrNull { words[it].value.count(Char::isLetter) } ?: -1
+    val limit = if (text.length > 40) 14 else 9
+    val rows = mutableListOf<MutableList<Int>>()
+    var used = 0
+    words.indices.forEach { i ->
+        val length = words[i].value.length
+        if (rows.isEmpty() || i == key || rows.last().contains(key) || used + length > limit) { rows.add(mutableListOf()); used = 0 }
+        rows.last().add(i)
+        used += length + 1
     }
     val measurer = rememberTextMeasurer()
     val font = MaterialTheme.typography.titleLarge.fontFamily
-    val context = LocalContext.current
-    val hand = remember { FontFamily(Typeface(android.graphics.Typeface.createFromAsset(context.assets, "scene-fonts/kalam.ttf"))) }
-    val inkSize = when { text.length <= 18 -> 40; text.length <= 32 -> 34; text.length <= 55 -> 28; else -> 23 }
 
     Box(Modifier.fillMaxSize().testTag("immersive_lyrics").clickable(onClick = onReveal)) {
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
-            drawRect(Brush.verticalGradient(listOf(Night, Color(0xFF3A1606), Night)))
+            drawRect(if (chorus) Court else Parchment)
             if (chorus) {
-                val glow = w * (.75f + energy * .2f)
-                drawCircle(Brush.radialGradient(listOf(Gold.copy(alpha = .55f), Color.Transparent), Offset(w / 2, h * .45f), glow), glow, Offset(w / 2, h * .45f))
-                art(throne, w * .17f, h - w * .66f * throne.height / throne.width, w * .66f, .9f)
-                // Columns light up one after the other: left, then right.
-                repeat(2) {
-                    val lit = ((elapsed - 800f - it * 350f) / 400f).coerceIn(.25f, 1f)
-                    art(column, if (it == 0) -w * .03f else w * .85f, h * .12f, w * .18f, lit, h * .86f)
-                }
-                val down = 1f - (1f - opening).pow(3)
-                art(crown, w * .25f, -h * .2f + down * h * .37f + sin(time * 1.6f) * h * .005f, w * .5f, down)
-                repeat(28) {
-                    val y = h - ((it * .137f + time * (.03f + it % 4 * .012f)) % 1f) * h
-                    diamond(Offset((it * .381f % 1f) * w, y), w * (.006f + it % 3 * .004f) * (1f + energy), Gold.copy(alpha = .7f))
-                }
-                // Palace doors swing apart (the right leaf is a mirror of the left one).
-                if (opening < 1f) {
-                    val slide = opening * opening * (3f - 2f * opening) * w * .52f
-                    art(door, -slide, 0f, w / 2 + 1f, 1f, h)
-                    scale(-1f, 1f, Offset(w / 2, h / 2)) { art(door, -slide, 0f, w / 2 + 1f, 1f, h) }
-                }
-            } else {
-                repeat(2) { frieze(if (it == 0) w * .03f else w * .97f, w * .018f, .75f + energy * .25f) }
-                if (text.isNotEmpty()) {
-                    val paperW = w * .96f
-                    val paperH = min(h * .72f, paperW * scroll.height / scroll.width)
-                    val top = h * .15f
-                    art(scroll, w * .02f, top, paperW, 1f, paperH)
-                    val layout = measurer.measure(AnnotatedString(text),
-                        TextStyle(fontFamily = hand, fontSize = inkSize.sp, lineHeight = (inkSize * 1.55f).sp, textAlign = TextAlign.Center),
-                        constraints = Constraints.fixedWidth((paperW * .58f).toInt()))
-                    val at = Offset(w * .02f + paperW * .21f, top + (paperH - layout.size.height) / 2)
-                    var written = 0f
-                    var current = -1
-                    words.forEachIndexed { i, word ->
-                        val t = if (effects) ((now - timing[i].first) / timing[i].second).coerceIn(0f, 1f) else 1f
-                        if (t > 0f) { written = word.range.first + t * word.value.length; current = if (t < 1f) i else -1 }
+                harag(w * .06f, true, section); harag(w * .94f, true, section)
+                harag(h * .985f, false, section)
+            } else if (!registers) {
+                harag(w * .06f, true, section / 2f); harag(w * .94f, true, section / 2f)
+            }
+            if (text.isNotEmpty()) {
+                val top = h * if (chorus) .23f else .2f
+                val room = h * if (chorus) .57f else .64f
+                val wanted = rows.map { row -> w * if (key in row) (if (chorus) .25f else .2f) else (if (chorus) .19f else .11f) }
+                val rowScale = min(1f, room / (wanted.sum() * 1.25f))
+                var y = top + (room - wanted.sum() * 1.25f * rowScale) / 2f
+                rows.forEachIndexed { r, row ->
+                    val base = wanted[r] * rowScale
+                    fun measure(i: Int, px: Float) = measurer.measure(AnnotatedString(if (chorus) words[i].value.uppercase() else words[i].value),
+                        TextStyle(fontFamily = font, fontWeight = FontWeight.Black, fontSize = px.toSp()), softWrap = false, maxLines = 1)
+                    var layouts = row.map { measure(it, base) }
+                    val wide = layouts.sumOf { it.size.width } + base * .25f * (row.size - 1)
+                    if (wide > w * .76f) layouts = row.map { measure(it, base * w * .76f / wide) }
+                    val gap = base * .25f
+                    var x = (w - layouts.sumOf { it.size.width } - gap * (row.size - 1)) / 2f
+                    val rowHeight = base * 1.25f
+                    row.forEachIndexed { n, i ->
+                        val layout = layouts[n]
+                        val t = if (effects) ease((now - starts[i]) / 300f) else 1f
+                        val color = when {
+                            chorus -> if (i == key) Ochre else Cream
+                            else -> if (i == key) Red else Ink
+                        }
+                        if (t > 0f) {
+                            val slide = if (registers) (1f - t) * w * (if (r % 2 == 0) -1f else 1f) else 0f
+                            val rise = if (!registers && !chorus) (1f - t) * base * .4f else 0f
+                            val pop = if (chorus) 1f + (1f - t) * .5f + energy * .04f else 1f
+                            val corner = Offset(x + slide, y + (rowHeight - layout.size.height) / 2f + rise)
+                            scale(pop, Offset(corner.x + layout.size.width / 2f, corner.y + layout.size.height / 2f)) {
+                                drawText(layout, color, corner, alpha = t)
+                            }
+                        }
+                        x += layout.size.width + gap
                     }
-                    val index = written.toInt().coerceIn(0, text.length)
-                    val row = layout.getLineForOffset(index)
-                    val from = layout.getHorizontalPosition(index, true)
-                    val to = if (index < text.length && layout.getLineForOffset(index + 1) == row) layout.getHorizontalPosition(index + 1, true) else from
-                    val x = from + (to - from) * (written - index)
-                    fun ink(left: Float, up: Float, right: Float, down: Float, color: Color) {
-                        clipRect(at.x + left, at.y + up, at.x + right, at.y + down) { drawText(layout, color, at) }
-                    }
-                    if (written > 0f) {
-                        val up = layout.getLineTop(row)
-                        val down = layout.getLineBottom(row)
-                        ink(0f, 0f, layout.size.width.toFloat(), up, DryInk)
-                        ink(0f, up, x, down, DryInk)
-                        // The word being sung is still wet.
-                        if (current >= 0 && layout.getLineForOffset(words[current].range.first) == row)
-                            ink(layout.getHorizontalPosition(words[current].range.first, true), up, x, down, WetInk)
-                        val penW = w * .24f
-                        if (effects && current >= 0) art(pen, at.x + x, at.y + down - (down - up) * .3f - penW * pen.height / pen.width, penW)
+                    y += rowHeight
+                    if (registers && r < rows.lastIndex) harag(y, false, age / 1.2f)
+                    // Manuscript word separators between the rows of the written page.
+                    if (!registers && !chorus && r < rows.lastIndex) repeat(2) {
+                        drawCircle(Red, w * .008f, Offset(w * .85f, y - rowHeight * .5f + (it * 2 - 1) * w * .017f))
                     }
                 }
-                // Oil lamp, its flame breathing with the music.
-                val lampW = w * .32f
-                val lampY = h - lampW * lamp.height / lamp.width - h * .025f
-                art(lamp, w * .04f, lampY, lampW)
-                val wick = Offset(w * .04f + lampW * .97f, lampY + lampW * lamp.height / lamp.width * .12f)
-                val tall = w * .07f * (1f + energy * .3f + sin(time * 11f) * .05f)
-                drawCircle(Brush.radialGradient(listOf(Color(0x55FFB347), Color.Transparent), wick, w * .3f), w * .3f, wick)
-                flame(wick, tall, sin(time * 7f) * tall * .08f)
-            }
-            // Return to the verse: a diagonal wave of diamonds folds away.
-            if (back < 1f) repeat(8) { col ->
-                repeat(16) { r ->
-                    val cell = w / 7f
-                    val gone = (back * 1.8f - (col + r) / 26f).coerceIn(0f, 1f)
-                    diamond(Offset(col * cell, r * cell), cell * .9f * (1f - gone), if ((col + r) % 2 == 0) Color(0xFFC4622D) else Color(0xFF2D5A27))
-                }
-            }
-            val sealW = w * .6f
-            if (stamp > 0f) {
-                val s = sealW * (1.6f - .6f * stamp)
-                art(seal, (w - s) / 2, (h - s) / 2, s, stamp * 2f)
-            }
-            if (chorus && split < 1f) repeat(2) { half ->
-                val side = if (half == 0) -1f else 1f
-                translate(side * split * w * .6f, side * split * h * .25f) {
-                    clipPath(Path().apply {
-                        val x = if (half == 0) 0f else w
-                        val y = if (half == 0) 0f else h
-                        moveTo(x, y); lineTo(w * .8f, h * .3f); lineTo(w * .2f, h * .7f); close()
-                    }) { art(seal, (w - sealW) / 2, (h - sealW) / 2, sealW) }
-                }
+                val look = sin(time * 2.6f) * w * .025f
+                val blink = if (effects && time % 3.5f < .15f) .05f else 1f
+                if (chorus) repeat(3) {
+                    val open = ease((section - .6f - it * .2f) / .4f) * blink
+                    val x = w * (.27f + it * .23f)
+                    eye(Offset(x, h * .18f), w * .17f, open, 0f)
+                    eye(Offset(x, h * .88f), w * .17f, open, 0f)
+                } else if (registers) eye(Offset(w / 2f, h * .9f), w * .38f, ease((age - .5f) / .4f) * blink, look)
             }
         }
-        // No words to sing: the whole seal turns slowly, the cover sits below it.
+        // No words: the court watches the cover.
         if (text.isEmpty()) {
-            Canvas(Modifier.align(BiasAlignment(0f, -.35f)).fillMaxWidth(.98f).aspectRatio(1f)) { rotate(time * 8f) { art(seal, 0f, 0f, size.width) } }
-            AsyncImage(artwork, null, Modifier.align(BiasAlignment(0f, .55f)).fillMaxWidth(.42f).aspectRatio(1f)
-                .clip(CircleShape).border(3.dp, Gold, CircleShape), contentScale = ContentScale.Crop)
-        }
-        if (chorus && text.isNotEmpty()) {
-            val base = when { text.length <= 18 -> 58; text.length <= 32 -> 48; text.length <= 55 -> 37; else -> 29 }
-            FlowRow(Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 44.dp)
-                .background(Brush.radialGradient(listOf(Night.copy(alpha = .8f), Color.Transparent))).padding(vertical = 30.dp),
-                horizontalArrangement = Arrangement.Center) {
-                words.forEachIndexed { i, word ->
-                    val t = if (effects) ((now - timing[i].first) / 260f).coerceIn(0f, 1f) else 1f
-                    val size = if (word.value.length > 7) base * 7 / word.value.length.coerceAtMost(15) else base
-                    Text(word.value.uppercase(), style = TextStyle(brush = Brush.verticalGradient(listOf(Cream, Color(0xFFFFD770), Gold)),
-                        fontFamily = font, fontSize = size.sp, lineHeight = (size * 1.35f).sp,
-                        shadow = Shadow(Color.Black, Offset(3f, 5f), 8f)),
-                        modifier = Modifier.padding(horizontal = 5.dp).graphicsLayer {
-                            alpha = t * opening.coerceAtLeast(0f)
-                            scaleX = 1f + (1f - t) * .5f + energy * .05f
-                            scaleY = scaleX
-                        })
-                }
+            AsyncImage(artwork, null, Modifier.align(Alignment.Center).fillMaxWidth(.66f).aspectRatio(1f)
+                .clip(CircleShape).border(6.dp, Ochre, CircleShape), contentScale = ContentScale.Crop)
+            Canvas(Modifier.fillMaxSize()) {
+                repeat(2) { eye(Offset(size.width * (.3f + it * .4f), size.height * .8f), size.width * .28f, 1f, sin(time * 1.5f) * size.width * .02f) }
             }
         }
-        Column(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp, start = 16.dp, end = 16.dp)
-            .background(Night.copy(alpha = .9f), RoundedCornerShape(8.dp)).border(1.5.dp, Gold, RoundedCornerShape(8.dp))
+        Column(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp, start = 40.dp, end = 40.dp)
+            .background(Ink, RoundedCornerShape(8.dp)).border(1.5.dp, Ochre, RoundedCornerShape(8.dp))
             .padding(horizontal = 18.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = Cream, maxLines = 1, modifier = Modifier.testTag("immersive_title"))
-            Text(artist, style = MaterialTheme.typography.bodySmall, color = Gold, maxLines = 1)
+            Text(artist, style = MaterialTheme.typography.bodySmall, color = Ochre, maxLines = 1)
         }
     }
 }
