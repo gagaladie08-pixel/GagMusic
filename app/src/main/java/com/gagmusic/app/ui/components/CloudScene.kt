@@ -119,9 +119,9 @@ internal fun CloudScene(title: String, artist: String, lines: List<LyricLine>, a
             Text(artist, style = MaterialTheme.typography.bodySmall, color = Ink, fontWeight = FontWeight.Bold, maxLines = 1)
         }
         val following = lines.getOrNull(active + 1)
-        // A heart swells just before each chorus line, then bursts and lets the words out.
-        val swelling = if (effects && following != null && isChorus(lines, active + 1)) (1f - (following.timeMs - now) / 450f).coerceIn(0f, 1f) else 0f
-        val burst = if (effects && chorus && line != null) ((now - line.timeMs) / 550f).coerceIn(0f, 1f) else 1f
+        // A heart swells and bursts only when the song passes from verse to chorus or back.
+        val swelling = if (effects && following != null && isChorus(lines, active + 1) != chorus) (1f - (following.timeMs - now) / 450f).coerceIn(0f, 1f) else 0f
+        val burst = if (effects && line != null && active > 0 && first == active) ((now - line.timeMs) / 550f).coerceIn(0f, 1f) else 1f
         if (line == null || line.text.isBlank()) { HeartBurst(heart, swelling, 1f); return@Box }
         val words = Regex("\\S+").findAll(line.text).toList()
         val next = lines.getOrNull(active + 1)?.timeMs ?: line.endMs ?: (line.timeMs + 4000L)
