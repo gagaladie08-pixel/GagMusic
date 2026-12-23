@@ -27,6 +27,7 @@ import androidx.compose.ui.text.*
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 import coil.compose.AsyncImage
+import com.gagmusic.app.playback.AudioTap
 import com.gagmusic.app.R
 import com.gagmusic.app.data.LyricLine
 import com.gagmusic.app.ui.theme.LocalEffects
