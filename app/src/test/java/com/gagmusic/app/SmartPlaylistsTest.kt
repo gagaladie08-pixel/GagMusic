@@ -43,27 +43,35 @@ class SmartPlaylistsTest {
 
     // ---- Diamants Cachés -----------------------------------------------------------
 
+    private fun gems(songs: List<com.gagmusic.app.data.Track>, events: List<ListenEvent>) =
+        SmartPlaylists.compute(SmartSpec(SmartRecipe.DIAMANTS_CACHES), library(songs, events)).tracks
+
+    // One old listen of a title by an artist outside the library opens the history.
+    private val history = listOf(event("absent", 29))
+
     @Test
-    fun `les titres les moins ecoutes des artistes du moment, inedits compris`() {
-        // Three artists; only two were played in the last 30 days, so the third is out of the
-        // reference. Within the two kept, the least played titles come first and a title the
-        // listener never launched is admitted — that is the whole point of a hidden gem.
-        val songs = listOf(
-            track("1", "A", "often"), track("2", "A", "rare"), track("3", "A", "never"),
-            track("4", "B", "sometimes"), track("5", "C", "old"),
-        )
-        val events = (1..9).map { event("1", 3L + it) } + listOf(event("2", 10)) + listOf(event("4", 12))
-        val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.DIAMANTS_CACHES), library(songs, events))
-        assertEquals(listOf("3", "2", "4", "1"), result.tracks.map { it.id })
-        assertEquals("le titre de l artiste jamais ecoute reste dehors", false, result.tracks.any { it.id == "5" })
+    fun `diamants caches prend deux titres discrets par artiste prefere`() {
+        val songs = (1..20).flatMap { a -> (1..4).map { track("${a * 10 + it}", "Artiste $a") } }
+        val events = history + (1..20).flatMap { a -> List(21 - a) { event("${a * 10 + 1}", 5) } }
+        val result = gems(songs, events)
+        assertEquals(30, result.size)
+        assertEquals(15, result.map { it.artist }.distinct().size)
+        assertTrue(result.groupBy { it.artist }.values.all { it.size == 2 })
+        assertTrue(result.none { it.artist == "Artiste 20" })
     }
 
     @Test
-    fun `diamants caches s arrete a cinquante titres`() {
-        val songs = (1..60).map { track("$it", "A", "album") }
-        val events = listOf(event("1", 2))
-        val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.DIAMANTS_CACHES), library(songs, events))
-        assertEquals(50, result.tracks.size)
+    fun `un titre ecoute trois fois n est plus un diamant`() {
+        val songs = listOf(track("1"), track("2"))
+        val result = gems(songs, history + List(3) { event("1", 5) })
+        assertEquals(listOf("2"), result.map { it.id })
+    }
+
+    @Test
+    fun `diamants caches attend trente jours de donnees`() {
+        val songs = listOf(track("1"), track("2"))
+        assertTrue(gems(songs, listOf(event("1", 28))).isEmpty())
+        assertEquals(2, gems(songs, listOf(event("1", 29))).size)
     }
 
     // ---- Coup de Foudre ------------------------------------------------------------

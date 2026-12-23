@@ -35,7 +35,7 @@ enum class SmartRecipe(val title: String, val summary: String, val implemented: 
     ),
     DIAMANTS_CACHES(
         "Diamants Cachés",
-        "Chez vos 15 artistes les plus écoutés sur 30 jours : leurs titres les moins écoutés, les jamais lancés compris. 50 titres au maximum, recalculés à chaque ouverture.",
+        "Chez vos 15 artistes les plus écoutés sur 45 jours : 2 titres par artiste, jamais joués ou presque. Renouvelés tous les 10 jours.",
         true,
     ),
     COUP_DE_FOUDRE(
@@ -104,6 +104,12 @@ enum class SmartRecipe(val title: String, val summary: String, val implemented: 
         val later: List<SmartRecipe> get() = entries.filterNot { it.implemented }
     }
 }
+
+/** Diamants Cachés: its artists, its titles and its calendar. */
+const val DIAMONDS_ARTISTS = 15
+const val DIAMONDS_PER_ARTIST = 2
+const val DIAMONDS_MAX_PLAYS = 2
+const val DIAMONDS_PERIOD = 10L
 
 /** Signature Nova: its size, its three groups, its artist cap and its calendar. */
 const val SIGNATURE_SIZE = 30
@@ -384,6 +390,53 @@ object SmartPlaylists {
         library.events.groupBy { it.trackId }.mapValues { (_, events) -> events.map { it.at } }
 
     /**
+     * Diamants Cachés: two quiet titles from each of the 15 favourite artists.
+     *
+     * Favourites are read over 45 days, the last 30 counting double. As for Signature Nova,
+     * the list is read as of the start of the current 10-day period.
+     */
+    private fun hiddenGems(all: List<Track>, library: SmartLibrary): List<Track> {
+        fun ago(event: ListenEvent) = library.today.daysBefore(event.at, library.zone)
+        val oldest = library.events.maxOfOrNull { ago(it) } ?: return emptyList()
+        // The day of the first listen is day 1.
+        val opening = DIAMONDS_DAYS - 1L
+        if (oldest < opening) return emptyList()
+        val period = (oldest - opening) / DIAMONDS_PERIOD
+        val offset = (oldest - opening) % DIAMONDS_PERIOD
+        val ages = library.events.groupBy({ it.trackId }, { ago(it) - offset })
+            .mapValues { (_, days) -> days.filter { it >= 1 } }
+
+        fun artist(track: Track) =
+            Constellation.peopleOf(track, library.choices).firstOrNull()?.artistNameKey() ?: track.artistKey
+        val byArtist = all.groupBy { artist(it) }.filterKeys { it.isNotBlank() && it !in NOT_A_PERSON }
+        val scores = byArtist.mapValues { (_, tracks) ->
+            var score = 0
+            for (track in tracks) {
+                val days = ages[track.id].orEmpty()
+                // A listen of the last 30 days is in both counts, so it weighs double.
+                score += days.count { it <= 45 } + days.count { it <= 30 }
+            }
+            score
+        }
+        val favourites = scores.filterValues { it > 0 }.entries
+            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+            .take(DIAMONDS_ARTISTS).map { it.key }
+
+        // Never played first, then once, then twice; each group rotates from period to period.
+        val picks = favourites.map { name ->
+            val quiet = byArtist.getValue(name).filter { ages[it.id].orEmpty().size <= DIAMONDS_MAX_PLAYS }
+                .sortedWith(compareBy<Track> { it.title.normalized() }.thenBy { it.id })
+                .groupBy { ages[it.id].orEmpty().size }.toSortedMap()
+            quiet.values.flatMap { group ->
+                val shift = ((period * DIAMONDS_PER_ARTIST) % group.size).toInt()
+                group.drop(shift) + group.take(shift)
+            }.take(DIAMONDS_PER_ARTIST)
+        }
+        // One title of each artist, then the second ones.
+        return (0 until DIAMONDS_PER_ARTIST).flatMap { round -> picks.mapNotNull { it.getOrNull(round) } }
+    }
+
+    /**
      * Signature Nova: 15 pillars, 9 rising titles, 6 doors, three titles per artist.
      *
      * The list is read as of the start of the current 10-day period, so it holds still for
@@ -485,21 +538,9 @@ object SmartPlaylists {
             }
 
             SmartRecipe.DIAMANTS_CACHES -> {
-                // The fifteen artists actually played over the last 30 days: a current taste,
-                // not a two-year-old ranking. Then their least played titles — a title never
-                // launched counts, and that is exactly what a hidden gem is.
-                val top = library.events.filter { library.today.daysBefore(it.at, library.zone) in 0..30 }
-                    .mapNotNull { event -> byId[event.trackId]?.artistKey }
-                    .filter { it.isNotBlank() }
-                    .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }
-                    .take(15).map { it.key }.toSet()
-                val result = all.filter { it.artistKey in top }
-                    // Least played first, then a fixed order so the same library always gives
-                    // the same list: an order that moves on its own would look like a bug.
-                    .sortedWith(compareBy<Track> { plays[it.id] ?: 0 }.thenBy { it.artistKey }.thenBy { it.title.normalized() })
-                SmartResult(spec.recipe, result.take(spec.params.limit ?: 50),
-                    if (top.isEmpty()) "Aucun artiste écouté sur 30 jours : cette recette n’a rien à interroger."
-                    else "${top.size} artiste(s) parmi les plus écoutés sur 30 jours · ${result.size} titre(s) à explorer.")
+                val result = hiddenGems(all, library)
+                SmartResult(spec.recipe, result.cap(),
+                    "Les titres discrets de vos artistes préférés, renouvelés tous les 10 jours.")
             }
 
             SmartRecipe.COUP_DE_FOUDRE -> {
