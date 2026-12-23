@@ -26,6 +26,16 @@ class FileNameParserTest {
         check("Sans_separateur_(Live).mp3", "Sans separateur (Live)", "Artiste inconnu")
     }
 
+    @Test fun winxNames() {
+        check("Winx_Club_Opening_season_4_French(256k).mp3", "Winx Club Opening season 4 French", "Winx Club")
+        check("Transformation_la_magie_des_winx.mp3", "Transformation la magie des winx", "Winx Club")
+    }
+
+    @Test fun hidesPendingCopiesWithoutOriginal() {
+        val pending = track("clip.mp4.vm.au").copy(durationMs = 0)
+        assertEquals(emptyList<Track>(), FileNameParser.withoutCopies(listOf(pending)))
+    }
+
     @Test fun hidesOnlyCopiesOfAnExistingFile() {
         val files = listOf("a.mp3", "a.mp3.vm.au", "b.mp3.vm.au").map(::track)
         assertEquals(listOf("a.mp3", "b.mp3.vm.au"), FileNameParser.withoutCopies(files).map { it.fileName })

@@ -16,10 +16,10 @@ object FileNameParser {
     private val apostrophe = Regex("""(\p{L}) (s|re|ve|ll|m)\b|(n) (t)\b""", i)
     private val guests = Regex("""\s*(,|$MARK|\b(ft|feat)\b\.?)\s*""", i)
 
-    /** Drops the ".vm.au" copies that sit next to their original file. */
+    /** Drops the ".vm.au" copies: those without a duration, or next to their original file. */
     fun withoutCopies(tracks: List<Track>): List<Track> {
         val names = tracks.mapTo(HashSet()) { it.fileName }
-        return tracks.filterNot { it.fileName.endsWith(COPY, true) && it.fileName.dropLast(COPY.length) in names }
+        return tracks.filterNot { it.fileName.endsWith(COPY, true) && (it.pending || it.fileName.dropLast(COPY.length) in names) }
     }
 
     fun apply(track: Track): Track {
@@ -29,6 +29,12 @@ object FileNameParser {
         if ('_' in track.title) name = name.replace(apostrophe) { m ->
             val g = m.groupValues
             if (g[1].isNotEmpty()) "${g[1]}'${g[2]}" else "${g[3]}'${g[4]}"
+        }
+        // Winx downloads are never named "Artist - Title".
+        if (track.artist == UNKNOWN && name.contains("winx", ignoreCase = true)) {
+            val whole = name.replace(MARK, " ").replace(Regex("""\s+"""), " ").trim(' ', '-')
+            return track.copy(title = whole, artist = "Winx Club",
+                credits = track.credits.ifEmpty { listOf(ArtistCredit("Winx Club", "")) })
         }
         val parts = name.split(" - ", limit = 2)
         fun tidy(value: String) = value.replace(MARK, " ").replace(Regex("""\s+"""), " ").trim(' ', '-')
