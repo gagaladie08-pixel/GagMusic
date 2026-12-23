@@ -295,4 +295,14 @@ class CatalogTest {
         org.junit.Assert.assertEquals("Artiste Principal", album.artist)
         org.junit.Assert.assertEquals(listOf("a", "b", "c"), album.tracks.map { it.id })
     }
+
+    @Test fun singleAndWithoutDialogueSuffixesDoNotSplitARecord() {
+        listOf("Piste" to "PISTE - Single", "Film Soundtrack" to "Film Soundtrack (Without Dialogue)").forEach { (plain, suffixed) ->
+            val tracks = listOf(
+                track("a", artist = "Artiste Principal", album = plain, albumId = 1),
+                track("b", artist = "Artiste Principal feat. Invitée", album = suffixed, albumId = 2),
+            ).map { it.copy(albumArtist = "") }
+            org.junit.Assert.assertEquals(1, albumGroups(tracks).size)
+        }
+    }
 }

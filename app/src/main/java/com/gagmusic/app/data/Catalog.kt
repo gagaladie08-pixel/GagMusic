@@ -411,14 +411,16 @@ fun albumGroups(tracks: List<Track>, choices: CatalogChoices = CatalogChoices())
         if (id in handMade || id.startsWith("unidentified-album:")) return null
         if (songs.any { it.albumArtist.isNotBlank() || it.nativeAlbumArtist.isNotBlank() || validMusicId(it.releaseId) }) return null
         val main = ArtistCredits.parse(songs.first().artist).firstOrNull()?.name ?: return null
-        return "${songs.first().album.normalized()}\n${main.artistNameKey()}"
+        return "${AlbumFamilies.baseTitle(songs.first().album)}\n${main.artistNameKey()}"
     }
-    val joined = sources.groupBy { (id, songs) -> untaggedKey(id, songs) ?: id }.values.map { parts ->
-        if (parts.size == 1) Triple(parts.first().first, parts.first().second, null as String?)
-        else {
+    val joined = sources.groupBy { (id, songs) -> untaggedKey(id, songs) ?: id }.values.flatMap { related ->
+        if (related.size == 1) listOf(Triple(related.first().first, related.first().second, null as String?))
+        // Identical titles become one edition; other spellings stay editions of the same artist.
+        else related.groupBy { it.second.first().album.normalized() }.values.map { parts ->
             val largest = parts.maxByOrNull { it.second.size }!!.second.first()
             val main = ArtistCredits.parse(largest.artist).first().name
-            Triple("${largest.albumId}:${main.normalized()}", parts.flatMap { it.second }, main as String?)
+            val id = if (parts.size == 1) parts.first().first else "${largest.albumId}:${main.normalized()}"
+            Triple(id, parts.flatMap { it.second }, main as String?)
         }
     }
     val editions = joined.map { (id, songs, mainArtist) ->
