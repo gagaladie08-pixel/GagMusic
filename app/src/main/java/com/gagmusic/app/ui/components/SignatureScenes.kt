@@ -40,7 +40,7 @@ private val Red = Color(0xFFFF0044)
 internal var angelImmersive by androidx.compose.runtime.mutableStateOf(false)
 
 /** A line sung at least twice is treated as the chorus. */
-private fun isChorus(lines: List<LyricLine>, index: Int): Boolean {
+internal fun isChorus(lines: List<LyricLine>, index: Int): Boolean {
     val text = lines.getOrNull(index)?.text?.trim()?.lowercase().orEmpty()
     return text.length > 5 && lines.count { it.text.trim().lowercase() == text } > 1
 }
