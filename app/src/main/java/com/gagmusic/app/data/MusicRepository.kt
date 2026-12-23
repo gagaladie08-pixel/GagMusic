@@ -100,7 +100,7 @@ class MusicRepository(private val context: Context, private val scope: Coroutine
         _library.value = _library.value.copy(tracks = decorate(_library.value.tracks))
     }
     private fun decorate(tracks: List<Track>): List<Track> {
-        val result = tracks.map { it.copy(displayCover = _data.value.covers[it.albumKey]?.uri) }
+        val result = FileNameParser.withoutCopies(tracks).map(FileNameParser::apply).map { it.copy(displayCover = _data.value.covers[it.albumKey]?.uri) }
         _trackById.value = result.associateBy { it.id }
         return result
     }

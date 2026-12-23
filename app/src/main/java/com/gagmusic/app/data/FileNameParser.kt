@@ -1,0 +1,42 @@
+package com.gagmusic.app.data
+
+/**
+ * Display names for files that carry no tags: "Artist_-_Title__Official_Audio_(256k)".
+ * Files are never renamed. A track whose title is not its file name is left untouched,
+ * which also makes [apply] safe to run more than once.
+ */
+object FileNameParser {
+    private const val UNKNOWN = "Artiste inconnu"
+    private const val MARK = "\u0001" // "___" in a downloaded name, usually an "&" between artists
+    private const val COPY = ".vm.au"
+    private val i = RegexOption.IGNORE_CASE
+    private val bitrate = Regex("""\(\s*\d{2,3}\s*k(bps)?\s*\)""", i)
+    private val promoGroup = Regex("""[(\[][^()\[\]]*\b(official|lyrics?|visuali[sz]er|music video)\b[^()\[\]]*[)\]]""", i)
+    private val promo = Regex("""\bofficial\s+((music|lyrics?)\s+)?(video|audio|song|visuali[sz]er)\b|\b(music|lyrics?)\s+video\b""", i)
+    private val apostrophe = Regex("""(\p{L}) (s|re|ve|ll|m)\b|(n) (t)\b""", i)
+    private val guests = Regex("""\s*(,|$MARK|\b(ft|feat)\b\.?)\s*""", i)
+
+    /** Drops the ".vm.au" copies that sit next to their original file. */
+    fun withoutCopies(tracks: List<Track>): List<Track> {
+        val names = tracks.mapTo(HashSet()) { it.fileName }
+        return tracks.filterNot { it.fileName.endsWith(COPY, true) && it.fileName.dropLast(COPY.length) in names }
+    }
+
+    fun apply(track: Track): Track {
+        if (track.title != track.fileName.substringBeforeLast('.')) return track
+        var name = track.title.replace("___", " $MARK ").replace('_', ' ')
+        name = name.replace(bitrate, " ").replace(promoGroup, " ").replace(promo, " ")
+        if ('_' in track.title) name = name.replace(apostrophe) { m ->
+            val g = m.groupValues
+            if (g[1].isNotEmpty()) "${g[1]}'${g[2]}" else "${g[3]}'${g[4]}"
+        }
+        val parts = name.split(" - ", limit = 2)
+        fun tidy(value: String) = value.replace(MARK, " ").replace(Regex("""\s+"""), " ").trim(' ', '-')
+        val title = tidy(parts.last()).ifBlank { return track }
+        if (track.artist != UNKNOWN || parts.size < 2) return track.copy(title = title)
+        val artists = parts[0].split(guests).map(::tidy).filter { it.isNotEmpty() }
+        if (artists.isEmpty()) return track.copy(title = title)
+        return track.copy(title = title, artist = artists.joinToString(", "),
+            credits = track.credits.ifEmpty { artists.map { ArtistCredit(it, "") } })
+    }
+}
