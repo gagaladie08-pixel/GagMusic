@@ -29,6 +29,15 @@ private fun DrawScope.art(image: ImageBitmap, centre: Offset, width: Float, alph
         dstSize = IntSize(width.toInt(), height.toInt()), alpha = alpha.coerceAtMost(1f), colorFilter = filter)
 }
 
+/** The left half of a pair, its root (90 % across, 45 % down) pinned on [root]. */
+private fun DrawScope.wing(image: ImageBitmap, root: Offset, length: Float, alpha: Float, filter: ColorFilter? = null) {
+    if (alpha <= .01f) return
+    val height = length * image.height / (image.width / 2)
+    drawImage(image, srcOffset = IntOffset.Zero, srcSize = IntSize(image.width / 2, image.height),
+        dstOffset = IntOffset((root.x - length * .9f).toInt(), (root.y - height * .45f).toInt()),
+        dstSize = IntSize(length.toInt(), height.toInt()), alpha = alpha.coerceAtMost(1f), colorFilter = filter)
+}
+
 internal fun DrawScope.angelStage(a: AngelArt, chorus: Boolean, section: Float, time: Float, energy: Float) {
     val w = size.width
     val h = size.height
@@ -37,20 +46,20 @@ internal fun DrawScope.angelStage(a: AngelArt, chorus: Boolean, section: Float, 
     drawRect(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .25f + .25f * demon), Color.Black.copy(alpha = .35f + .25f * demon), Color.Black.copy(alpha = .75f))))
     val heart = Offset(w / 2, h * .4f)
     drawRect(Brush.radialGradient(listOf(lerp(Color(0xFFFFE9C0), red, demon).copy(alpha = .3f + energy * .25f), Color.Transparent), heart, w * .85f))
-    // The two halves of each pair flap separately around the middle.
-    val flap = sin(time * (if (chorus) 3f else 1.4f)) * 4f + energy * (if (chorus) 10f else 4f)
-    val span = w * (1.12f + .06f * energy)
+    // Two tall wings standing on each side of the lyrics, mirrored, each flapping around its root.
+    val flap = sin(time * (if (chorus) 3f else 1.4f)) * 3f + energy * (if (chorus) 9f else 3f)
+    val root = Offset(w * .2f, h * .65f)
     for (side in 0..1) {
-        rotate(if (side == 0) flap else -flap, heart) {
-            clipRect(left = if (side == 0) -w else w / 2, right = if (side == 0) w / 2 else 2 * w, top = -h, bottom = 2 * h) {
-                art(a.white, heart, span, 1f - demon)
-                art(a.black, heart, span * 1.02f, demon * .6f, ColorFilter.tint(red, BlendMode.SrcIn))
-                art(a.black, heart, span, demon)
+        scale(if (side == 0) 1f else -1f, 1f, Offset(w / 2, h / 2)) {
+            rotate(74f + flap, root) {
+                wing(a.white, root, h * .56f * (1f + .05f * energy), 1f - demon)
+                wing(a.black, root, h * .575f * (1f + .05f * energy), demon * .6f, ColorFilter.tint(red, BlendMode.SrcIn))
+                wing(a.black, root, h * .56f * (1f + .05f * energy), demon)
             }
         }
     }
-    art(a.halo, Offset(w / 2, h * .22f + sin(time * 1.5f) * h * .008f), w * .62f, 1f - demon)
-    art(a.horns, Offset(w / 2, h * .24f + (1f - demon) * h * .1f), w * .52f, demon)
+    art(a.halo, Offset(w / 2, h * .3f + sin(time * 1.5f) * h * .006f), w * .46f, 1f - demon)
+    art(a.horns, Offset(w / 2, h * .29f + (1f - demon) * h * .08f), w * .42f, demon)
     val random = Random(5)
     repeat(11) {
         val depth = random.nextFloat()

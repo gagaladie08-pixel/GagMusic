@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -31,6 +33,9 @@ private val Gold = Color(0xFFFFD700)
 private val Cream = Color(0xFFFFF8DC)
 private val Wine = Color(0xFF8B0000)
 private val Red = Color(0xFFFF0044)
+
+/** True while the Bad Angel scene is shown, so the theme's floating overlay stays out of it. */
+internal var angelImmersive by androidx.compose.runtime.mutableStateOf(false)
 
 /** A line sung at least twice is treated as the chorus. */
 private fun isChorus(lines: List<LyricLine>, index: Int): Boolean {
@@ -56,21 +61,27 @@ internal fun SignatureScene(velvet: Boolean, title: String, artist: String, line
     val time = if (effects) now / 1000f else 0f
     val font = MaterialTheme.typography.titleLarge.fontFamily
     val art = if (velvet) null else rememberAngelArt()
+    androidx.compose.runtime.DisposableEffect(velvet) {
+        angelImmersive = !velvet
+        onDispose { angelImmersive = false }
+    }
     Box(Modifier.fillMaxSize().testTag("immersive_lyrics").clickable(onClick = onReveal)) {
         Canvas(Modifier.fillMaxSize()) {
             if (velvet) velvetStage(chorus, section, time, energy) else angelStage(art!!, chorus, section, time, energy)
         }
-        Column(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp).background(Color.Black.copy(alpha = .7f))
+        Column(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp).background(Color.Black.copy(alpha = if (velvet) .7f else 0f))
             .padding(horizontal = 14.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = Cream, maxLines = 1,
+            Text(title, style = MaterialTheme.typography.titleMedium.copy(shadow = Shadow(Color.Black, Offset(0f, 2f), 12f)), color = Cream, maxLines = 1,
                 modifier = Modifier.testTag("immersive_title"))
             Text(artist, style = MaterialTheme.typography.bodySmall, color = if (velvet) Gold else Red, maxLines = 1)
         }
         if (line == null || line.text.isBlank()) return@Box
         val words = Regex("\\S+").findAll(line.text).toList()
         val span = ((nextAt - line.timeMs) * .7f).coerceIn(300f, 4000f)
-        val base = (if (words.size <= 5) 50 else if (words.size <= 11) 38 else 29) + if (chorus) 4 else 0
-        FlowRow(Modifier.align(if (velvet) Alignment.Center else androidx.compose.ui.BiasAlignment(0f, .4f)).fillMaxWidth().padding(horizontal = 24.dp).graphicsLayer {
+        val base = (if (words.size <= 5) (if (velvet) 50 else 66) else if (words.size <= 11) (if (velvet) 38 else 50) else (if (velvet) 29 else 38)) + if (chorus) 4 else 0
+        FlowRow(Modifier.align(if (velvet) Alignment.Center else androidx.compose.ui.BiasAlignment(0f, 0f)).fillMaxWidth().padding(horizontal = 18.dp)
+            .background(Brush.radialGradient(listOf(Color.Black.copy(alpha = if (velvet) 0f else .6f), Color.Transparent)))
+            .padding(vertical = 40.dp).graphicsLayer {
             alpha = 1f - leaving * .6f
             translationY = leaving * (if (velvet) -90f else 120f)
         }, horizontalArrangement = Arrangement.Center) {
@@ -93,7 +104,8 @@ internal fun SignatureScene(velvet: Boolean, title: String, artist: String, line
                     append(shown.take(lit))
                     withStyle(SpanStyle(color = color.copy(alpha = .15f), shadow = Shadow(Color.Transparent))) { append(shown.drop(lit)) }
                 }
-                val size = if (word.value.length > 8) base * 8 / word.value.length.coerceAtMost(18) else base
+                val fit = if (velvet) 8 else 6
+                val size = if (word.value.length > fit) base * fit / word.value.length.coerceAtMost(16) else base
                 Text(text,
                     style = TextStyle(color = color, fontFamily = font, fontSize = size.sp, lineHeight = (size * 1.3f).sp,
                         textAlign = TextAlign.Center,
@@ -101,15 +113,15 @@ internal fun SignatureScene(velvet: Boolean, title: String, artist: String, line
                             else Shadow(Color.Black, Offset(2f, 4f), 10f)),
                     modifier = Modifier.padding(horizontal = 5.dp).graphicsLayer {
                         val left = 1f - t
-                        alpha = t
+                        alpha = if (velvet) t else .3f + .7f * t
                         when {
                             velvet -> { translationY = left * 80f; rotationX = left * 70f }
                             chorus -> {
-                                scaleX = 1f + left * 2f + if (singing) energy * .12f else 0f
+                                scaleX = 1f + sin(t * PI.toFloat()) * .25f + if (singing) energy * .1f else 0f
                                 scaleY = scaleX
                                 translationX = sin(time * 40f + index) * energy * 6f
                             }
-                            else -> { translationY = -left * 130f; rotationZ = left * if (index % 2 == 0) 25f else -25f }
+                            else -> { scaleX = 1f + sin(t * PI.toFloat()) * .15f; scaleY = scaleX }
                         }
                     })
             }
