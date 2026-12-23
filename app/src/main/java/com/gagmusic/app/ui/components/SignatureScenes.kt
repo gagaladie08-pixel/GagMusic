@@ -61,13 +61,14 @@ internal fun SignatureScene(velvet: Boolean, title: String, artist: String, line
     val time = if (effects) now / 1000f else 0f
     val font = MaterialTheme.typography.titleLarge.fontFamily
     val art = if (velvet) null else rememberAngelArt()
+    val stage = if (velvet) rememberVelvetArt() else null
     androidx.compose.runtime.DisposableEffect(velvet) {
-        angelImmersive = !velvet
+        angelImmersive = true
         onDispose { angelImmersive = false }
     }
     Box(Modifier.fillMaxSize().testTag("immersive_lyrics").clickable(onClick = onReveal)) {
         Canvas(Modifier.fillMaxSize()) {
-            if (velvet) velvetStage(chorus, section, time, energy) else angelStage(art!!, chorus, section, time, energy)
+            if (velvet) velvetStage(stage!!, chorus, section, time, energy) else angelStage(art!!, chorus, section, time, energy)
         }
         Column(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp).background(Color.Black.copy(alpha = if (velvet) .7f else 0f))
             .padding(horizontal = 14.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -79,7 +80,7 @@ internal fun SignatureScene(velvet: Boolean, title: String, artist: String, line
         val words = Regex("\\S+").findAll(line.text).toList()
         val span = ((nextAt - line.timeMs) * .7f).coerceIn(300f, 4000f)
         val base = (if (words.size <= 5) (if (velvet) 50 else 66) else if (words.size <= 11) (if (velvet) 38 else 50) else (if (velvet) 29 else 38)) + if (chorus) 4 else 0
-        FlowRow(Modifier.align(if (velvet) Alignment.Center else androidx.compose.ui.BiasAlignment(0f, 0f)).fillMaxWidth().padding(horizontal = 18.dp)
+        FlowRow(Modifier.align(if (velvet) Alignment.Center else androidx.compose.ui.BiasAlignment(0f, 0f)).fillMaxWidth().padding(horizontal = if (velvet) 60.dp else 18.dp)
             .background(Brush.radialGradient(listOf(Color.Black.copy(alpha = if (velvet) 0f else .6f), Color.Transparent)))
             .padding(vertical = 40.dp).graphicsLayer {
             alpha = 1f - leaving * .6f
@@ -104,7 +105,7 @@ internal fun SignatureScene(velvet: Boolean, title: String, artist: String, line
                     append(shown.take(lit))
                     withStyle(SpanStyle(color = color.copy(alpha = .15f), shadow = Shadow(Color.Transparent))) { append(shown.drop(lit)) }
                 }
-                val fit = if (velvet) 8 else 6
+                val fit = 6
                 val size = if (word.value.length > fit) base * fit / word.value.length.coerceAtMost(16) else base
                 Text(text,
                     style = TextStyle(color = color, fontFamily = font, fontSize = size.sp, lineHeight = (size * 1.3f).sp,
@@ -127,56 +128,5 @@ internal fun SignatureScene(velvet: Boolean, title: String, artist: String, line
             }
         }
     }
-}
-
-private fun DrawScope.velvetStage(chorus: Boolean, section: Float, time: Float, energy: Float) {
-    val w = size.width
-    val h = size.height
-    // Follow-spot: the house goes dark, one beam sweeps slowly over the lyrics.
-    val spot = Offset(w * (.5f + .25f * sin(time * .8f)), h * .5f)
-    drawRect(Brush.radialGradient(listOf(Color.Transparent, Color.Black.copy(alpha = if (chorus) .55f else .8f)), spot, w * (.75f + energy * .2f)))
-    val beam = Path().apply { moveTo(w * .5f - 30f, 0f); lineTo(spot.x - w * .3f, spot.y); lineTo(spot.x + w * .3f, spot.y); lineTo(w * .5f + 30f, 0f); close() }
-    drawPath(beam, Brush.verticalGradient(listOf(Gold.copy(alpha = .3f), Color.Transparent), endY = spot.y))
-    if (chorus) {
-        // Marquee bulbs chasing around the lyrics.
-        val box = androidx.compose.ui.geometry.Rect(w * .03f, h * .3f, w * .97f, h * .7f)
-        drawRect(Color(0xCC1A0010), box.topLeft, box.size)
-        drawRect(Gold, box.topLeft, box.size, style = Stroke(3.dp.toPx()))
-        val step = (time * 8f).toInt()
-        fun bulb(i: Int, p: Offset) {
-            val on = (i + step) % 3 == 0
-            if (on) drawCircle(Gold.copy(alpha = .3f), 12.dp.toPx(), p)
-            drawCircle(if (on) Cream else Color(0xFF7A5C00), 4.dp.toPx(), p)
-        }
-        for (i in 0..12) { val x = box.left + box.width * i / 12; bulb(i, Offset(x, box.top)); bulb(12 - i, Offset(x, box.bottom)) }
-        for (i in 1..9) { val y = box.top + box.height * i / 10; bulb(i + 12, Offset(box.right, y)); bulb(12 - i, Offset(box.left, y)) }
-        // Two feather fans opening at the foot of the stage.
-        listOf(Offset(0f, h), Offset(w, h)).forEachIndexed { side, pivot ->
-            for (i in 0..6) {
-                val angle = (if (side == 0) 0f else -90f) + i * 15f * section + sin(time * 2f + i) * 3f
-                rotate(angle, pivot) {
-                    drawOval(Brush.verticalGradient(listOf(Cream, Wine), pivot.y - w * .5f, pivot.y),
-                        Offset(pivot.x - 22f, pivot.y - w * .5f), Size(44f, w * .42f), alpha = .85f)
-                }
-            }
-        }
-        val random = Random(3)
-        repeat(24) {
-            val p = Offset(random.nextFloat() * w, random.nextFloat() * h)
-            val r = 14f * max(0f, sin(time * 4f + it))
-            drawLine(Red, p - Offset(r, 0f), p + Offset(r, 0f), 3f)
-            drawLine(Red, p - Offset(0f, r), p + Offset(0f, r), 3f)
-        }
-    }
-    // Curtains: closed at each change of section, then they part and stay as drapes.
-    val drape = w * (.5f - .42f * (1f - (1f - section).pow(3)))
-    val folds = 5
-    for (side in 0..1) for (i in 0 until folds) {
-        val fold = drape / folds
-        val x = if (side == 0) i * fold else w - drape + i * fold
-        drawRect(Brush.horizontalGradient(listOf(Color(0xFF2A0006), Color(0xFFA30F22), Color(0xFF2A0006)), x, x + fold), Offset(x, 0f), Size(fold + 1f, h))
-    }
-    for (i in 0..5) drawCircle(Color(0xFF5E0712), w / 10f, Offset(w * i / 5f, 0f))
-    for (i in 0..5) drawArc(Gold, 0f, 180f, false, Offset(w * i / 5f - w / 10f, -w / 10f), Size(w / 5f, w / 5f), style = Stroke(2.dp.toPx()))
 }
 
