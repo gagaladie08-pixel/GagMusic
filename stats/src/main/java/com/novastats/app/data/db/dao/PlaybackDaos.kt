@@ -285,6 +285,9 @@ interface ScrobbleDao {
     @Query("SELECT * FROM scrobbles WHERE status = 'PENDING' ORDER BY started_at")
     suspend fun pending(): List<ScrobbleEntity>
 
+    @Query("UPDATE scrobbles SET duration_listened_ms = MAX(duration_listened_ms, :listenedMs), ended_at = COALESCE(:endedAt, ended_at) WHERE scrobble_id = :id")
+    suspend fun extendListen(id: Long, listenedMs: Long, endedAt: Long?)
+
     @Query("SELECT * FROM scrobbles WHERE track_id = :trackId AND started_at = :startedAt LIMIT 1")
     suspend fun findByTrackAndStart(trackId: Long, startedAt: Long): ScrobbleEntity?
 

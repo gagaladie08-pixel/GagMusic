@@ -4,7 +4,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * What the application that embeds Stats tells it. Embedded (inside GagMusic), Stats no longer detects anything:
- * the host is the only player, sends each validated listen itself and says what is playing right now.
+ * the host is the only player, records each listen through [HostRecorder] and says what is playing right now.
  */
 object NovaHost {
     @Volatile var embedded: Boolean = false
