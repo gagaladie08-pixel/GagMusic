@@ -73,6 +73,10 @@ internal fun ImmersiveLyrics(title: String, artist: String, lines: List<LyricLin
         PinkScene(artwork, title, artist, lines, active, now, onReveal)
         return
     }
+    if (spec.id == "queen") {
+        QueenScene(title, artist, lines, active, now, onReveal)
+        return
+    }
     val words = remember(line) { line?.text?.let { Regex("\\S+").findAll(it).toList() }.orEmpty() }
     Box(Modifier.fillMaxSize().testTag("immersive_lyrics").clickable(onClick = onReveal)) {
         Column(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp).background(Ink.copy(alpha = .8f))
