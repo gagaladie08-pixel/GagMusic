@@ -197,7 +197,7 @@ fun TrackRow(track: Track, favorite: Boolean, current: Boolean, onPlay: () -> Un
     SwipeActions(track.id, enabled = !selecting && track.playable, onNext, onInfo) {
         Row(Modifier.fillMaxWidth().testTag("track_${track.id.substringAfterLast('/')}").background(if (current || selected) LocalUniverse.current.primary.copy(alpha = .11f) else Color.Transparent)
             .combinedClickable(onClick = { if (selecting) onSelect() else if (track.playable) onPlay() else onInfo() }, onLongClick = onSelect)
-            .padding(start = 20.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            .padding(start = 20.dp, top = 5.dp, bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
             Box {
                 Artwork(track.artwork, track.title, Modifier.size(54.dp))
                 if (selected) Icon(Icons.Outlined.CheckCircle, "Sélectionné", Modifier.align(Alignment.Center).size(32.dp), tint = LocalUniverse.current.accent)
@@ -210,7 +210,7 @@ fun TrackRow(track: Track, favorite: Boolean, current: Boolean, onPlay: () -> Un
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(if (track.pending) "—" else durationLabel(track.durationMs), style = MaterialTheme.typography.labelSmall)
-                IconButton(onFavorite, enabled = track.playable, modifier = Modifier.size(48.dp)) {
+                IconButton(onFavorite, enabled = track.playable, modifier = Modifier.size(40.dp)) {
                     Icon(if (favorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, if (favorite) "Retirer des favoris" else "Ajouter aux favoris", Modifier.size(21.dp), tint = if (favorite) LocalUniverse.current.primary else LocalUniverse.current.text.copy(alpha = .75f))
                 }
             }

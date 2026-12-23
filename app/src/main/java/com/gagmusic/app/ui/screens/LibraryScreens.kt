@@ -72,7 +72,19 @@ fun TrackListScreen(
     val playable = filtered.filter { it.playable }
     // The rail follows what is on screen: sort by title on a shuffled list and the letters
     // would point to the wrong rows, so the buckets are read from [filtered] itself.
-    val railBuckets = remember(filtered) { AlphabetIndex.buckets(filtered) }
+    // Only an alphabetical sort gets a rail, built from the field the list is sorted on.
+    val railKey: ((Track) -> String)? = if (fixedOrder) null else when (sort) {
+        TrackSort.TITLE -> { track -> track.title }
+        TrackSort.ARTIST -> { track -> track.artist }
+        TrackSort.ALBUM -> { track -> track.album }
+        else -> null
+    }
+    val railBuckets = remember(filtered, sort, descending) {
+        val found = railKey?.let { AlphabetIndex.buckets(filtered, it) }.orEmpty()
+        if (descending) found.asReversed() else found
+    }
+    // The rail has its own column: rows stop before it, so it never covers their menu.
+    val railSpace = if (railBuckets.isEmpty()) 0.dp else 28.dp
     val playQueue = if (fullQueueWhenSearching) tracks.filter { it.playable } else playable
     val chosen = tracks.filter { it.id in selected && it.playable }
     fun select(track: Track) { if (track.playable) selected = if (track.id in selected) selected - track.id else selected + track.id }
@@ -149,15 +161,17 @@ fun TrackListScreen(
             EmptyState(if (query.isNotBlank()) "Aucun résultat" else "Votre collection commence ici", if (query.isNotBlank()) "Essayez un autre titre, artiste ou album." else "Ajoutez des fichiers musicaux sur le téléphone. Ils apparaîtront ici dès leur indexation par Android. Les fichiers de moins d’une minute restent intacts, mais ne sont pas affichés.")
         }
         items(filtered, key = { it.id }) { track ->
+            Box(Modifier.padding(end = railSpace)) {
             TrackRow(track, track.id in data.favorites, playback.currentId == track.id,
                 onPlay = { vm.play(playQueue, track, sourcePlaylist = sourcePlaylist) }, onFavorite = { vm.favorite(track) },
                 onMenu = { actions.menu(track) }, onNext = { vm.next(listOf(track)) }, onInfo = { actions.info(track) },
                 selected = track.id in selected, selecting = selected.isNotEmpty(), onSelect = { select(track) })
+            }
         }
         item { Spacer(Modifier.height(24.dp)) }
     }
     AlphabetRail(
-        buckets = if (fixedOrder) emptyList() else railBuckets,
+        buckets = railBuckets,
         active = searching && query.isNotBlank(),
         onPick = { bucket ->
             // The list starts with the page title, then the search field and the selection
@@ -165,7 +179,8 @@ fun TrackListScreen(
             // them. Getting this wrong by one scrolls to the previous letter's last row,
             // which looks like the rail is broken.
             val headerItems = 1 + (if (searching) 1 else 0) + (if (selected.isNotEmpty()) 1 else 0)
-            val target = AlphabetIndex.positionOf(filtered, bucket) ?: return@AlphabetRail
+            val key = railKey ?: return@AlphabetRail
+            val target = AlphabetIndex.positionOf(filtered, bucket, key) ?: return@AlphabetRail
             scope.launch { listState.scrollToItem(headerItems + target) }
         },
         modifier = Modifier.align(Alignment.CenterEnd).padding(vertical = 12.dp),
