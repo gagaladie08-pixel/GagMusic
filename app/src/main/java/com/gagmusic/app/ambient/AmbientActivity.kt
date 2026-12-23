@@ -32,6 +32,23 @@ import com.gagmusic.app.ui.theme.GagTheme
  */
 class AmbientActivity : ComponentActivity() {
 
+    /**
+     * The power button closes the screen for good. A screen left behind would be reused by the
+     * next opening, and a reused activity does not light the panel again.
+     */
+    private val screenOff = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            sendBroadcast(Intent(ACTION_VISIBILITY).setPackage(packageName)
+                .putExtra(EXTRA_VISIBLE, false).putExtra(EXTRA_SCREEN_OFF, true))
+            finishAndRemoveTask()
+        }
+    }
+
+    override fun onDestroy() {
+        runCatching { unregisterReceiver(screenOff) }
+        super.onDestroy()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as GagApplication
@@ -57,6 +74,11 @@ class AmbientActivity : ComponentActivity() {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             hide(WindowInsetsCompat.Type.systemBars())
         }
+
+        androidx.core.content.ContextCompat.registerReceiver(
+            this, screenOff, android.content.IntentFilter(Intent.ACTION_SCREEN_OFF),
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
 
         setContent {
             val now by AmbientSession.now.collectAsStateWithLifecycle()
@@ -100,6 +122,8 @@ class AmbientActivity : ComponentActivity() {
         /** Tells the playback service whether the night screen is on, without a binder. */
         const val ACTION_VISIBILITY = "com.gagmusic.app.ambient.VISIBILITY"
         const val EXTRA_VISIBLE = "visible"
+        /** Set when the screen was switched off on top of the night screen. */
+        const val EXTRA_SCREEN_OFF = "screen_off"
 
         fun intent(context: Context): Intent = Intent(context, AmbientActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

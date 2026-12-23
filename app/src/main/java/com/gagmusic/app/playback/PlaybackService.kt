@@ -155,9 +155,12 @@ class PlaybackService : MediaSessionService() {
 
     /** The night screen tells the service it exists, so it is never opened twice. */
     private var ambientVisible = false
+    /** When the user last switched the screen off on the night screen: it must then stay off. */
+    private var ambientDismissedAt: Long? = null
     private val ambientVisibility = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
             ambientVisible = intent.getBooleanExtra(AmbientActivity.EXTRA_VISIBLE, false)
+            if (intent.getBooleanExtra(AmbientActivity.EXTRA_SCREEN_OFF, false)) ambientDismissedAt = SystemClock.elapsedRealtime()
             // The wake request has done its job once the screen is up.
             if (ambientVisible) cancelAmbientNotification()
         }
@@ -180,6 +183,9 @@ class PlaybackService : MediaSessionService() {
      * single place that decision is taken, and it is unit-tested case by case.
      */
     private fun maybeOpenAmbient() {
+        // Without this, the power button would reopen the screen it has just closed.
+        val dismissed = ambientDismissedAt
+        if (dismissed != null && SystemClock.elapsedRealtime() - dismissed < SCREEN_OFF_DELAY_MS * 3) return
         val settings = app.ambientSettings.state.value
         val now = AmbientSession.now.value
         val scene = ambientScene(now.lyrics, now.durationMs)
