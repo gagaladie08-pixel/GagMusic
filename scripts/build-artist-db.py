@@ -3,17 +3,13 @@
 "Best known" is approximated by the number of Wikipedia editions that describe the artist.
 Line format: name <TAB> other names separated by | ."""
 import json, os, sys, time, urllib.parse, urllib.request
-from concurrent.futures import ThreadPoolExecutor, as_completed, TimeoutError as Late
 
 AGENT = {'User-Agent': 'GagMusic-artist-db/1.0 (https://github.com/gagaladie08-pixel/GagMusic)'}
 BIG = {'Q30', 'Q145', 'Q142', 'Q884'}  # USA, UK, France, South Korea
 LATIN = {'Q96', 'Q155', 'Q414', 'Q739', 'Q298', 'Q419', 'Q717', 'Q736', 'Q750', 'Q733', 'Q77', 'Q241', 'Q786',
          'Q774', 'Q783', 'Q811', 'Q804', 'Q792', 'Q800'}
 OCCUPATIONS = 'wd:Q177220 wd:Q2252262 wd:Q130857 wd:Q488205 wd:Q753110 wd:Q183945'  # singer, rapper, DJ, ...
-LANGS = ['en', 'fr', 'es', 'pt', 'ko', 'ja']
-
-
-BUDGET = 60 * 60  # seconds for the country queries: what is found by then is saved
+LANGS = ['mul', 'en', 'fr', 'es', 'pt', 'ko', 'ja']
 
 
 def get(url, data=None, tries=4):
@@ -29,37 +25,29 @@ def get(url, data=None, tries=4):
 
 
 def sparql(query):
-    result = get('https://query.wikidata.org/sparql', urllib.parse.urlencode({'query': query}).encode(), tries=2)
-    time.sleep(1)
+    result = get('https://query.wikidata.org/sparql', urllib.parse.urlencode({'query': query}).encode())
     return None if result is None else result['results']['bindings']
 
 
-def ids(country, minimum):
-    """(sitelinks, id) of the country's artists described by at least [minimum] editions."""
-    found = {}
-    queries = [
-        f'?a wdt:P27 wd:{country}; wikibase:sitelinks ?n. FILTER(?n >= {minimum}) ?a wdt:P106 ?o. VALUES ?o {{ {OCCUPATIONS} }}',
-        f'?a wdt:P495 wd:{country}; wikibase:sitelinks ?n. FILTER(?n >= {minimum}) ?a wdt:P31 ?t. VALUES ?t {{ wd:Q215380 wd:Q5741069 wd:Q641066 wd:Q216337 }}',
-    ]
-    ok = True
-    for where in queries:
-        rows = sparql('SELECT DISTINCT ?a ?n WHERE { ' + where + ' }')
-        if rows is None:
-            ok = False
-            continue
-        for row in rows:
-            found[row['a']['value'].rsplit('/', 1)[1]] = int(row['n']['value'])
-    return found, ok
+def api(**parameters):
+    result = get('https://www.wikidata.org/w/api.php?' + urllib.parse.urlencode({**parameters, 'format': 'json'}))
+    time.sleep(0.2)
+    if result is None or 'error' in result:
+        sys.exit(f"Wikidata API unavailable: {None if result is None else result['error']}")
+    return result
 
 
-def top(country, wanted):
-    best = {}
-    for minimum in (40, 20, 10, 5, 2, 1):
-        found, ok = ids(country, minimum)
-        best.update(found)
-        if len(best) >= wanted or not ok:
-            break
-    return [key for key, _ in sorted(best.items(), key=lambda item: -item[1])[:wanted]]
+def search(query, limit):
+    """Entity ids matching the statements, the most linked first. Far lighter than SPARQL for big countries."""
+    found = api(action='query', list='search', srsearch=query, srsort='incoming_links_desc', srlimit=limit, srprop='')
+    return [row['title'] for row in found['query']['search']]
+
+
+def candidates(country):
+    people = '|'.join('P106=' + o.removeprefix('wd:') for o in OCCUPATIONS.split())
+    groups = '|'.join('P31=' + t for t in ('Q215380', 'Q5741069', 'Q641066', 'Q216337'))
+    return (search(f'haswbstatement:{people} haswbstatement:P27={country}', 500)
+            + search(f'haswbstatement:{groups} haswbstatement:P495={country}', 200))
 
 
 def main():
@@ -67,38 +55,41 @@ def main():
         'SELECT ?c WHERE { ?c wdt:P31 wd:Q3624078 . FILTER NOT EXISTS { ?c wdt:P576 ?end } }') or []]
     if len(countries) < 150:
         sys.exit('country list unavailable')
-    # Wikidata allows a few queries at once; countries are independent.
-    pool = ThreadPoolExecutor(max_workers=4)
-    jobs = {pool.submit(top, c, 150 if c in BIG | LATIN else 50): c
-            for c in sorted(set(countries), key=lambda c: c not in BIG | LATIN)}
-    results = {}
-    try:
-        for job in as_completed(jobs, timeout=BUDGET):
-            results[jobs[job]] = job.result()
-            print(len(results), '/', len(jobs), jobs[job], len(results[jobs[job]]), flush=True)
-    except Late:
-        missing = sorted(set(jobs.values()) - set(results))
-        print('::warning::countries left out for lack of time:', ' '.join(missing))
-    pool.shutdown(wait=False, cancel_futures=True)
-    chosen = [artist for country in sorted(results) for artist in results[country]]
-    chosen = list(dict.fromkeys(chosen))
+    per_country = {}
+    for number, country in enumerate(sorted(set(countries)), 1):
+        per_country[country] = candidates(country)
+        print(number, '/', len(set(countries)), country, len(per_country[country]), flush=True)
+    everyone = list(dict.fromkeys(i for found in per_country.values() for i in found))
+    entities = {}
+    for start in range(0, len(everyone), 50):
+        data = api(action='wbgetentities', ids='|'.join(everyone[start:start + 50]),
+                   props='labels|aliases|sitelinks', languages='|'.join(LANGS))
+        entities.update(data.get('entities', {}))
+    chosen = []
+    for country, found in per_country.items():
+        # "Best known": described by the most Wikipedia editions.
+        ranked = sorted(dict.fromkeys(found), key=lambda i: -len(entities.get(i, {}).get('sitelinks', {})))
+        chosen += ranked[:150 if country in BIG | LATIN else 50]
     lines = []
-    for start in range(0, len(chosen), 50):
-        url = 'https://www.wikidata.org/w/api.php?' + urllib.parse.urlencode({
-            'action': 'wbgetentities', 'ids': '|'.join(chosen[start:start + 50]), 'props': 'labels|aliases',
-            'languages': '|'.join(LANGS), 'format': 'json'})
-        data = get(url)
-        if data is None:
-            sys.exit('names unavailable')
-        for entity in data.get('entities', {}).values():
-            labels = entity.get('labels', {})
-            names = [labels[lang]['value'] for lang in LANGS if lang in labels]
-            if not names:
-                continue
-            for lang in LANGS:
-                names += [alias['value'] for alias in entity.get('aliases', {}).get(lang, [])[:6]]
-            names = list(dict.fromkeys(n.replace('\t', ' ').replace('|', ' ') for n in names))
-            lines.append(names[0] + '\t' + '|'.join(names[1:]))
+    for entity in (entities.get(i, {}) for i in dict.fromkeys(chosen)):
+        labels = entity.get('labels', {})
+        names = [labels[lang]['value'] for lang in LANGS if lang in labels]
+        if not names:
+            continue
+        for lang in LANGS:
+            names += [alias['value'] for alias in entity.get('aliases', {}).get(lang, [])[:6]]
+        names = list(dict.fromkeys(n.replace('\t', ' ').replace('|', ' ') for n in names))
+        lines.append(names[0] + '\t' + '|'.join(names[1:]))
+    # Artists of the previous file are kept.
+    path = 'app/src/main/assets/artists.tsv'
+    if os.path.exists(path):
+        known = {line.split('\t')[0].lower() for line in lines}
+        with open(path, encoding='utf-8') as previous:
+            lines += [line.rstrip('\n') for line in previous if line.split('\t')[0].lower() not in known]
+    everything = {name.lower() for line in lines for name in line.replace('\t', '|').split('|')}
+    missing = [n for n in ('Beyoncé', 'The Weeknd', 'Lil Nas X', 'Zara Larsson', 'Bad Bunny', 'Clean Bandit', 'XLOV')
+               if n.lower() not in everything]
+    print(f'::notice::{len(lines)} artists; check names still missing: {missing}')
     if len(lines) < 3000:
         sys.exit(f'only {len(lines)} artists: not saved')
     with open('app/src/main/assets/artists.tsv', 'w', encoding='utf-8') as output:
@@ -108,5 +99,3 @@ def main():
 
 if __name__ == '__main__':
     main()
-    sys.stdout.flush()
-    os._exit(0)  # do not wait for queries still running past the budget
