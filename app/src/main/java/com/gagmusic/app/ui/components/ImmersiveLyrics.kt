@@ -77,6 +77,10 @@ internal fun ImmersiveLyrics(title: String, artist: String, lines: List<LyricLin
         AfricanScene(artwork, title, artist, lines, active, now, onReveal)
         return
     }
+    if (spec.id == "venom") {
+        VenomScene(artwork, title, artist, lines, active, now, onReveal)
+        return
+    }
     if (spec.id == "y2k") {
         PinkScene(artwork, title, artist, lines, active, now, onReveal)
         return
