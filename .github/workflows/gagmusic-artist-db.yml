@@ -1,0 +1,27 @@
+name: GagMusic — Base d'artistes
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['arena/**']
+    paths: ['scripts/build-artist-db.py', '.github/workflows/gagmusic-artist-db.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 scripts/build-artist-db.py
+      - name: Enregistrer la base dans la branche
+        run: |
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git add app/src/main/assets/artists.tsv
+          git diff --cached --quiet && exit 0
+          git commit -m "GagTube : base d'artistes générée depuis Wikidata"
+          git pull --rebase
+          git push
