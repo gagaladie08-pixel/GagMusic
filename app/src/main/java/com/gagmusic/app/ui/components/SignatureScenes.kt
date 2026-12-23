@@ -77,7 +77,7 @@ internal fun SignatureScene(velvet: Boolean, title: String, artist: String, line
             .border(2.dp, if (velvet) Gold else Color.Transparent, RoundedCornerShape(12.dp))
             .padding(horizontal = 14.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(title, style = MaterialTheme.typography.titleMedium.copy(shadow = Shadow(Color.Black, Offset(0f, 2f), 12f)), color = Cream, maxLines = 1,
-                modifier = Modifier.testTag("immersive_title"))
+                modifier = Modifier.titleMarquee().testTag("immersive_title"))
             Text(artist, style = MaterialTheme.typography.bodySmall, color = if (velvet) Gold else Red, maxLines = 1)
         }
         if (line == null || line.text.isBlank()) return@Box

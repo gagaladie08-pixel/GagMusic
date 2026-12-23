@@ -115,7 +115,7 @@ internal fun CloudScene(title: String, artist: String, lines: List<LyricLine>, a
             .background(Color.White.copy(alpha = .85f), RoundedCornerShape(50)).padding(horizontal = 22.dp, vertical = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = Ink, maxLines = 1,
-                modifier = Modifier.testTag("immersive_title"))
+                modifier = Modifier.titleMarquee().testTag("immersive_title"))
             Text(artist, style = MaterialTheme.typography.bodySmall, color = Ink, fontWeight = FontWeight.Bold, maxLines = 1)
         }
         val following = lines.getOrNull(active + 1)

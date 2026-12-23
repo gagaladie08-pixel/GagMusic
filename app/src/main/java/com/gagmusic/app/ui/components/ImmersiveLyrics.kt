@@ -98,7 +98,7 @@ internal fun ImmersiveLyrics(title: String, artist: String, lines: List<LyricLin
         Column(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp).background(Ink.copy(alpha = .8f))
             .padding(horizontal = 14.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1,
-                overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("immersive_title"))
+                modifier = Modifier.titleMarquee().testTag("immersive_title"))
             Text(artist, style = MaterialTheme.typography.bodySmall, color = if (spec.id == "cloud" || spec.id == "y2k" || spec.id == "chaos") Color.White else accent, maxLines = 1)
         }
         if (line != null) FlowRow(Modifier.align(Alignment.Center).fillMaxWidth().padding(top = 64.dp),

@@ -11,6 +11,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -57,10 +58,53 @@ private fun DrawScope.drips(age: Float) {
     repeat(15) {
         val x = it * w / 15f
         val wide = w * (.022f + random.nextFloat() * .03f)
-        val long = w * (.1f + random.nextFloat() * .5f) * ease(age / (1f + random.nextFloat()))
+        val long = w * (.04f + random.nextFloat() * .18f) * ease(age / (1f + random.nextFloat()))
         drawRoundRect(Venom, Offset(x, 0f), Size(wide, w * .05f + long), CornerRadius(wide / 2))
         drawCircle(Venom, wide * .65f, Offset(x + wide / 2, w * .05f + long - wide * .3f))
     }
+}
+
+/** Night wall of ripped posters; the chorus contaminates it with venom. */
+private fun DrawScope.wall(chorus: Boolean, time: Float, energy: Float) {
+    val w = size.width
+    val h = size.height
+    drawRect(Brush.verticalGradient(if (chorus) listOf(Color(0xFF3A0030), Color(0xFF6E0045), Deep) else listOf(Color(0xFF121214), Color(0xFF232327), Color(0xFF0A0A0C))))
+    val random = Random(21)
+    repeat(14) {
+        val left = random.nextFloat() * w * 1.1f - w * .3f
+        val top = it * h / 15f + random.nextFloat() * h * .05f
+        val tint = if (chorus) Venom.copy(alpha = .05f + random.nextFloat() * .09f) else Color.White.copy(alpha = .025f + random.nextFloat() * .06f)
+        rotate(random.nextFloat() * 24f - 12f, Offset(left + w * .3f, top)) {
+            clipRect(left, 0f, left + w * (.4f + random.nextFloat() * .5f), h) { torn(top, h * (.05f + random.nextFloat() * .1f), tint, it + 40) }
+        }
+    }
+    // Photocopy grain.
+    repeat(700) { drawCircle(Color.White.copy(alpha = random.nextFloat() * .12f), w * .0022f, Offset(random.nextFloat() * w, random.nextFloat() * h)) }
+    if (chorus) {
+        // Snake scales, then splashes of venom.
+        val scale = w / 9f
+        val scales = Path()
+        var row = 0
+        var y = 0f
+        while (y < h) {
+            var x = if (row % 2 == 0) 0f else scale / 2
+            while (x < w + scale) { scales.addArc(androidx.compose.ui.geometry.Rect(x - scale / 2, y - scale / 2, x + scale / 2, y + scale / 2), 0f, 180f); x += scale }
+            y += scale / 2; row++
+        }
+        drawPath(scales, Venom.copy(alpha = .14f), style = Stroke(w * .003f))
+        repeat(9) {
+            val centre = Offset(random.nextFloat() * w, random.nextFloat() * h)
+            repeat(14) { _ ->
+                val angle = random.nextFloat() * 6.283f
+                val far = random.nextFloat() * w * .09f
+                drawCircle(Venom.copy(alpha = .35f), w * .016f * (1f - far / (w * .1f)), centre + Offset(cos(angle) * far, sin(angle) * far))
+            }
+        }
+    }
+    // Stage light drifting with the music.
+    val centre = Offset(w * (.5f + sin(time * .7f) * .18f), h * (.48f + cos(time * .5f) * .06f))
+    val radius = w * (.75f + energy * .35f)
+    drawCircle(Brush.radialGradient(listOf((if (chorus) Venom else Color.White).copy(alpha = if (chorus) .34f + energy * .2f else .15f + energy * .1f), Color.Transparent), centre, radius), radius, centre)
 }
 
 /** Two jaws with long canines; [closed] goes from off screen to biting. */
@@ -133,11 +177,12 @@ internal fun VenomScene(artwork: String, title: String, artist: String, lines: L
     val measurer = rememberTextMeasurer()
     val anton = remember { FontFamily(Font(R.font.anton)) }
 
+    val time = if (effects) now / 1000f else 0f
     Box(Modifier.fillMaxSize().testTag("immersive_lyrics").clickable(onClick = onReveal)) {
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
-            drawRect(if (chorus) Deep else Color.Black)
+            wall(chorus, time, energy)
             if (chorus || text.isEmpty()) drips(if (chorus) section else 9f)
             if (text.isNotEmpty()) {
                 fun measure(value: String, px: Float) = measurer.measure(AnnotatedString(value),
@@ -199,13 +244,15 @@ internal fun VenomScene(artwork: String, title: String, artist: String, lines: L
         // No words: the cover in black and white, cut at the corners.
         if (text.isEmpty()) {
             val cut = CutCornerShape(topStart = 28.dp, bottomEnd = 28.dp)
+            val grey = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
+            AsyncImage(artwork, null, Modifier.fillMaxSize().blur(28.dp), contentScale = ContentScale.Crop, colorFilter = grey, alpha = .3f)
             AsyncImage(artwork, null, Modifier.align(Alignment.Center).fillMaxWidth(.76f).aspectRatio(1f).clip(cut).border(4.dp, Venom, cut),
-                contentScale = ContentScale.Crop, colorFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) }))
+                contentScale = ContentScale.Crop, colorFilter = grey)
         }
         Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 24.dp, end = 24.dp, bottom = 24.dp)
             .background(Color.Black, CutCornerShape(12.dp)).border(2.dp, Venom, CutCornerShape(12.dp))
             .padding(horizontal = 22.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, modifier = Modifier.testTag("immersive_title"))
+            Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, modifier = Modifier.titleMarquee().testTag("immersive_title"))
             Text(artist, style = MaterialTheme.typography.bodySmall, color = Venom, maxLines = 1)
         }
     }

@@ -191,7 +191,7 @@ internal fun CyberScene(title: String, artist: String, lines: List<LyricLine>, a
             .background(Panel.copy(alpha = .9f), hud).border(1.5.dp, Brush.horizontalGradient(listOf(Cyan, Pink)), hud)
             .padding(horizontal = 22.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = Frost, maxLines = 1,
-                overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("immersive_title"))
+                modifier = Modifier.titleMarquee().testTag("immersive_title"))
             Text(artist, style = MaterialTheme.typography.bodySmall, color = Cyan, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }

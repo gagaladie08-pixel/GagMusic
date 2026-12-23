@@ -147,7 +147,7 @@ internal fun SurvivorScene(title: String, artist: String, lines: List<LyricLine>
             .background(Ink.copy(alpha = .88f), card).border(2.dp, Brush.horizontalGradient(Rainbow), card)
             .padding(horizontal = 22.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1,
-                overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("immersive_title"))
+                modifier = Modifier.titleMarquee().testTag("immersive_title"))
             Text(artist, style = MaterialTheme.typography.bodySmall, color = TransPink, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }

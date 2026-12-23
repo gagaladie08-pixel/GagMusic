@@ -225,8 +225,8 @@ internal fun PinkScene(artwork: String, title: String, artist: String, lines: Li
         Column(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp)
             .background(Color.White.copy(alpha = .9f), RoundedCornerShape(50)).padding(horizontal = 22.dp, vertical = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = Hot, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.testTag("immersive_title"))
+            Text(title, style = MaterialTheme.typography.titleMedium, color = Hot, maxLines = 1,
+                modifier = Modifier.titleMarquee().testTag("immersive_title"))
             Text(artist, style = MaterialTheme.typography.bodySmall, color = Plum, fontWeight = FontWeight.Bold, maxLines = 1)
         }
     }

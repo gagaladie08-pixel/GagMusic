@@ -163,7 +163,7 @@ internal fun QueenScene(title: String, artist: String, lines: List<LyricLine>, a
             .background(Night.copy(alpha = .88f), RoundedCornerShape(12.dp)).border(2.dp, Gold, RoundedCornerShape(12.dp))
             .padding(horizontal = 18.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1,
-                overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("immersive_title"))
+                modifier = Modifier.titleMarquee().testTag("immersive_title"))
             Text(artist, style = MaterialTheme.typography.bodySmall, color = Gold, maxLines = 1)
         }
     }

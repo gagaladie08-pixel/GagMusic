@@ -219,7 +219,7 @@ internal fun ChaosScene(title: String, artist: String, lines: List<LyricLine>, a
             .background(Void.copy(alpha = .85f), CutCornerShape(8.dp)).border(1.dp, Silver, CutCornerShape(8.dp))
             .padding(horizontal = 18.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1,
-                overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("immersive_title"))
+                modifier = Modifier.titleMarquee().testTag("immersive_title"))
             Text(artist, style = MaterialTheme.typography.bodySmall, color = Silver, maxLines = 1)
         }
     }

@@ -185,7 +185,7 @@ internal fun AfricanScene(artwork: String, title: String, artist: String, lines:
         Column(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp, start = 40.dp, end = 40.dp)
             .background(Ink, RoundedCornerShape(8.dp)).border(1.5.dp, Ochre, RoundedCornerShape(8.dp))
             .padding(horizontal = 18.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = Cream, maxLines = 1, modifier = Modifier.testTag("immersive_title"))
+            Text(title, style = MaterialTheme.typography.titleMedium, color = Cream, maxLines = 1, modifier = Modifier.titleMarquee().testTag("immersive_title"))
             Text(artist, style = MaterialTheme.typography.bodySmall, color = Ochre, maxLines = 1)
         }
     }

@@ -1,6 +1,7 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package com.gagmusic.app.ui.screens
 
+import com.gagmusic.app.ui.components.titleMarquee
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -408,7 +409,7 @@ internal fun PlayerCoverPage(track: Track, controls: Boolean, compact: Boolean, 
                 // title existed: the screen turned into an anonymous cover. When the
                 // controls are gone, the cover page names the track itself.
                 if (!controls) Column(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(track.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.testTag("immersive_title"))
+                    Text(track.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, textAlign = TextAlign.Center, modifier = Modifier.titleMarquee().testTag("immersive_title"))
                     Text(track.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = t.text.copy(alpha = .75f), textAlign = TextAlign.Center)
                 }
             }
