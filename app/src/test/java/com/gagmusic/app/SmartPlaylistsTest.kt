@@ -241,47 +241,44 @@ class SmartPlaylistsTest {
 
     // ---- Hors des Radars -----------------------------------------------------------
 
+    private fun loved(id: String, count: Int = 10, age: Long = 50) = List(count) { event(id, age) }
+
+    private fun radar(songs: List<com.gagmusic.app.data.Track>, events: List<ListenEvent>) =
+        SmartPlaylists.compute(SmartSpec(SmartRecipe.HORS_DES_RADARS), library(songs, events)).tracks.map { it.id }
+
+    private fun voices(count: Int) = (1..count).map { track("$it", artist = "Voix $it") }
+
     @Test
-    fun `trois titres au maximum par artiste`() {
-        val songs = (1..6).map { track("$it", artist = "Discret") } + track("9", artist = "Populaire")
-        val events = listOf(event("1", 20)) + (1..20).map { event("9", 2L) }
-        val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.HORS_DES_RADARS), library(songs, events))
-        assertEquals(3, result.tracks.count { it.artist == "Discret" })
-        // The artist heard once comes before the one heard twenty times: least played first.
-        assertEquals("Discret", result.tracks.first().artist)
+    fun `hors des radars s ouvre a trois artistes oublies`() {
+        val songs = voices(3)
+        val two = loved("1") + loved("2")
+        assertTrue(radar(songs, two + loved("3", count = 9)).isEmpty())
+        assertTrue("silence trop court", radar(songs, two + loved("3", age = 29)).isEmpty())
+        assertEquals(3, radar(songs, two + loved("3")).size)
     }
 
     @Test
-    fun `un artiste jamais ecoute n entre pas dans hors des radars`() {
-        // "Falling off the radar" means having been seen once and then lost. An artist never
-        // launched was never there: it stays out even though it is the least played of all.
-        val songs = listOf(track("1", "Vu"), track("2", "Jamais"))
-        val events = listOf(event("1", 5))
-        val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.HORS_DES_RADARS), library(songs, events))
-        assertEquals(listOf("1"), result.tracks.map { it.id })
+    fun `dix ecoutes en une journee font sortir l artiste`() {
+        val songs = voices(4)
+        val events = (1..4).flatMap { loved("$it") }
+        assertEquals(4, radar(songs, events + loved("1", count = 9, age = 1)).size)
+        assertEquals(listOf("2", "3", "4"), radar(songs, events + loved("1", count = 10, age = 1)).sorted())
     }
 
     @Test
-    fun `hors des radars lit les trente derniers jours et pas toute la vie`() {
-        // Played forty days ago only: outside the window, so not a current artist, even though
-        // its count inside the window is the lowest possible — zero.
-        val songs = listOf(track("1", "Recent"), track("2", "Ancien"))
-        val events = listOf(event("1", 2), event("2", 40))
-        val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.HORS_DES_RADARS), library(songs, events))
-        assertEquals(listOf("1"), result.tracks.map { it.id })
+    fun `quarante ecoutes sur trente jours font sortir l artiste`() {
+        val songs = voices(4)
+        val events = (1..4).flatMap { loved("$it") }
+        val spread = (1..8).flatMap { day -> loved("1", count = 5, age = day.toLong()) }
+        assertEquals(3, radar(songs, events + spread).size)
+        assertEquals(4, radar(songs, events + spread.drop(1)).size)
     }
 
     @Test
-    fun `une egalite au dixieme rang garde tous les ex aequo`() {
-        // Nine artists heard once, three heard twice: the tenth rank is a tie at two listens.
-        // The card keeps twelve artists instead of cutting three by library order.
-        val songs = (1..9).map { track("$it", "A$it") } +
-            listOf(track("91", "B1"), track("92", "B2"), track("93", "B3"))
-        val events = (1..9).map { event("$it", 3L) } +
-            listOf(event("91", 4), event("92", 4), event("93", 4), event("91", 5), event("92", 5), event("93", 5))
-        val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.HORS_DES_RADARS), library(songs, events))
-        assertEquals(12, result.tracks.map { it.artist }.distinct().size)
-        assertTrue(result.note.contains("Égalité"))
+    fun `dix artistes au plus et trois titres chacun`() {
+        val songs = (1..60).map { track("$it", artist = "Voix ${it % 12}") }
+        val result = radar(songs, songs.flatMap { loved(it.id, count = 2) })
+        assertEquals(30, result.size)
     }
 
     // ---- Constellation --------------------------------------------------------------

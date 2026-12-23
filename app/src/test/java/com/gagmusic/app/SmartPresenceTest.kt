@@ -28,7 +28,8 @@ class SmartPresenceTest {
         daysOfData = 30, crushes = 10,
         flames = 8,
         flamesOpen = true,
-        meetings = 8, feats = 6,
+        meetings = 8,
+        forgotten = 3, feats = 6,
     )
 
     @Test
@@ -108,9 +109,11 @@ class SmartPresenceTest {
     }
 
     @Test
-    fun `hors des radars attend quinze jours d ecoute`() {
-        assertFalse(recipeAvailable(SmartRecipe.HORS_DES_RADARS, used.copy(daysOfData = 14)))
-        assertTrue(recipeAvailable(SmartRecipe.HORS_DES_RADARS, used.copy(daysOfData = 15)))
+    fun `hors des radars attend trente jours et trois artistes`() {
+        val ready = used.copy(daysOfData = 30, forgotten = 3)
+        assertTrue(recipeAvailable(SmartRecipe.HORS_DES_RADARS, ready))
+        assertFalse(recipeAvailable(SmartRecipe.HORS_DES_RADARS, ready.copy(daysOfData = 29)))
+        assertFalse(recipeAvailable(SmartRecipe.HORS_DES_RADARS, ready.copy(forgotten = 2)))
     }
 
     @Test

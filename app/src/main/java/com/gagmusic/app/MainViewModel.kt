@@ -834,6 +834,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val flame = flameState(playable, listenEvents(), java.time.LocalDate.now(), java.time.ZoneId.systemDefault(), local.catalog)
         val moment = momentOf(java.time.LocalTime.now().hour)
         val meetings = rendezVous(playable, listenEvents(), today, moment, local.catalog).size
+        val forgotten = forgottenArtists(playable, listenEvents(), today, java.time.ZoneId.systemDefault(), local.catalog).size
         return SmartReadiness(
             playable = playable.size,
             listened = played.size,
@@ -847,6 +848,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             flamesOpen = flame.open,
             meetings = meetings,
             meetingsNeeded = moment.opening,
+            forgotten = forgotten,
             feats = feats,
         )
     }

@@ -56,7 +56,7 @@ enum class SmartRecipe(val title: String, val summary: String, val implemented: 
     ),
     HORS_DES_RADARS(
         "Hors des Radars",
-        "Jusqu’à 10 artistes parmi les moins écoutés sur 30 jours, 3 titres maximum par artiste. Seuls les artistes déjà écoutés au moins une fois, puis délaissés, entrent ; à égalité, tous les ex æquo sont gardés.",
+        "Jusqu’à 10 artistes aimés puis pas écoutés depuis 30 jours, 3 titres chacun. Un artiste sort après 10 écoutes en une journée ou 40 sur 30 jours.",
         true,
     ),
     CONSTELLATION(
@@ -104,6 +104,65 @@ enum class SmartRecipe(val title: String, val summary: String, val implemented: 
         val available: List<SmartRecipe> get() = entries.filter { it.implemented }
         val later: List<SmartRecipe> get() = entries.filterNot { it.implemented }
     }
+}
+
+/** Hors des Radars: what makes an artist known, forgotten, then found again. */
+const val RADAR_KNOWN = 10
+const val RADAR_SILENCE = 30L
+const val RADAR_DAY_RETURN = 10
+const val RADAR_MONTH_RETURN = 40
+const val RADAR_OPENING = 3
+
+/** Listens the artist had before it was lost, or null while it is not forgotten. [days] sorted, today 0. */
+private fun forgottenWeight(days: List<Long>): Int? {
+    var inside = false
+    var weight = 0
+    val month = ArrayDeque<Long>()
+    var sameDay = 0
+    for ((index, day) in days.withIndex()) {
+        if (!inside && index >= RADAR_KNOWN && day - days[index - 1] >= RADAR_SILENCE) {
+            inside = true
+            weight = index
+            month.clear()
+            sameDay = 0
+        }
+        if (inside) {
+            sameDay = if (month.lastOrNull() == day) sameDay + 1 else 1
+            month.addLast(day)
+            while (day - month.first() >= RADAR_SILENCE) month.removeFirst()
+            if (sameDay >= RADAR_DAY_RETURN || month.size >= RADAR_MONTH_RETURN) inside = false
+        }
+    }
+    if (!inside && days.size >= RADAR_KNOWN && -days.last() >= RADAR_SILENCE) {
+        inside = true
+        weight = days.size
+    }
+    return if (inside) weight else null
+}
+
+/** The three most played titles of each forgotten artist, the most loved artist first. */
+fun forgottenArtists(
+    tracks: List<Track>,
+    events: List<ListenEvent>,
+    today: LocalDate,
+    zone: ZoneId,
+    choices: CatalogChoices,
+): List<List<Track>> {
+    val days = events.groupBy({ it.trackId }, {
+        -ChronoUnit.DAYS.between(Instant.ofEpochMilli(it.at).atZone(zone).toLocalDate(), today)
+    })
+    return tracks
+        .groupBy { Constellation.peopleOf(it, choices).firstOrNull()?.artistNameKey() ?: it.artistKey }
+        .filterKeys { it.isNotBlank() && it !in NOT_A_PERSON }
+        .mapNotNull { (name, titles) ->
+            val weight = forgottenWeight(titles.flatMap { days[it.id].orEmpty() }.sorted()) ?: return@mapNotNull null
+            val best = titles.sortedWith(
+                compareByDescending<Track> { days[it.id]?.size ?: 0 }.thenBy { it.title.normalized() },
+            ).take(HORS_DES_RADARS_TITLES)
+            Triple(name, weight, best)
+        }
+        .sortedWith(compareByDescending<Triple<String, Int, List<Track>>> { it.second }.thenBy { it.first })
+        .map { it.third }
 }
 
 /** The four moments of a day, and the titles each needs before its card opens. */
@@ -719,39 +778,12 @@ object SmartPlaylists {
             }
 
             SmartRecipe.HORS_DES_RADARS -> {
-                // The thirty-day window, not the whole history: an artist heard twice a week
-                // two years ago is not a current habit. "Hors des radars" is a title you
-                // listened to and then lost sight of, so an artist never launched at all is
-                // not a forgotten one — it was never there — and stays out.
-                val recent = library.events.filter { library.today.daysBefore(it.at, library.zone) in 0..30 }
-                val playsRecent = recent.groupingBy { it.trackId }.eachCount()
-                val perArtist = all.filter { it.artistKey.isNotBlank() }.groupBy { it.artistKey }
-                val ranked = perArtist.entries
-                    // An artist is read here only if one of its titles was played once in the
-                    // window: that is the only way an artist can "fall off the radar".
-                    .filter { (_, tracks) -> tracks.any { (playsRecent[it.id] ?: 0) > 0 } }
-                    .map { (artist, tracks) -> artist to tracks.sumOf { playsRecent[it.id] ?: 0 } }
-                    .sortedWith(compareBy<Pair<String, Int>> { it.second }.thenBy { it.first })
-                val wanted = HORS_DES_RADARS_ARTISTS
-                // A tie at the tenth rank is kept whole rather than cut by library order: the
-                // card must not settle by chance what the recipe promised to report.
-                val frontier = ranked.take(wanted).lastOrNull()?.second
-                val chosen = if (frontier == null) emptyList()
-                else ranked.takeWhile { it.second < frontier } + ranked.filter { it.second == frontier }
-                val extra = (chosen.size - wanted).coerceAtLeast(0)
-                val result = chosen.flatMap { (artist, _) ->
-                    perArtist[artist].orEmpty()
-                        // Least played first, then a fixed order: the same library always
-                        // gives the same list, and a title never launched here is included.
-                        .sortedWith(compareBy<Track> { playsRecent[it.id] ?: 0 }.thenBy { it.title.normalized() })
-                        .take(HORS_DES_RADARS_TITLES)
-                }
-                SmartResult(spec.recipe, result,
-                    when {
-                        chosen.isEmpty() -> "Aucun artiste écouté sur 30 jours : elle a besoin d’un artiste à perdre de vue."
-                        else -> "${chosen.size} artiste(s) parmi les moins écoutés sur 30 jours · ${result.size} titre(s) à redécouvrir." +
-                            if (extra > 0) " Égalité au seuil : ${chosen.size} artistes gardés au lieu de $wanted, plutôt que de trancher." else ""
-                    })
+                val found = forgottenArtists(all, library.events, library.today, library.zone, library.choices)
+                val open = found.size >= RADAR_OPENING
+                val result = if (open) found.take(HORS_DES_RADARS_ARTISTS).flatten() else emptyList()
+                SmartResult(spec.recipe, result.cap(),
+                    if (open) "Des artistes que vous avez perdus de vue."
+                    else "${found.size} artiste(s) sur $RADAR_OPENING.")
             }
 
             SmartRecipe.CONSTELLATION -> {
