@@ -1,0 +1,230 @@
+package com.gagmusic.app.ui.components
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import kotlin.math.*
+import kotlin.random.Random
+
+/*
+ * Themes with a show of their own: pieces, way of breaking and way of rebuilding.
+ * A cycle: assembled, break apart (.22-.48), change course (.50-.62), rebuild (.63-.93), assembled.
+ */
+internal val showThemes = setOf("survivor", "villain", "queen", "angel", "cyber")
+
+private const val TAU = (2 * PI).toFloat()
+private const val POINTS = 48
+
+/** One piece at rest: its centre, the outline around that centre, and two private random values. */
+internal class Piece(val index: Int, val home: Offset, val rest: List<Offset>, val a: Float, val b: Float)
+
+/** Where a piece is, compared with its place in the picture. */
+internal data class Pose(val move: Offset = Offset.Zero, val turn: Float = 0f, val scale: Float = 1f, val alpha: Float = 1f, val morph: Float = 0f)
+
+private fun ease(t: Float) = t.coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
+private fun mix(a: Offset, b: Offset, t: Float) = a + (b - a) * t
+private fun heart(t: Float): Offset {
+    val x = sin(t).pow(3)
+    val y = 13 * cos(t) - 5 * cos(2 * t) - 2 * cos(3 * t) - cos(4 * t)
+    return Offset(x, -(y + 2.5f) / 14.5f)
+}
+
+/** The outline a square piece turns into while it flies, in half-cell units. */
+private fun silhouette(id: String, i: Int): Offset {
+    val t = i * TAU / POINTS
+    val s = sin(t)
+    val c = cos(t)
+    return when (id) {
+        "survivor" -> heart(t) * 1.25f
+        "queen" -> Offset(s, -c) / (abs(s) + abs(c)) * 1.35f
+        "angel" -> Offset(.48f * s * (if (i % 4 == 0) .7f else 1f), -c * 1.35f)
+        else -> Offset(s, -c) / max(abs(s), abs(c))
+    }
+}
+
+internal fun showPieces(id: String, w: Float, h: Float): List<Piece> {
+    val random = Random(41)
+    fun piece(index: Int, points: List<Offset>): Piece {
+        val centre = points.reduce(Offset::plus) / points.size.toFloat()
+        return Piece(index, centre, points.map { it - centre }, random.nextFloat(), random.nextFloat())
+    }
+    val pieces = mutableListOf<Piece>()
+    when (id) {
+        "cyber" -> {
+            val rows = 26
+            val rh = h / rows
+            for (r in 0 until rows) {
+                val cut = w * (.25f + random.nextFloat() * .5f)
+                listOf(0f to cut, cut to w).forEach { (x0, x1) ->
+                    pieces += piece(pieces.size, listOf(Offset(x0, r * rh), Offset(x1, r * rh), Offset(x1, (r + 1) * rh + 1), Offset(x0, (r + 1) * rh + 1)))
+                }
+            }
+        }
+        "villain" -> {
+            val cols = 4
+            val cw = w / cols
+            val rows = ceil(h / (cw * 1.2f)).toInt().coerceAtLeast(1)
+            val ch = h / rows
+            val grid = List(rows + 1) { r ->
+                List(cols + 1) { c ->
+                    val jx = if (c == 0 || c == cols) 0f else (random.nextFloat() - .5f) * .55f
+                    val jy = if (r == 0 || r == rows) 0f else (random.nextFloat() - .5f) * .55f
+                    Offset((c + jx) * cw, (r + jy) * ch)
+                }
+            }
+            for (r in 0 until rows) for (c in 0 until cols) {
+                val a = grid[r][c]; val b = grid[r][c + 1]; val d = grid[r + 1][c + 1]; val e = grid[r + 1][c]
+                val halves = if ((c + r) % 2 == 0) listOf(listOf(a, b, d), listOf(a, d, e)) else listOf(listOf(a, b, e), listOf(b, d, e))
+                halves.forEach { pieces += piece(pieces.size, it) }
+            }
+        }
+        else -> {
+            val cols = if (id == "queen") 5 else 6
+            val cw = w / cols
+            val rows = ceil(h / cw).toInt().coerceAtLeast(1)
+            val ch = h / rows
+            for (r in 0 until rows) for (c in 0 until cols) {
+                val centre = Offset((c + .5f) * cw, (r + .5f) * ch)
+                val square = List(POINTS) { val p = silhouette("", it); Offset(p.x * (cw / 2 + .7f), p.y * (ch / 2 + .7f)) }
+                pieces += Piece(pieces.size, centre, square, random.nextFloat(), random.nextFloat())
+            }
+        }
+    }
+    return pieces
+}
+
+internal fun showPose(id: String, phase: Float, piece: Piece, count: Int, w: Float, h: Float): Pose {
+    val centre = Offset(w / 2, h / 2)
+    val home = piece.home
+    val away = home - centre
+    val far = (away.getDistance() / centre.getDistance().coerceAtLeast(1f)).coerceIn(0f, 1f)
+    // Each theme has its own order of departure and of return.
+    val leave = when (id) {
+        "villain" -> far
+        "queen" -> 1f - far
+        "angel" -> home.y / h
+        else -> piece.a
+    }.coerceIn(0f, 1f)
+    val come = when (id) {
+        "villain", "queen" -> far
+        "cyber" -> home.y / h
+        "angel" -> 1f - home.y / h
+        else -> piece.b
+    }.coerceIn(0f, 1f)
+    val out = ease((phase - .22f - leave * .10f) / .16f)
+    val back = ease((phase - .63f - come * .12f) / .18f)
+    val k = out * (1f - back)
+    if (k <= 0f) return Pose()
+    val w2 = ease((phase - .50f) / .12f) // from the breaking path to the rebuilding one
+    val morph = ease(k * 3f)
+    val sway = sin(phase * TAU * 5 + piece.a * TAU)
+    return when (id) {
+        // Hearts burst upwards, gather into one great beating heart, then go home.
+        "survivor" -> {
+            val beat = 1f + .09f * max(0f, sin(phase * TAU * 14)).pow(2)
+            val burst = away * .7f + Offset(sway * w * .06f, -h * (.08f + .22f * piece.a))
+            val spot = heart(piece.index * 2.39996f) * (sqrt((piece.index + .5f) / count) * w * .44f * beat)
+            val gathered = centre + spot - home
+            Pose(mix(burst, gathered, w2) * k, sway * 18f * k * (1 - w2), 1f + ((if (w2 < .5f) 0f else beat - 1f) - .25f * w2) * k, 1f, morph)
+        }
+        // Glass shards fall under their weight, then climb back from the point of impact.
+        "villain" -> {
+            val fall = Offset(away.x * .35f, (h - home.y) * .75f + h * .12f * piece.a)
+            val rise = Offset(away.x * .9f, away.y * .9f)
+            Pose(mix(fall, rise, w2) * k, (piece.a - .5f) * 220f * k, 1f - .15f * k, 1f - .2f * k)
+        }
+        // The crown opens: jewels rise into an arc of points, then are set one by one from the centre.
+        "queen" -> {
+            val u = piece.index.toFloat() / (count - 1).coerceAtLeast(1)
+            val point = abs(((u * 5f) % 1f) - .5f) * 2f
+            val crown = Offset(w * (.06f + .88f * u), h * (.16f + .14f * point)) - home
+            val halo = away * 1.25f
+            Pose(mix(crown, halo, w2) * k, sway * 14f * k, 1f - .45f * k, 1f, morph)
+        }
+        // Feathers lift off, then drift softly down from above.
+        "angel" -> {
+            val lift = Offset(sway * w * .12f, -home.y * .8f - h * .1f * piece.a)
+            val drift = Offset(sin(phase * TAU * 3 + piece.b * TAU) * w * .18f, -h * (.35f + .25f * piece.b))
+            Pose(mix(lift, drift, w2) * k, sway * 40f * k, 1f - .2f * k, 1f - .35f * k, morph)
+        }
+        // Digital fault: strips jump by steps, then a scan line prints them back from top to bottom.
+        else -> {
+            val step = floor(phase * 90f).toInt()
+            val jump = (Random(piece.index * 131 + step).nextFloat() - .5f) * w * .9f
+            val glitch = Offset(jump, 0f)
+            val queued = Offset(if (piece.index % 2 == 0) -w * .18f else w * .18f, 0f)
+            Pose(mix(glitch, queued, w2) * k, 0f, 1f, 1f - k * (.25f + .75f * w2))
+        }
+    }
+}
+
+/** Draws one frame of a theme's own show over the whole area. */
+internal fun DrawScope.drawShow(
+    id: String, phase: Float, pieces: List<Piece>, bitmap: ImageBitmap, dstAt: IntOffset, dstSize: IntSize, accent: Color,
+) {
+    // Whole picture while assembled: no seams and almost no work.
+    if (phase <= .22f || phase >= .94f) {
+        drawImage(bitmap, dstOffset = dstAt, dstSize = dstSize)
+    } else {
+        val path = Path()
+        pieces.forEach { piece ->
+            val pose = showPose(id, phase, piece, pieces.size, size.width, size.height)
+            path.reset()
+            val half = piece.rest.maxOf { abs(it.x) }
+            val halfHeight = piece.rest.maxOf { abs(it.y) }
+            piece.rest.forEachIndexed { i, point ->
+                val p = if (pose.morph <= 0f) point else {
+                    val s = silhouette(id, i)
+                    mix(point, Offset(s.x * half * 1.3f, s.y * halfHeight * 1.3f), pose.morph)
+                }
+                val at = piece.home + p
+                if (i == 0) path.moveTo(at.x, at.y) else path.lineTo(at.x, at.y)
+            }
+            path.close()
+            withTransform({
+                translate(pose.move.x, pose.move.y)
+                rotate(pose.turn, piece.home)
+                scale(pose.scale, pose.scale, piece.home)
+            }) {
+                clipPath(path) { drawImage(bitmap, dstOffset = dstAt, dstSize = dstSize, alpha = pose.alpha) }
+                val flying = max(pose.morph, (pose.move.getDistance() / (size.width * .08f)).coerceAtMost(1f))
+                if (flying > .02f) {
+                    // Hearts take the colours of the rainbow while they are in the air.
+                    val colour = if (id == "survivor") Color.hsv((piece.index % 6) * 55f, .85f, 1f) else accent
+                    if (id == "survivor") drawPath(path, colour.copy(alpha = .38f * flying))
+                    drawPath(path, colour.copy(alpha = flying * pose.alpha), style = Stroke((if (id == "villain") 1f else 2f) * density))
+                }
+            }
+        }
+    }
+    // Signature touches.
+    if (id == "villain" && phase > .14f && phase < .30f) {
+        // Cracks spread from the impact before the glass gives way.
+        val reach = ease((phase - .14f) / .09f) * size.height * .6f
+        val fade = 1f - ease((phase - .25f) / .05f)
+        val centre = Offset(size.width / 2, size.height / 2)
+        val random = Random(9)
+        repeat(11) { ray ->
+            var from = centre
+            val angle = ray * TAU / 11 + random.nextFloat() * .3f
+            repeat(4) { step ->
+                val bend = angle + (random.nextFloat() - .5f) * .7f
+                val to = from + Offset(cos(bend), sin(bend)) * (reach / 4 * (1f - step * .1f))
+                drawLine(Color.White.copy(alpha = .8f * fade), from, to, strokeWidth = 1.4f * density)
+                from = to
+            }
+        }
+    }
+    if (id == "cyber" && phase > .63f && phase < .93f) {
+        val y = size.height * ((phase - .66f) / .24f).coerceIn(0f, 1f)
+        drawLine(accent.copy(alpha = .35f), Offset(0f, y), Offset(size.width, y), strokeWidth = 14f * density)
+        drawLine(Color.White, Offset(0f, y), Offset(size.width, y), strokeWidth = 2f * density)
+    }
+    if (id == "queen" && phase > .80f && phase < .98f) {
+        // A last glint crosses the finished jewel.
+        val x = size.width * (((phase - .80f) / .18f) * 1.6f - .3f)
+        drawLine(Color.White.copy(alpha = .35f), Offset(x, 0f), Offset(x - size.width * .25f, size.height), strokeWidth = 18f * density)
+    }
+}
