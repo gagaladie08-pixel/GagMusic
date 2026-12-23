@@ -85,11 +85,11 @@ class SmartCardTest {
 
     @Test
     fun `les ingredients suffisent mais le resultat est vide, donc pas de carte`() {
-        // Retour de Flamme asks only for listens to be "available". On this library nothing
-        // was ever played five times a month ago, so the recipe renders nothing: the screen
+        // The counters say Retour de Flamme is open, but on this library nothing was ever
+        // a passion, so the recipe renders nothing: the screen
         // must not draw a card for it, whatever its counters say.
         val songs = listOf(track("1"))
-        val readiness = com.gagmusic.app.data.SmartReadiness(playable = 1, listened = 1, listens = 3, artists = 1)
+        val readiness = com.gagmusic.app.data.SmartReadiness(playable = 1, listened = 1, listens = 3, artists = 1, flamesOpen = true)
         assertTrue("les ingredients sont bien la", recipeAvailable(SmartRecipe.RETOUR_DE_FLAMME, readiness))
         assertEquals("mais rien a ecouter", 0, holdCount(SmartRecipe.RETOUR_DE_FLAMME, library(songs)))
     }

@@ -33,6 +33,9 @@ data class SmartReadiness(
     val daysOfData: Int = 0,
     /** Titles listened to at least [BURST_TARGET] times within 56 hours. */
     val crushes: Int = 0,
+    /** Titles in Retour de Flamme today, and whether its card is open. */
+    val flames: Int = 0,
+    val flamesOpen: Boolean = false,
     /** Titles credited to two people or more: what a constellation travels on. */
     val feats: Int = 0,
 )
@@ -78,7 +81,7 @@ fun recipeAvailable(recipe: SmartRecipe, readiness: SmartReadiness): Boolean = w
     SmartRecipe.SIGNATURE_NOVA -> readiness.daysOfData >= SIGNATURE_DAYS && readiness.listened >= SIGNATURE_MIN_TITLES
     SmartRecipe.DIAMANTS_CACHES -> readiness.listens > 0 && readiness.daysOfData >= DIAMONDS_DAYS
     SmartRecipe.COUP_DE_FOUDRE -> readiness.crushes >= CRUSH_TITLES
-    SmartRecipe.RETOUR_DE_FLAMME -> readiness.listens > 0
+    SmartRecipe.RETOUR_DE_FLAMME -> readiness.flamesOpen
     SmartRecipe.RENDEZ_VOUS -> readiness.listens > 0 && readiness.daysOfData >= RENDEZ_VOUS_DAYS
     SmartRecipe.HORS_DES_RADARS -> readiness.artists > 0 && readiness.listens > 0 && readiness.daysOfData >= HORS_DES_RADARS_DAYS
     SmartRecipe.CONSTELLATION -> readiness.feats > 0
@@ -141,6 +144,9 @@ private fun pendingReasonOf(recipe: SmartRecipe, readiness: SmartReadiness): Sma
     }
     SmartRecipe.COUP_DE_FOUDRE -> SmartPending.Waiting(
         "${readiness.crushes} titre(s) sur $CRUSH_TITLES : il faut $BURST_TARGET écoutes d’un titre en 56 heures.",
+    )
+    SmartRecipe.RETOUR_DE_FLAMME -> SmartPending.Waiting(
+        "${readiness.flames} titre(s) sur $FLAME_OPENING : $FLAME_PASSION écoutes en $FLAME_DAYS jours, puis $FLAME_DAYS jours sans l’écouter.",
     )
     SmartRecipe.CONSTELLATION -> SmartPending.Waiting(
         if (readiness.feats == 0 && readiness.playable > 0)

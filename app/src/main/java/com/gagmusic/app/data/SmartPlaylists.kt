@@ -1,5 +1,6 @@
 package com.gagmusic.app.data
 
+import java.time.temporal.ChronoUnit
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -45,7 +46,7 @@ enum class SmartRecipe(val title: String, val summary: String, val implemented: 
     ),
     RETOUR_DE_FLAMME(
         "Retour de Flamme",
-        "Au moins 5 écoutes il y a 1 à 3 mois, et plus rien depuis 14 jours.",
+        "Vos anciennes passions : 20 écoutes en 15 jours, puis 15 jours de silence. Un titre sort après 10 réécoutes en 15 jours.",
         true,
     ),
     RENDEZ_VOUS(
@@ -103,6 +104,95 @@ enum class SmartRecipe(val title: String, val summary: String, val implemented: 
         val available: List<SmartRecipe> get() = entries.filter { it.implemented }
         val later: List<SmartRecipe> get() = entries.filterNot { it.implemented }
     }
+}
+
+/** Retour de Flamme: a passion, a silence, a return, and the size of the list. */
+const val FLAME_PASSION = 20
+const val FLAME_RETURN = 10
+const val FLAME_DAYS = 15L
+const val FLAME_OPENING = 8
+const val FLAME_PER_ARTIST = 2
+const val FLAME_SIZE = 30
+
+/** The titles of Retour de Flamme today, and whether its card is open. */
+data class FlameState(val tracks: List<Track>, val open: Boolean)
+
+/** One stay of a title in the list: [enter] included, [exit] excluded. Today is day 0. */
+private data class Flame(val track: Track, val artist: String, val enter: Long, val exit: Long,
+                         val strength: Int, val silentSince: Long)
+
+private fun flames(track: Track, artist: String, days: List<Long>): List<Flame> {
+    val stays = mutableListOf<Flame>()
+    val returns = ArrayDeque<Long>()
+    var start = 0
+    var strength = 0
+    var silentSince = 0L
+    var enter: Long? = null
+    for ((index, day) in days.withIndex()) {
+        if (enter == null && strength > 0 && day - days[index - 1] >= FLAME_DAYS) {
+            silentSince = days[index - 1]
+            enter = silentSince + FLAME_DAYS
+            returns.clear()
+        }
+        val since = enter
+        if (since != null) {
+            returns.addLast(day)
+            while (day - returns.first() >= FLAME_DAYS) returns.removeFirst()
+            if (returns.size >= FLAME_RETURN) {
+                stays.add(Flame(track, artist, since, day, strength, silentSince))
+                enter = null
+                strength = 0
+                start = index + 1
+            }
+        } else {
+            while (day - days[start] >= FLAME_DAYS) start++
+            val count = index - start + 1
+            if (count >= FLAME_PASSION) strength = maxOf(strength, count)
+        }
+    }
+    if (enter == null && strength > 0 && -days.last() >= FLAME_DAYS) {
+        silentSince = days.last()
+        enter = silentSince + FLAME_DAYS
+    }
+    enter?.let { stays.add(Flame(track, artist, it, Long.MAX_VALUE, strength, silentSince)) }
+    return stays
+}
+
+/**
+ * The card opens once [FLAME_OPENING] titles are in, and stays open while one is left.
+ * The whole past is replayed from the listens, so nothing has to be stored.
+ */
+fun flameState(
+    tracks: List<Track>,
+    events: List<ListenEvent>,
+    today: LocalDate,
+    zone: ZoneId,
+    choices: CatalogChoices,
+): FlameState {
+    val days = events.groupBy({ it.trackId }, {
+        -ChronoUnit.DAYS.between(Instant.ofEpochMilli(it.at).atZone(zone).toLocalDate(), today)
+    })
+    val stays = tracks.flatMap { track ->
+        val played = days[track.id]?.sorted() ?: return@flatMap emptyList()
+        val artist = Constellation.peopleOf(track, choices).firstOrNull()?.artistNameKey() ?: track.artistKey
+        flames(track, artist, played)
+    }
+    fun inside(day: Long) = stays.filter { it.enter <= day && day < it.exit }
+    var open = false
+    for (day in stays.flatMap { listOf(it.enter, it.exit) }.filter { it <= 0 }.distinct().sorted()) {
+        val count = inside(day).groupingBy { it.artist }.eachCount().values.fold(0) { total, n -> total + minOf(n, FLAME_PER_ARTIST) }
+        if (count >= FLAME_OPENING) open = true
+        if (count == 0) open = false
+    }
+    val perArtist = mutableMapOf<String, Int>()
+    val now = inside(0)
+        .sortedWith(compareByDescending<Flame> { it.strength }.thenBy { it.silentSince }.thenBy { it.track.id })
+        .filter { flame ->
+            val used = perArtist[flame.artist] ?: 0
+            perArtist[flame.artist] = used + 1
+            used < FLAME_PER_ARTIST
+        }
+    return FlameState(now.map { it.track }, open)
 }
 
 /** Diamants Cachés: its artists, its titles and its calendar. */
@@ -559,12 +649,10 @@ object SmartPlaylists {
             }
 
             SmartRecipe.RETOUR_DE_FLAMME -> {
-                val result = all.filter { track ->
-                    val times = history[track.id].orEmpty()
-                    times.count { library.today.daysBefore(it, library.zone) in 30..92 } >= 5 &&
-                        times.none { library.today.daysBefore(it, library.zone) <= 14 }
-                }
-                SmartResult(spec.recipe, result.cap())
+                val state = flameState(all, library.events, library.today, library.zone, library.choices)
+                SmartResult(spec.recipe, if (state.open) state.tracks.take(spec.params.limit ?: FLAME_SIZE) else emptyList(),
+                    if (state.open) "Vos anciennes passions à rallumer."
+                    else "${state.tracks.size} titre(s) sur $FLAME_OPENING.")
             }
 
             SmartRecipe.RENDEZ_VOUS -> {

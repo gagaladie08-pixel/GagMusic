@@ -25,7 +25,9 @@ class SmartPresenceTest {
     /** A library used long enough for every dated recipe, with a title that struck once. */
     private val used = SmartReadiness(
         playable = 40, listened = 25, listens = 120, favourites = 6, releases = 12, artists = 9,
-        daysOfData = 30, crushes = 10, feats = 6,
+        daysOfData = 30, crushes = 10,
+        flames = 8,
+        flamesOpen = true, feats = 6,
     )
 
     @Test

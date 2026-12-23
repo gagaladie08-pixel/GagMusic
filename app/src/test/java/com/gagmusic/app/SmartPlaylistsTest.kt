@@ -139,22 +139,40 @@ class SmartPlaylistsTest {
 
     // ---- Retour de Flamme ----------------------------------------------------------
 
+    private fun passion(id: String, age: Long = 40, count: Int = 20) = List(count) { event(id, age) }
+
+    private fun flame(songs: List<com.gagmusic.app.data.Track>, events: List<ListenEvent>) =
+        SmartPlaylists.compute(SmartSpec(SmartRecipe.RETOUR_DE_FLAMME), library(songs, events)).tracks.map { it.id }
+
+    private fun solo(count: Int) = (1..count).map { track("$it", "Artiste $it") }
+
     @Test
-    fun `cinq ecoutes il y a un a trois mois sans rien depuis quatorze jours`() {
-        val songs = listOf(track("1"), track("2"))
-        // Track 1: five plays between 30 and 92 days, nothing recent.
-        val one = (1..5).map { event("1", 40L + it) }
-        // Track 2: same, but also played 3 days ago.
-        val two = (1..5).map { event("2", 40L + it) } + event("2", 3)
-        val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.RETOUR_DE_FLAMME), library(songs, one + two))
-        assertEquals(listOf("1"), result.tracks.map { it.id })
+    fun `retour de flamme s ouvre a huit titres delaisses`() {
+        val songs = solo(8)
+        val seven = (1..7).flatMap { passion("$it") }
+        assertTrue(flame(songs, seven).isEmpty())
+        assertEquals(8, flame(songs, seven + passion("8")).size)
+        assertTrue("dix-neuf ecoutes", flame(songs, seven + passion("8", count = 19)).isEmpty())
+        assertTrue("silence trop court", flame(songs, seven + passion("8", age = 14)).isEmpty())
     }
 
     @Test
-    fun `quatre ecoutes ne suffisent pas`() {
-        val songs = listOf(track("1"))
-        val events = (1..4).map { event("1", 40L + it) }
-        assertTrue(SmartPlaylists.compute(SmartSpec(SmartRecipe.RETOUR_DE_FLAMME), library(songs, events)).tracks.isEmpty())
+    fun `un titre sort apres dix reecoutes et la carte reste ouverte`() {
+        val songs = solo(8)
+        val events = (1..8).flatMap { passion("$it") }
+        assertEquals(8, flame(songs, events + passion("1", age = 1, count = 9)).size)
+        val after = flame(songs, events + passion("1", age = 1, count = 10))
+        assertEquals(7, after.size)
+        assertTrue("1" !in after)
+    }
+
+    @Test
+    fun `retour de flamme garde deux titres par artiste et trente au plus`() {
+        val songs = (1..80).map { track("$it", "Artiste ${it % 20}") }
+        val result = flame(songs, songs.flatMap { passion(it.id) })
+        assertEquals(30, result.size)
+        val artists = songs.associate { it.id to it.artist }
+        assertTrue(result.groupBy { artists[it] }.values.all { it.size <= 2 })
     }
 
     // ---- Signature Nova ------------------------------------------------------------
@@ -350,15 +368,14 @@ class SmartPlaylistsTest {
 
     @Test
     fun `un titre masque ne revient jamais dans une recette`() {
-        val songs = listOf(track("1"), track("2"))
-        val events = (1..5).map { event("1", 40L + it) }
-        val visible = SmartPlaylists.compute(SmartSpec(SmartRecipe.RETOUR_DE_FLAMME), library(songs, events))
+        val songs = solo(9)
+        val events = (1..9).flatMap { passion("$it") }
         val masked = SmartPlaylists.compute(
             SmartSpec(SmartRecipe.RETOUR_DE_FLAMME),
-            SmartLibrary(songs, emptySet(), events, emptyList(), hidden = setOf("1")),
+            SmartLibrary(songs, emptySet(), events, emptyList(), hidden = setOf("1"), today = today, zone = zone),
         )
-        assertEquals(listOf("1"), visible.tracks.map { it.id })
-        assertTrue("un masqué ne doit pas ressortir", masked.tracks.isEmpty())
+        assertEquals(9, flame(songs, events).size)
+        assertEquals("un masque ne doit pas ressortir", (2..9).map { "$it" }.toSet(), masked.tracks.map { it.id }.toSet())
     }
 
     // ---- Ce qui n'est pas validé n'est pas inventé ---------------------------------

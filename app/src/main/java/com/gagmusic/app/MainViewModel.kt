@@ -823,6 +823,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // recipe is never announced on a library where its only promise is impossible.
         val feats = Constellation.bridges(playable, local.catalog).size
         val crushes = crushBursts(listenEvents()).keys.count { it in playableIds }
+        val flame = flameState(playable, listenEvents(), java.time.LocalDate.now(), java.time.ZoneId.systemDefault(), local.catalog)
         return SmartReadiness(
             playable = playable.size,
             listened = played.size,
@@ -832,6 +833,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             artists = playable.map { it.artistKey }.filter { it.isNotBlank() }.distinct().size,
             daysOfData = daysOfData,
             crushes = crushes,
+            flames = flame.tracks.size,
+            flamesOpen = flame.open,
             feats = feats,
         )
     }
