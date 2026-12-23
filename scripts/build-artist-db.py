@@ -2,7 +2,8 @@
 """Builds app/src/main/assets/artists.tsv from Wikidata (CC0): the best-known music artists of each country.
 "Best known" is approximated by the number of Wikipedia editions that describe the artist.
 Line format: name <TAB> other names separated by | ."""
-import json, sys, time, urllib.parse, urllib.request
+import json, os, sys, time, urllib.parse, urllib.request
+from concurrent.futures import ThreadPoolExecutor, as_completed, TimeoutError as Late
 
 AGENT = {'User-Agent': 'GagMusic-artist-db/1.0 (https://github.com/gagaladie08-pixel/GagMusic)'}
 BIG = {'Q30', 'Q145', 'Q142', 'Q884'}  # USA, UK, France, South Korea
@@ -10,6 +11,9 @@ LATIN = {'Q96', 'Q155', 'Q414', 'Q739', 'Q298', 'Q419', 'Q717', 'Q736', 'Q750', 
          'Q774', 'Q783', 'Q811', 'Q804', 'Q792', 'Q800'}
 OCCUPATIONS = 'wd:Q177220 wd:Q2252262 wd:Q130857 wd:Q488205 wd:Q753110 wd:Q183945'  # singer, rapper, DJ, ...
 LANGS = ['en', 'fr', 'es', 'pt', 'ko', 'ja']
+
+
+BUDGET = 60 * 60  # seconds for the country queries: what is found by then is saved
 
 
 def get(url, data=None, tries=4):
@@ -63,11 +67,20 @@ def main():
         'SELECT ?c WHERE { ?c wdt:P31 wd:Q3624078 . FILTER NOT EXISTS { ?c wdt:P576 ?end } }') or []]
     if len(countries) < 150:
         sys.exit('country list unavailable')
-    chosen = []
-    for country in sorted(set(countries)):
-        artists = top(country, 150 if country in BIG | LATIN else 50)
-        print(country, len(artists), flush=True)
-        chosen += artists
+    # Wikidata allows a few queries at once; countries are independent.
+    pool = ThreadPoolExecutor(max_workers=4)
+    jobs = {pool.submit(top, c, 150 if c in BIG | LATIN else 50): c
+            for c in sorted(set(countries), key=lambda c: c not in BIG | LATIN)}
+    results = {}
+    try:
+        for job in as_completed(jobs, timeout=BUDGET):
+            results[jobs[job]] = job.result()
+            print(len(results), '/', len(jobs), jobs[job], len(results[jobs[job]]), flush=True)
+    except Late:
+        missing = sorted(set(jobs.values()) - set(results))
+        print('::warning::countries left out for lack of time:', ' '.join(missing))
+    pool.shutdown(wait=False, cancel_futures=True)
+    chosen = [artist for country in sorted(results) for artist in results[country]]
     chosen = list(dict.fromkeys(chosen))
     lines = []
     for start in range(0, len(chosen), 50):
@@ -95,3 +108,5 @@ def main():
 
 if __name__ == '__main__':
     main()
+    sys.stdout.flush()
+    os._exit(0)  # do not wait for queries still running past the budget
