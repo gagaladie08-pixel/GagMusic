@@ -46,10 +46,11 @@ class SmartPresenceTest {
     }
 
     @Test
-    fun `sans favori la signature nova ne peut pas tenir sa promesse`() {
-        assertFalse(recipeAvailable(SmartRecipe.SIGNATURE_NOVA, used.copy(favourites = 0)))
-        // Without a favourite but with history, the recipe still has nothing of what it blends.
-        assertFalse(recipeAvailable(SmartRecipe.SIGNATURE_NOVA, used.copy(listens = 0)))
+    fun `signature nova attend quinze jours et dix titres sans exiger de favori`() {
+        val ready = used.copy(favourites = 0, daysOfData = 15, listened = 10)
+        assertTrue(recipeAvailable(SmartRecipe.SIGNATURE_NOVA, ready))
+        assertFalse(recipeAvailable(SmartRecipe.SIGNATURE_NOVA, ready.copy(daysOfData = 14)))
+        assertFalse(recipeAvailable(SmartRecipe.SIGNATURE_NOVA, ready.copy(listened = 9)))
     }
 
     @Test

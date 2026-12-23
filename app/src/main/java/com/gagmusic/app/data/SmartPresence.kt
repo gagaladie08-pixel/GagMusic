@@ -42,6 +42,8 @@ const val DIAMONDS_DAYS = 30
 const val RENDEZ_VOUS_DAYS = 15
 /** Hors des Radars reads a month of listening before calling an artist forgotten. */
 const val HORS_DES_RADARS_DAYS = 15
+/** Distinct titles Signature Nova needs before it is worth showing. */
+const val SIGNATURE_MIN_TITLES = 10
 /** A burst below this cannot be called a coup de foudre. */
 const val BURST_TARGET = 10
 
@@ -53,7 +55,7 @@ const val BURST_TARGET = 10
  * its burst. Nothing is shown ready rather than showing a card that would open on an empty list.
  */
 fun recipeAvailable(recipe: SmartRecipe, readiness: SmartReadiness): Boolean = when (recipe) {
-    SmartRecipe.SIGNATURE_NOVA -> readiness.favourites > 0 && readiness.listens > 0
+    SmartRecipe.SIGNATURE_NOVA -> readiness.daysOfData >= SIGNATURE_DAYS && readiness.listened >= SIGNATURE_MIN_TITLES
     SmartRecipe.DIAMANTS_CACHES -> readiness.listens > 0 && readiness.daysOfData >= DIAMONDS_DAYS
     SmartRecipe.COUP_DE_FOUDRE -> readiness.bestBurst >= BURST_TARGET
     SmartRecipe.RETOUR_DE_FLAMME -> readiness.listens > 0
@@ -98,6 +100,16 @@ private fun pendingReasonOf(recipe: SmartRecipe, readiness: SmartReadiness): Sma
             left > 0 -> SmartPending.Waiting("Encore $left jour(s) d’écoute : elle se fonde sur les 30 derniers jours.")
             else -> SmartPending.Waiting("Aucun titre à proposer pour l’instant.")
         }
+    }
+    SmartRecipe.SIGNATURE_NOVA -> {
+        val left = SIGNATURE_DAYS - readiness.daysOfData
+        SmartPending.Waiting(
+            when {
+                readiness.listens == 0 -> "Écoutez de la musique : il lui faut 15 jours d’écoute."
+                left > 0 -> "Dans $left jour(s) : elle attend 15 jours de données."
+                else -> "${readiness.listened} titre(s) écouté(s) sur $SIGNATURE_MIN_TITLES."
+            },
+        )
     }
     SmartRecipe.RENDEZ_VOUS -> {
         val left = RENDEZ_VOUS_DAYS - readiness.daysOfData

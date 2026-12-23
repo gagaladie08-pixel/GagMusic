@@ -30,7 +30,7 @@ data class SmartSpec(val recipe: SmartRecipe, val params: SmartParams = SmartPar
 enum class SmartRecipe(val title: String, val summary: String, val implemented: Boolean) {
     SIGNATURE_NOVA(
         "Signature Nova",
-        "30 titres maximum : 10 favoris, 10 souvent écoutés, 10 moins explorés d’artistes familiers. Écoutes récentes sur 30 jours, jamais le même fichier deux fois.",
+        "Votre son du moment, 30 titres au maximum : vos piliers des 30 derniers jours, vos titres en montée et des découvertes chez les mêmes artistes. Renouvelé tous les 10 jours.",
         true,
     ),
     DIAMANTS_CACHES(
@@ -104,6 +104,15 @@ enum class SmartRecipe(val title: String, val summary: String, val implemented: 
         val later: List<SmartRecipe> get() = entries.filterNot { it.implemented }
     }
 }
+
+/** Signature Nova: its size, its three groups, its artist cap and its calendar. */
+const val SIGNATURE_SIZE = 30
+const val SIGNATURE_PILLARS = 15
+const val SIGNATURE_RISING = 9
+const val SIGNATURE_DOORS = 6
+const val SIGNATURE_PER_ARTIST = 3
+const val SIGNATURE_DAYS = 15L
+const val SIGNATURE_PERIOD = 10L
 
 /** Artists Hors des Radars keeps, and titles taken from each of them. */
 const val HORS_DES_RADARS_ARTISTS = 10
@@ -374,6 +383,90 @@ object SmartPlaylists {
     private fun historyOf(library: SmartLibrary): Map<String, List<Long>> =
         library.events.groupBy { it.trackId }.mapValues { (_, events) -> events.map { it.at } }
 
+    /**
+     * Signature Nova: 15 pillars, 9 rising titles, 6 doors, three titles per artist.
+     *
+     * The list is read as of the start of the current 10-day period, so it holds still for
+     * the whole period. The first period opens 15 days after the first listen.
+     */
+    private fun signatureNova(all: List<Track>, library: SmartLibrary): List<Track> {
+        fun ago(event: ListenEvent) = library.today.daysBefore(event.at, library.zone)
+        val oldest = library.events.maxOfOrNull { ago(it) } ?: return emptyList()
+        // The day of the first listen is day 1.
+        val opening = SIGNATURE_DAYS - 1
+        if (oldest < opening) return emptyList()
+        val period = (oldest - opening) / SIGNATURE_PERIOD
+        // Days between today and the day this period opened.
+        val offset = (oldest - opening) % SIGNATURE_PERIOD
+        // Age of each listen seen from that day: 1 is the day before; later listens are ignored.
+        val ages = library.events.groupBy({ it.trackId }, { ago(it) - offset })
+            .mapValues { (_, days) -> days.filter { it >= 1 } }
+        fun count(track: Track, range: LongRange) = ages[track.id].orEmpty().count { it in range }
+        val baseDays = (minOf(30L, oldest - offset) - SIGNATURE_PERIOD).coerceAtLeast(1)
+
+        val recent = all.associate { it.id to count(it, 1L..SIGNATURE_PERIOD) }
+        val month = all.associate { it.id to count(it, 1L..30L) }
+        val ranked = all.filter { month.getValue(it.id) > 0 }
+            .sortedByDescending { month.getValue(it.id) + recent.getValue(it.id) }
+        val rise = ranked.associate { track ->
+            val before = month.getValue(track.id) - recent.getValue(track.id)
+            track.id to recent.getValue(track.id).toDouble() / SIGNATURE_PERIOD - before.toDouble() / baseDays
+        }
+        val rising = ranked.filter { recent.getValue(it.id) >= 2 && rise.getValue(it.id) > 0 }
+            .sortedByDescending { rise.getValue(it.id) }
+
+        // A feat counts for its first credited artist.
+        fun artist(track: Track) =
+            Constellation.peopleOf(track, library.choices).firstOrNull()?.artistNameKey() ?: track.artistKey
+        val rank = ranked.map { artist(it) }.distinct().withIndex().associate { it.value to it.index }
+        val unexplored = all.filter { artist(it) in rank && ages[it.id].orEmpty().size <= 1 }
+            .sortedWith(compareBy({ ages[it.id].orEmpty().size }, { rank.getValue(artist(it)) }, { it.id }))
+        // Rotated at each period so the same doors are not offered twice in a row.
+        val shift = if (unexplored.isEmpty()) 0 else ((period * SIGNATURE_DOORS) % unexplored.size).toInt()
+        val doorPool = unexplored.drop(shift) + unexplored.take(shift)
+
+        val taken = mutableSetOf<String>()
+        val perArtist = mutableMapOf<String, Int>()
+        fun pick(pool: List<Track>, wanted: Int, cap: Int): List<Track> {
+            val out = mutableListOf<Track>()
+            for (track in pool) {
+                if (out.size >= wanted) break
+                val who = artist(track)
+                if (track.id in taken || (perArtist[who] ?: 0) >= cap) continue
+                taken.add(track.id)
+                perArtist[who] = (perArtist[who] ?: 0) + 1
+                out.add(track)
+            }
+            return out
+        }
+
+        val pillars = pick(ranked, SIGNATURE_PILLARS, SIGNATURE_PER_ARTIST).toMutableList()
+        val climbers = pick(rising, SIGNATURE_RISING, SIGNATURE_PER_ARTIST)
+        val doors = pick(doorPool, SIGNATURE_DOORS, SIGNATURE_PER_ARTIST)
+        // Missing places go to more pillars; the artist cap only loosens when nothing else fits.
+        val rest = ranked + doorPool
+        var cap = SIGNATURE_PER_ARTIST
+        while (taken.size < SIGNATURE_SIZE) {
+            pillars += pick(rest, SIGNATURE_SIZE - taken.size, cap)
+            if (rest.all { it.id in taken }) break
+            cap++
+        }
+
+        // Five pillars, three climbers, two doors in every ten; then keep one artist apart.
+        val queues = listOf(pillars, climbers, doors).map { ArrayDeque(it) }
+        val mixed = mutableListOf<Track>()
+        while (queues.any { it.isNotEmpty() }) {
+            for (slot in intArrayOf(0, 1, 0, 2, 0, 1, 0, 2, 0, 1)) queues[slot].removeFirstOrNull()?.let(mixed::add)
+        }
+        val ordered = mutableListOf<Track>()
+        while (mixed.isNotEmpty()) {
+            val last = ordered.lastOrNull()?.let { artist(it) }
+            val next = mixed.indexOfFirst { artist(it) != last }.coerceAtLeast(0)
+            ordered.add(mixed.removeAt(next))
+        }
+        return ordered
+    }
+
     fun compute(spec: SmartSpec, library: SmartLibrary): SmartResult {
         // Enforced here as well as in the caller: no recipe can surface a hidden file.
         val all = playableTracks(library.tracks, library.hidden)
@@ -387,16 +480,8 @@ object SmartPlaylists {
 
         return when (spec.recipe) {
             SmartRecipe.SIGNATURE_NOVA -> {
-                val familiar = all.filter { track ->
-                    history[track.id].orEmpty().any { library.today.daysBefore(it, library.zone) in 0..30 }
-                }.groupingBy { it.artistKey }.eachCount().entries
-                    .sortedByDescending { it.value }.take(8).map { it.key }.toSet()
-                val favourites = all.filter { it.id in library.favourites }
-                val known = all.filter { it.artistKey in familiar }.sortedByDescending { plays[it.id] ?: 0 }
-                val least = known.sortedBy { plays[it.id] ?: 0 }
-                val result = unique(favourites, known, least)
-                SmartResult(spec.recipe, result.cap(),
-                    "${favourites.size} favori(s), ${known.size} souvent écouté(s), ${least.size} moins exploré(s).")
+                val result = signatureNova(all, library)
+                SmartResult(spec.recipe, result.cap(), "Votre son du moment, renouvelé tous les 10 jours.")
             }
 
             SmartRecipe.DIAMANTS_CACHES -> {

@@ -165,12 +165,41 @@ class SmartPlaylistsTest {
         assertEquals(result.tracks.size, result.tracks.map { it.id }.distinct().size)
     }
 
+    private fun nova(songs: List<com.gagmusic.app.data.Track>, events: List<ListenEvent>) =
+        SmartPlaylists.compute(SmartSpec(SmartRecipe.SIGNATURE_NOVA), library(songs, events)).tracks
+
     @Test
-    fun `le plafond de trente titres est applique quand la recette en a un`() {
-        val songs = (1..40).map { track("$it") }
-        val events = songs.map { event(it.id, 1) }
-        val capped = SmartPlaylists.compute(SmartSpec(SmartRecipe.SIGNATURE_NOVA, SmartParams(limit = 30)), library(songs, events))
-        assertTrue("attendu 30 au plus, reçu ${capped.tracks.size}", capped.tracks.size <= 30)
+    fun `signature nova tient trente titres et trois par artiste`() {
+        val songs = (1..100).map { track("$it", artist = "Artiste ${it % 20}") }
+        val events = songs.take(60).map { event(it.id, 20) }
+        val result = nova(songs, events)
+        assertEquals(30, result.size)
+        assertTrue(result.groupBy { it.artist }.values.all { it.size <= 3 })
+    }
+
+    @Test
+    fun `un artiste dominant ne prend que trois places`() {
+        val songs = (1..20).map { track("$it", artist = "Dominant") } +
+            (21..80).map { track("$it", artist = "Artiste ${it % 15}") }
+        val events = (1..20).flatMap { id -> List(9) { event("$id", 3) } } + (21..80).map { event("$it", 20) }
+        assertEquals(3, nova(songs, events).count { it.artist == "Dominant" })
+    }
+
+    @Test
+    fun `signature nova n existe pas avant le quinzieme jour`() {
+        val songs = (1..12).map { track("$it", artist = "Artiste $it") }
+        assertTrue(nova(songs, songs.map { event(it.id, 13) }).isEmpty())
+        // Day 15: today is the first day of the first period.
+        assertEquals(12, nova(songs, songs.map { event(it.id, 14) }).size)
+    }
+
+    @Test
+    fun `signature nova ne bouge pas pendant sa periode`() {
+        val songs = (1..50).map { track("$it", artist = "Artiste ${it % 20}") }
+        val old = songs.take(30).map { event(it.id, 20) }
+        // Listens made after the period opened do not change the list.
+        val later = old + List(8) { event("45", 1) }
+        assertEquals(nova(songs, old).map { it.id }, nova(songs, later).map { it.id })
     }
 
     // ---- Hors des Radars -----------------------------------------------------------
