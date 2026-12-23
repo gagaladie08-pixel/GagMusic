@@ -26,6 +26,16 @@ class FileNameParserTest {
         check("Sans_separateur_(Live).mp3", "Sans separateur (Live)", "Artiste inconnu")
     }
 
+    @Test fun taggedTitlesOnlyLosePromoMentions() {
+        fun clean(title: String) = FileNameParser.apply(track("x.mp3").copy(title = title, artist = "A")).title
+        assertEquals("School", clean("School (Official Video)"))
+        assertEquals("School", clean("School [Official Music Video]"))
+        assertEquals("School", clean("School - Official Audio"))
+        assertEquals("School (Live)", clean("School (Live) (Official Audio)"))
+        assertEquals("School (Official Remix)", clean("School (Official Remix)"))
+        assertEquals("Music Video Games", clean("Music Video Games"))
+    }
+
     @Test fun winxNames() {
         check("Winx_Club_Opening_season_4_French(256k).mp3", "Winx Club Opening season 4 French", "Winx Club")
         check("Transformation_la_magie_des_winx.mp3", "Transformation la magie des winx", "Winx Club")
