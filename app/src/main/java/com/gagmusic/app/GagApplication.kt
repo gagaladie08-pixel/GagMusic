@@ -73,6 +73,11 @@ class GagApplication : com.novastats.app.NovaStatsApp() {
                 runCatching { StatsInsights.build(listening, tracks) }.onSuccess { _insights.value = it }
             }
         }
+        // Runs at each start: idempotent, and catches songs whose length became known since.
+        applicationScope.launch(Dispatchers.IO) {
+            val estimated = runCatching { database.scrobbleDao().estimateHostDurations() }.getOrDefault(0)
+            if (estimated > 0) runCatching { rebuilder.rebuildAll(fullBillboard = true) }
+        }
         applicationScope.launch(Dispatchers.IO) {
             combine(repository.data, repository.trackById) { local, tracks -> StatsBridge.toStatsEvents(local.events.filter { it.at < cutover }, tracks) }
                 .distinctUntilChanged()

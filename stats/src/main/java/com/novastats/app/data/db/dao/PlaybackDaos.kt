@@ -288,6 +288,16 @@ interface ScrobbleDao {
     @Query("UPDATE scrobbles SET duration_listened_ms = MAX(duration_listened_ms, :listenedMs), ended_at = COALESCE(:endedAt, ended_at) WHERE scrobble_id = :id")
     suspend fun extendListen(id: Long, listenedMs: Long, endedAt: Long?)
 
+    /** GagMusic listens received without any listened time get the song's length, as an estimate. */
+    @Query(
+        """
+        UPDATE scrobbles SET duration_listened_ms = (SELECT t.duration_ms FROM tracks t WHERE t.track_id = scrobbles.track_id)
+        WHERE source_app = 'com.gagmusic.app' AND duration_listened_ms = 0
+          AND EXISTS (SELECT 1 FROM tracks t WHERE t.track_id = scrobbles.track_id AND t.duration_ms > 0)
+        """
+    )
+    suspend fun estimateHostDurations(): Int
+
     @Query("SELECT * FROM scrobbles WHERE track_id = :trackId AND started_at = :startedAt LIMIT 1")
     suspend fun findByTrackAndStart(trackId: Long, startedAt: Long): ScrobbleEntity?
 
