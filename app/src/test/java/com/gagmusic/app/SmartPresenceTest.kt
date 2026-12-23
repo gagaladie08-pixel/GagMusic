@@ -27,7 +27,8 @@ class SmartPresenceTest {
         playable = 40, listened = 25, listens = 120, favourites = 6, releases = 12, artists = 9,
         daysOfData = 30, crushes = 10,
         flames = 8,
-        flamesOpen = true, feats = 6,
+        flamesOpen = true,
+        meetings = 8, feats = 6,
     )
 
     @Test

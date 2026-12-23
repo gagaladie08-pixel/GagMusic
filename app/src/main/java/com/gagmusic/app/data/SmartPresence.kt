@@ -36,6 +36,9 @@ data class SmartReadiness(
     /** Titles in Retour de Flamme today, and whether its card is open. */
     val flames: Int = 0,
     val flamesOpen: Boolean = false,
+    /** Titles keeping their appointment at the current moment, and how many open the card. */
+    val meetings: Int = 0,
+    val meetingsNeeded: Int = 8,
     /** Titles credited to two people or more: what a constellation travels on. */
     val feats: Int = 0,
 )
@@ -82,7 +85,8 @@ fun recipeAvailable(recipe: SmartRecipe, readiness: SmartReadiness): Boolean = w
     SmartRecipe.DIAMANTS_CACHES -> readiness.listens > 0 && readiness.daysOfData >= DIAMONDS_DAYS
     SmartRecipe.COUP_DE_FOUDRE -> readiness.crushes >= CRUSH_TITLES
     SmartRecipe.RETOUR_DE_FLAMME -> readiness.flamesOpen
-    SmartRecipe.RENDEZ_VOUS -> readiness.listens > 0 && readiness.daysOfData >= RENDEZ_VOUS_DAYS
+    SmartRecipe.RENDEZ_VOUS -> readiness.listens > 0 && readiness.daysOfData >= RENDEZ_VOUS_DAYS &&
+        readiness.meetings >= readiness.meetingsNeeded
     SmartRecipe.HORS_DES_RADARS -> readiness.artists > 0 && readiness.listens > 0 && readiness.daysOfData >= HORS_DES_RADARS_DAYS
     SmartRecipe.CONSTELLATION -> readiness.feats > 0
     SmartRecipe.BACKSTAGE_PASS -> readiness.playable > 0
@@ -139,7 +143,7 @@ private fun pendingReasonOf(recipe: SmartRecipe, readiness: SmartReadiness): Sma
         when {
             readiness.listens == 0 -> SmartPending.Waiting("Écoutez de la musique : elle apprend à quelle heure revient chaque titre.")
             left > 0 -> SmartPending.Waiting("Encore $left jour(s) d’écoute avant de connaître vos rendez-vous.")
-            else -> SmartPending.Waiting("Aucun titre ne revient encore assez souvent dans ce créneau.")
+            else -> SmartPending.Waiting("${readiness.meetings} titre(s) sur ${readiness.meetingsNeeded} : $RENDEZ_REQUIRED jours d’écoute sur 30 à ce moment de la journée.")
         }
     }
     SmartRecipe.COUP_DE_FOUDRE -> SmartPending.Waiting(

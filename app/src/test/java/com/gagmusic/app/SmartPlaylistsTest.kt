@@ -103,38 +103,51 @@ class SmartPlaylistsTest {
 
     // ---- Rendez-Vous ---------------------------------------------------------------
 
+    private fun mornings(id: String, count: Int, hour: Int = 8) =
+        (1..count).map { event(id, it.toLong(), hour = hour) }
+
+    private fun rendez(songs: List<com.gagmusic.app.data.Track>, events: List<ListenEvent>, hour: Int) =
+        SmartPlaylists.compute(SmartSpec(SmartRecipe.RENDEZ_VOUS), library(songs, events, hour = hour)).tracks.map { it.id }
+
+    private fun players(count: Int) = (1..count).map { track("$it", "Artiste $it") }
+
     @Test
-    fun `rendez vous exige de revenir un jour sur trois dans le creneau`() {
-        val songs = listOf(track("1"), track("2"))
-        // Six days of data: two days of presence are required (one day out of three).
-        // "1" comes back on three different mornings, "2" twice in the same morning only.
-        // The library is six days old, so two days of presence are enough (one day out of three).
-        val one = listOf(event("1", 5, hour = 8), event("1", 4, hour = 8), event("1", 3, hour = 8))
-        // Two listens on the same morning count for one day only: the rule counts days.
-        val two = listOf(event("2", 5, hour = 7), event("2", 5, hour = 9))
-        val events = one + two
-        val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.RENDEZ_VOUS), library(songs, events, hour = 8))
-        assertEquals(listOf("1"), result.tracks.map { it.id })
+    fun `rendez vous exige dix jours differents`() {
+        val songs = players(6)
+        val five = (1..5).flatMap { mornings("$it", 10) }
+        // Ten listens on one morning are one day only.
+        val once = List(10) { event("6", 1, hour = 8) }
+        assertEquals(5, rendez(songs, five + once, 8).size)
+        assertTrue(rendez(songs, (1..4).flatMap { mornings("$it", 10) } + mornings("5", 9), 8).isEmpty())
     }
 
     @Test
-    fun `rendez vous ne sert que le creneau de l heure courante`() {
-        val songs = listOf(track("1"), track("2"))
-        // "1" belongs to the morning slot, "2" to the evening one, both regularly.
-        val morning = (1..6).map { event("1", it.toLong(), hour = 8) }
-        val evening = (1..6).map { event("2", it.toLong(), hour = 20) }
-        val atEight = SmartPlaylists.compute(SmartSpec(SmartRecipe.RENDEZ_VOUS), library(songs, morning + evening, hour = 8))
-        val atTwenty = SmartPlaylists.compute(SmartSpec(SmartRecipe.RENDEZ_VOUS), library(songs, morning + evening, hour = 20))
-        assertEquals(listOf("1"), atEight.tracks.map { it.id })
-        assertEquals(listOf("2"), atTwenty.tracks.map { it.id })
+    fun `rendez vous s ouvre a huit titres le soir et ne sert que le moment courant`() {
+        val songs = players(8)
+        val seven = (1..7).flatMap { mornings("$it", 10, hour = 20) }
+        assertTrue(rendez(songs, seven, 20).isEmpty())
+        val eight = seven + mornings("8", 10, hour = 20)
+        assertEquals(8, rendez(songs, eight, 20).size)
+        assertTrue(rendez(songs, eight, 8).isEmpty())
     }
 
     @Test
-    fun `rendez vous ne prend que vingt-cinq titres`() {
-        val songs = (1..40).map { track("$it") }
-        val events = (1..40).flatMap { id -> (1..6).map { day -> event("$id", day.toLong(), hour = 8) } }
-        val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.RENDEZ_VOUS), library(songs, events, hour = 8))
-        assertEquals(25, result.tracks.size)
+    fun `la nuit continue apres minuit`() {
+        val songs = players(5)
+        // Five evenings at 23 h, then five other nights at 1 h the next morning.
+        val events = (1..5).flatMap { id ->
+            (1..5).map { event("$id", it.toLong(), hour = 23) } + (6..10).map { event("$id", it.toLong(), hour = 25) }
+        }
+        assertEquals(5, rendez(songs, events, 23).size)
+    }
+
+    @Test
+    fun `rendez vous garde deux titres par artiste et vingt-cinq au plus`() {
+        val songs = (1..40).map { track("$it", "Artiste ${it % 20}") }
+        val result = rendez(songs, songs.flatMap { mornings(it.id, 10) }, 8)
+        assertEquals(25, result.size)
+        val artists = songs.associate { it.id to it.artist }
+        assertTrue(result.groupBy { artists[it] }.values.all { it.size <= 2 })
     }
 
     // ---- Retour de Flamme ----------------------------------------------------------

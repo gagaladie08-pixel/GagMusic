@@ -51,7 +51,7 @@ enum class SmartRecipe(val title: String, val summary: String, val implemented: 
     ),
     RENDEZ_VOUS(
         "Rendez-Vous",
-        "Le rendez-vous du moment : quatre créneaux de 6 heures, et les titres qui reviennent dans celui-ci au moins un jour sur trois, sur 30 jours. 25 au maximum.",
+        "Vos habitudes du moment (matin, après-midi, soir ou nuit) : les titres écoutés au moins 10 jours sur 30 à ce moment-là. 25 au maximum.",
         true,
     ),
     HORS_DES_RADARS(
@@ -104,6 +104,61 @@ enum class SmartRecipe(val title: String, val summary: String, val implemented: 
         val available: List<SmartRecipe> get() = entries.filter { it.implemented }
         val later: List<SmartRecipe> get() = entries.filterNot { it.implemented }
     }
+}
+
+/** The four moments of a day, and the titles each needs before its card opens. */
+enum class Moment(val label: String, val from: Int, val until: Int, val opening: Int) {
+    MATIN("Matin", 5, 12, 5),
+    APRES_MIDI("Après-midi", 12, 18, 8),
+    SOIR("Soir", 18, 23, 8),
+    NUIT("Nuit", 23, 5, 5),
+}
+
+fun momentOf(hour: Int): Moment = when (hour) {
+    in 5..11 -> Moment.MATIN
+    in 12..17 -> Moment.APRES_MIDI
+    in 18..22 -> Moment.SOIR
+    else -> Moment.NUIT
+}
+
+/** Rendez-Vous: days of presence asked over thirty, titles per artist, size of the list. */
+const val RENDEZ_REQUIRED = 10
+const val RENDEZ_PER_ARTIST = 2
+const val RENDEZ_SIZE = 25
+
+/** The titles that keep their appointment at this moment, the most faithful first. */
+fun rendezVous(
+    tracks: List<Track>,
+    events: List<ListenEvent>,
+    today: LocalDate,
+    moment: Moment,
+    choices: CatalogChoices,
+): List<Track> {
+    val days = mutableMapOf<String, MutableSet<LocalDate>>()
+    val last = mutableMapOf<String, Long>()
+    for (event in events) {
+        if (momentOf(event.localHour) != moment) continue
+        val date = LocalDate.parse(event.localDate)
+        // A night that runs past midnight is still the night of the day before.
+        val day = if (event.localHour < Moment.NUIT.until) date.minusDays(1) else date
+        if (ChronoUnit.DAYS.between(day, today) !in 0L..29L) continue
+        days.getOrPut(event.trackId) { mutableSetOf() }.add(day)
+        last[event.trackId] = maxOf(last[event.trackId] ?: 0L, event.at)
+    }
+    val perArtist = mutableMapOf<String, Int>()
+    return tracks.filter { (days[it.id]?.size ?: 0) >= RENDEZ_REQUIRED }
+        .sortedWith(
+            compareByDescending<Track> { days.getValue(it.id).size }
+                .thenByDescending { last.getValue(it.id) }
+                .thenBy { it.id },
+        )
+        .filter { track ->
+            val artist = Constellation.peopleOf(track, choices).firstOrNull()?.artistNameKey() ?: track.artistKey
+            val used = perArtist[artist] ?: 0
+            perArtist[artist] = used + 1
+            used < RENDEZ_PER_ARTIST
+        }
+        .take(RENDEZ_SIZE)
 }
 
 /** Retour de Flamme: a passion, a silence, a return, and the size of the list. */
@@ -656,36 +711,11 @@ object SmartPlaylists {
             }
 
             SmartRecipe.RENDEZ_VOUS -> {
-                // Four slots of six hours, on the phone's clock. What is looked for is fidelity,
-                // never volume: a title has to come back on one day out of three. Counting
-                // listens instead is what Coup de Foudre does — the two must not say the same.
-                val slot = library.localHour.coerceIn(0, 23) / 6
-                val from = slot * 6
-                val until = from + 6
-                // Days of data, capped at the thirty-day window: a library read on its first
-                // day cannot ask a title to come back ten times.
-                val oldest = library.events.maxOfOrNull { library.today.daysBefore(it.at, library.zone) } ?: -1L
-                val availableDays = (oldest + 1).coerceIn(0L, 30L)
-                val required = ((availableDays + 2) / 3).toInt().coerceAtLeast(1)
-                val days = mutableMapOf<String, MutableSet<String>>()
-                val playsThere = mutableMapOf<String, Int>()
-                library.events.forEach { event ->
-                    if (event.localHour !in from until until) return@forEach
-                    if (library.today.daysBefore(event.at, library.zone) !in 0..30) return@forEach
-                    if (byId[event.trackId] == null) return@forEach
-                    days.getOrPut(event.trackId) { mutableSetOf() }.add(event.localDate)
-                    playsThere[event.trackId] = (playsThere[event.trackId] ?: 0) + 1
-                }
-                val result = days.entries
-                    .filter { (_, seen) -> seen.size >= required }
-                    .sortedWith(
-                        compareByDescending<Map.Entry<String, MutableSet<String>>> { it.value.size }
-                            .thenByDescending { playsThere[it.key] ?: 0 },
-                    )
-                    .mapNotNull { (id, _) -> byId[id] }
-                SmartResult(spec.recipe, result.take(spec.params.limit ?: 25),
-                    "${from} h – ${until} h · au moins un jour sur trois" +
-                        if (availableDays > 0) " ($required jour(s) sur $availableDays)" else "")
+                val moment = momentOf(library.localHour)
+                val found = rendezVous(all, library.events, library.today, moment, library.choices)
+                val open = found.size >= moment.opening
+                SmartResult(spec.recipe, if (open) found.take(spec.params.limit ?: RENDEZ_SIZE) else emptyList(),
+                    "${moment.label} · ${moment.from} h – ${moment.until} h")
             }
 
             SmartRecipe.HORS_DES_RADARS -> {
