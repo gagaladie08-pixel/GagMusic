@@ -75,7 +75,9 @@ class CatalogTest {
         // the catalogue already had — and the kind menu still overrides that in both directions.
         // A file with no album title is not called a single on that basis (see the unknown-album
         // test: the kind is UNKNOWN there).
-        assertEquals(ReleaseKind.SINGLE, albumGroups(listOf(track("1"))).single().kind)
+        assertEquals(ReleaseKind.SINGLE, albumGroups(listOf(track("1", album = "Titre 1"))).single().kind)
+        assertEquals(ReleaseKind.SINGLE, albumGroups(listOf(track("1", album = "Autre - Single"))).single().kind)
+        assertEquals(ReleaseKind.UNKNOWN, albumGroups(listOf(track("1", album = "Film Soundtrack"))).single().kind)
         assertEquals(ReleaseKind.EP, albumGroups(listOf(track("1").copy(releaseKind = ReleaseKind.EP))).single().kind)
         assertEquals(ReleaseKind.MIXTAPE, ReleaseKind.fromTag("album;mixtape/street"))
     }

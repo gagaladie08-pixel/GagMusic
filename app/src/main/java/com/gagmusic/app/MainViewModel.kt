@@ -954,6 +954,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     } }
     fun classifyRelease(id: String, kind: ReleaseKind?) { persist("Type de sortie enregistré localement") { repository.mutate { saveReleaseKind(id, kind) } } }
+    fun moveToParticipations(key: String, moved: Boolean) {
+        persist(if (moved) "Sortie déplacée vers Participations" else "Sortie remise à sa place") {
+            repository.mutate { saveReleaseKind(key, if (moved) ReleaseKind.UNKNOWN else null) }
+        }
+    }
     fun keepRecordingsDistinct(ids: Set<String>) { persist("Variantes conservées séparément") {
         repository.mutate { ids.forEach { id -> saveRecordingAssociation(setOf(id), "distinct:${java.util.UUID.randomUUID()}") } }
     } }

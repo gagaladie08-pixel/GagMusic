@@ -393,6 +393,13 @@ fun artistNote(group: ArtistGroup, data: LocalData): ArtistNote = data.artists[g
     // the "this is a fallback profile" distinction MainViewModel relies on.
     ?: data.artists[group.legacyId]?.takeIf { group.inheritLegacy && group.legacyId != group.id } ?: ArtistNote()
 
+/** One title alone is not proof: the record must say "Single" or carry the name of its song. */
+private fun looksLikeSingle(editions: List<AlbumEdition>, track: Track): Boolean {
+    val marked = Regex("(?i)(?:\\s[—–-]\\s*|[(\\[]\\s*)single\\s*[)\\]]?\\s*$")
+    val song = track.title.replace(Regex("(?i)\\s*[(\\[](?:feat|ft)\\b[^)\\]]*[)\\]]"), "")
+    return editions.any { marked.containsMatchIn(it.name) || AlbumFamilies.baseTitle(it.name) == AlbumFamilies.baseTitle(song) }
+}
+
 /** Edition relationships are local; recording identity remains separate from album title matching. */
 fun albumGroups(tracks: List<Track>, choices: CatalogChoices = CatalogChoices()): List<AlbumGroup> {
     val eligible = tracks.filter { it.playable }.distinctBy { it.id }
@@ -476,7 +483,8 @@ fun albumGroups(tracks: List<Track>, choices: CatalogChoices = CatalogChoices())
                 // Only when the tags said nothing: a file tagged EP stays an EP, and a kind
                 // chosen in the menu still wins.
                 ?: if (kinds.isEmpty() && unique.size == 1 && ordered.all { it.tracks.size == 1 } && !separated &&
-                    representative.name.isNotBlank() && AlbumFamilies.titleKey(representative.name) !in AlbumFamilies.nameless) ReleaseKind.SINGLE
+                    representative.name.isNotBlank() && AlbumFamilies.titleKey(representative.name) !in AlbumFamilies.nameless &&
+                    looksLikeSingle(ordered, unique.single())) ReleaseKind.SINGLE
                 else if (kinds.size == 1) kinds.first() else if (ordered.size == 1) representative.kind else ReleaseKind.UNKNOWN,
             family?.id, family == null && (ordered.size > 1 || bucket.id != representative.id), bucket.reason)
     }.sortedBy { it.name.normalized() }

@@ -352,8 +352,19 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
         if (picked.isEmpty()) grouping = false
     }
 
-    val catalog = remember(group, allAlbums) { artistCatalog(group, allAlbums) }
-    var showParticipations by remember(group.id) { mutableStateOf(false) }
+    // Releases the reader sent to "Participations" by hand, for when the files lack an album artist.
+    fun movedKey(id: String) = "participation:${group.name.normalized()}:$id"
+    val catalog = remember(group, allAlbums, data.catalog) {
+        val found = artistCatalog(group, allAlbums)
+        val (moved, kept) = found.releases.partition { movedKey(it.id) in data.catalog.kinds }
+        found.copy(
+            albums = found.albums.filter { it in kept },
+            singles = found.singles.filter { it in kept },
+            participations = (found.participations + moved).sortedBy { it.name.normalized() },
+        )
+    }
+    var releaseView by remember(group.id) { mutableStateOf(ReleaseView.RELEASES) }
+    var classifying by remember(group.id) { mutableStateOf<AlbumGroup?>(null) }
     // Five releases can legitimately share one title (a single, an EP, a deluxe edition). When
     // they do, the year and the number of titles are what tells them apart, so those cards put
     // them first and in full strength instead of leaving them grey at the end of the line.
@@ -516,13 +527,23 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
             // already carries its kind, its year and its title count.
             if (catalog.releases.isNotEmpty() || catalog.participations.isNotEmpty()) {
                 item(key = "releases_row") {
-                    // An artist who only appears on other people's records opens straight on those.
-                    val others = showParticipations || catalog.releases.isEmpty()
+                    // Sorties → Participations → Singles → Sorties; an empty view is skipped.
+                    val views = ReleaseView.entries.filter { view ->
+                        when (view) {
+                            ReleaseView.RELEASES -> catalog.albums
+                            ReleaseView.PARTICIPATIONS -> catalog.participations
+                            ReleaseView.SINGLES -> catalog.singles
+                        }.isNotEmpty()
+                    }
+                    val view = releaseView.takeIf { it in views } ?: views.first()
+                    val others = view == ReleaseView.PARTICIPATIONS
                     Column(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp)) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                if (others) "Participations" else "Sorties",
-                                style = MaterialTheme.typography.titleLarge,
+                                view.label,
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
                             if (picked.isNotEmpty()) {
@@ -534,23 +555,21 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
                                 IconButton({ picked = emptySet(); grouping = false }, Modifier.testTag("artist_pick_close")) {
                                     Icon(Icons.Outlined.Close, "Terminer la sélection")
                                 }
-                            }
-                        }
-                        // Their own line, so that a long title and two buttons never squeeze each other.
-                        if (picked.isEmpty()) Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
-                        ) {
-                            val frame = Modifier.padding(vertical = 6.dp).height(36.dp).themedFrame()
-                            if (catalog.releases.isNotEmpty() && catalog.participations.isNotEmpty()) {
-                                TextButton({ showParticipations = !showParticipations }, frame.testTag("artist_participations_button")) {
-                                    Text(if (others) "Sorties" else "Participations (${catalog.participations.size})")
+                            } else {
+                                val frame = Modifier.padding(start = 8.dp, top = 6.dp, bottom = 6.dp).height(36.dp).themedFrame()
+                                val inner = PaddingValues(horizontal = 10.dp)
+                                if (views.size > 1) {
+                                    // The button names the view it leads to.
+                                    val next = views[(views.indexOf(view) + 1) % views.size]
+                                    TextButton({ releaseView = next }, frame.testTag("artist_participations_button"), contentPadding = inner) {
+                                        Text(next.label, maxLines = 1)
+                                    }
                                 }
-                            }
-                            if (hasTop) TextButton({ topOpen = true }, frame.testTag("artist_top_button")) {
-                                Icon(Icons.Outlined.TrendingUp, null, Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Top 10")
+                                if (hasTop) TextButton({ topOpen = true }, frame.testTag("artist_top_button"), contentPadding = inner) {
+                                    Icon(Icons.Outlined.TrendingUp, null, Modifier.size(18.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Top 10", maxLines = 1)
+                                }
                             }
                         }
                         LazyRow(
@@ -558,20 +577,35 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.testTag("artist_releases_row"),
                         ) {
-                            items(if (others) emptyList() else catalog.albums, key = { "album:${it.id}" }) { album ->
+                            items(if (view == ReleaseView.RELEASES) catalog.albums else emptyList(), key = { "album:${it.id}" }) { album ->
                                 ReleaseCard(album, onAlbum, { vm.play(album.tracks) }, { vm.next(album.tracks) },
                                     repeated = album.name.normalized() in repeatedNames,
-                                    picked = album.id in picked, onPick = { pick(album) }, onRename = { renaming = album })
+                                    picked = album.id in picked, onPick = { pick(album) }, onRename = { renaming = album },
+                                    onClassify = { classifying = album },
+                                    moved = movedKey(album.id) in data.catalog.kinds,
+                                    onMove = if (!others || movedKey(album.id) in data.catalog.kinds) {
+                                        { vm.moveToParticipations(movedKey(album.id), movedKey(album.id) !in data.catalog.kinds) }
+                                    } else null)
                             }
-                            items(if (others) emptyList() else catalog.singles, key = { "single:${it.id}" }) { album ->
+                            items(if (view == ReleaseView.SINGLES) catalog.singles else emptyList(), key = { "single:${it.id}" }) { album ->
                                 ReleaseCard(album, onAlbum, { vm.play(album.tracks) }, { vm.next(album.tracks) },
                                     repeated = album.name.normalized() in repeatedNames,
-                                    picked = album.id in picked, onPick = { pick(album) }, onRename = { renaming = album })
+                                    picked = album.id in picked, onPick = { pick(album) }, onRename = { renaming = album },
+                                    onClassify = { classifying = album },
+                                    moved = movedKey(album.id) in data.catalog.kinds,
+                                    onMove = if (!others || movedKey(album.id) in data.catalog.kinds) {
+                                        { vm.moveToParticipations(movedKey(album.id), movedKey(album.id) !in data.catalog.kinds) }
+                                    } else null)
                             }
                             items(if (others) catalog.participations else emptyList(), key = { "part:${it.id}" }) { album ->
                                 ReleaseCard(album, onAlbum, { vm.play(album.tracks) }, { vm.next(album.tracks) },
                                     repeated = album.name.normalized() in repeatedNames, participation = true,
-                                    picked = album.id in picked, onPick = { pick(album) }, onRename = { renaming = album })
+                                    picked = album.id in picked, onPick = { pick(album) }, onRename = { renaming = album },
+                                    onClassify = { classifying = album },
+                                    moved = movedKey(album.id) in data.catalog.kinds,
+                                    onMove = if (!others || movedKey(album.id) in data.catalog.kinds) {
+                                        { vm.moveToParticipations(movedKey(album.id), movedKey(album.id) !in data.catalog.kinds) }
+                                    } else null)
                             }
                         }
                     }
@@ -654,6 +688,10 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
     }
     // A title corrected here changes what is displayed and nothing else: the file keeps its
     // tags, and the same release keeps its identity, so nothing merges behind the change.
+    classifying?.let { album ->
+        ReleaseKindDialog(album, { classifying = null }) { kind -> vm.classifyRelease(album.id, kind); classifying = null }
+    }
+
     renaming?.let { album ->
         // The field starts from the tag title, not from the correction: this is where the reader
         // fixes a title, and seeing their own correction again would hide the mistake.
@@ -700,6 +738,8 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
         )
     }
 }
+
+private enum class ReleaseView(val label: String) { RELEASES("Sorties"), PARTICIPATIONS("Participations"), SINGLES("Singles") }
 
 /** The personal ranking, on nine tenths of the screen, over the cover of the first title. */
 @Composable
@@ -905,6 +945,9 @@ private fun ReleaseCard(
     picked: Boolean = false,
     onPick: () -> Unit = {},
     onRename: () -> Unit = {},
+    onClassify: () -> Unit = {},
+    moved: Boolean = false,
+    onMove: (() -> Unit)? = null,
 ) {
     val universe = LocalUniverse.current
     var menu by remember(group) { mutableStateOf(false) }
@@ -957,6 +1000,14 @@ private fun ReleaseCard(
             DropdownMenuItem({ Text("Corriger le nom de cette sortie") }, {
                 menu = false
                 onRename()
+            })
+            DropdownMenuItem({ Text("Classer cette sortie") }, {
+                menu = false
+                onClassify()
+            })
+            if (onMove != null) DropdownMenuItem({ Text(if (moved) "Retirer des Participations" else "Déplacer vers Participations") }, {
+                menu = false
+                onMove()
             })
         }
     }
