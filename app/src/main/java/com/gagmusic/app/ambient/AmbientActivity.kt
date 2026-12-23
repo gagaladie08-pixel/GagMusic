@@ -34,9 +34,11 @@ class AmbientActivity : ComponentActivity() {
 
         // Over the lock screen, and lit while the user is looking at it.
         //
-        // These are window flags rather than setShowWhenLocked/setTurnScreenOn because the
-        // activity methods only exist from API 27 and this application installs down to 26.
-        // The flags mean exactly the same thing and have done so since the beginning.
+        // Recent Android versions expect the activity methods; the flags remain for API 26.
+        if (Build.VERSION.SDK_INT >= 27) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        }
         window.addFlags(
             WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
                 WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or

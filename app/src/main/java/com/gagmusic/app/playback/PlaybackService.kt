@@ -204,6 +204,8 @@ class PlaybackService : MediaSessionService() {
     private val ambientVisibility = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
             ambientVisible = intent.getBooleanExtra(AmbientActivity.EXTRA_VISIBLE, false)
+            // The wake request has done its job once the screen is up.
+            if (ambientVisible) cancelAmbientNotification()
         }
     }
     private val screenReceiver = object : android.content.BroadcastReceiver() {
@@ -246,6 +248,9 @@ class PlaybackService : MediaSessionService() {
             .setContentText(now.artist)
             .setOngoing(true)
             .setCategory(android.app.Notification.CATEGORY_SERVICE)
+            // A tap still opens the screen when the manufacturer only shows the notification.
+            .setContentIntent(pending)
+            .setVisibility(android.app.Notification.VISIBILITY_PUBLIC)
             .setFullScreenIntent(pending, true)
         notifyAmbient(builder)
     }
@@ -257,7 +262,15 @@ class PlaybackService : MediaSessionService() {
                 setSound(null, null); enableVibration(false); setShowBadge(false)
             },
         )
-        runCatching { manager.notify(AMBIENT_NOTIFICATION, builder.build()) }
+        // Re-posting the same id is a mere update and does not fire the full-screen intent again.
+        runCatching {
+            manager.cancel(AMBIENT_NOTIFICATION)
+            manager.notify(AMBIENT_NOTIFICATION, builder.build())
+        }
+    }
+
+    private fun cancelAmbientNotification() {
+        getSystemService(android.app.NotificationManager::class.java)?.cancel(AMBIENT_NOTIFICATION)
     }
 
     override fun onCreate() {
@@ -416,6 +429,7 @@ class PlaybackService : MediaSessionService() {
         sample()
         closePassage()
         runCatching { unregisterReceiver(ambientVisibility) }
+        cancelAmbientNotification()
         runCatching { unregisterReceiver(screenReceiver) }
         handler.removeCallbacksAndMessages(null)
         scope.cancel()
