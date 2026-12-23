@@ -13,7 +13,7 @@ internal object AlbumFamilies {
     )
     /** Titles that carry no identity: a file saying "album inconnu" is not a release title. */
     internal val nameless = setOf("album inconnu", "unknown album", "album", "inconnu", "unknown")
-    private val editionWords = Regex("(?i)(?:deluxe(?: edition)?|expanded(?: edition)?|special edition|bonus(?: tracks| edition)?|(?:[0-9]+(?:st|nd|rd|th|e|ème)? )?anniversary(?: edition)?|reissue|réédition|(?:[0-9]{4} )?remaster(?:ed)?(?: edition)?|single|without dialogue|(?:japan(?:ese)?|international|uk|us) (?:version|edition))")
+    private val editionWords = Regex("(?i)(?:deluxe(?: edition)?|expanded(?: edition)?|special edition|bonus(?: tracks| edition)?|(?:[0-9]+(?:st|nd|rd|th|e|ème)? )?anniversary(?: edition)?|reissue|réédition|(?:[0-9]{4} )?remaster(?:ed)?(?: edition)?|single|without dialogue|(?:japan(?:ese)?|international|uk|us) (?:version|edition)|(?:complete|platinum) edition|edited(?: version)?)")
     private val trailingGroup = Regex("\\s*(?:\\(|\\[)([^()\\[\\]]+)(?:\\)|\\])\\s*$")
     private val trailingDash = Regex("\\s+[—–-]\\s+([^—–]+)$")
 

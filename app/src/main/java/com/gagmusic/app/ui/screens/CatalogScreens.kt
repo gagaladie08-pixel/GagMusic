@@ -598,8 +598,13 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
                                     } else null)
                             }
                             items(if (others) catalog.participations else emptyList(), key = { "part:${it.id}" }) { album ->
-                                ReleaseCard(album, onAlbum, { vm.play(album.tracks) }, { vm.next(album.tracks) },
+                                // Only this artist's titles are counted and played; the card still opens the whole record.
+                                val ids = group.tracks.map { it.id }.toSet()
+                                val mine = album.tracks.filter { it.id in ids }
+                                    .ifEmpty { album.editions.flatMap { it.tracks }.filter { it.id in ids }.distinctBy { it.title.normalized() } }
+                                ReleaseCard(album, onAlbum, { vm.play(mine) }, { vm.next(mine) },
                                     repeated = album.name.normalized() in repeatedNames, participation = true,
+                                    guest = group.name, guestTitles = mine.size,
                                     picked = album.id in picked, onPick = { pick(album) }, onRename = { renaming = album },
                                     onClassify = { classifying = album },
                                     moved = movedKey(album.id) in data.catalog.kinds,
@@ -948,10 +953,13 @@ private fun ReleaseCard(
     onClassify: () -> Unit = {},
     moved: Boolean = false,
     onMove: (() -> Unit)? = null,
+    guest: String? = null,
+    guestTitles: Int = 0,
 ) {
     val universe = LocalUniverse.current
     var menu by remember(group) { mutableStateOf(false) }
-    val count = "${group.tracks.size} ${if (group.tracks.size == 1) "titre" else "titres"}"
+    val shown = if (guest != null) guestTitles else group.tracks.size
+    val count = "$shown ${if (shown == 1) "titre" else "titres"}"
     val year = if (group.year > 0) "${group.year}" else null
     Box(Modifier.width(148.dp)) {
         GagCard(
@@ -981,7 +989,7 @@ private fun ReleaseCard(
                     maxLines = 1,
                 )
                 // An unknown kind leaves its line blank, so every card keeps the same height.
-                Text(if (group.kind == ReleaseKind.UNKNOWN) "" else group.kind.label, style = MaterialTheme.typography.labelSmall, color = universe.text.copy(alpha = .55f), maxLines = 1)
+                Text(if (guest != null) "avec $guest" else if (group.kind == ReleaseKind.UNKNOWN) "" else group.kind.label, style = MaterialTheme.typography.labelSmall, color = universe.text.copy(alpha = .55f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
                     val button = Modifier.size(40.dp).padding(3.dp)
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {

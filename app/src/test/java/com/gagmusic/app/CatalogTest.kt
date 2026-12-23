@@ -320,4 +320,10 @@ class CatalogTest {
         assertEquals(1, albumGroups(listOf(track("1", album = "Disque"), track("2", album = "Disque (Japan Version)", albumId = 2))).size)
         assertEquals(ReleaseKind.UNKNOWN, albumGroups(listOf(track("1", album = "Titre 1 (Deluxe)"))).single().kind)
     }
+
+    @Test fun completePlatinumAndEditedEditionsJoinTheirAlbum() {
+        listOf("(Complete Edition)", "[Platinum Edition]", "(Edited)").forEach { suffix ->
+            assertEquals(suffix, 1, albumGroups(listOf(track("1", album = "Disque"), track("2", album = "Disque $suffix", albumId = 2))).size)
+        }
+    }
 }
