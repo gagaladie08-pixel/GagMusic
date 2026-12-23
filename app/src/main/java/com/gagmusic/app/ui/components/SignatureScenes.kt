@@ -4,6 +4,8 @@ package com.gagmusic.app.ui.components
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
@@ -70,7 +72,9 @@ internal fun SignatureScene(velvet: Boolean, title: String, artist: String, line
         Canvas(Modifier.fillMaxSize()) {
             if (velvet) velvetStage(stage!!, chorus, section, time, energy) else angelStage(art!!, chorus, section, time, energy)
         }
-        Column(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp).background(Color.Black.copy(alpha = if (velvet) .7f else 0f))
+        Column(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = if (velvet) 66.dp else 8.dp)
+            .background(Brush.verticalGradient(if (velvet) listOf(Color(0xFF4A0712), Color(0xFF1A0006)) else listOf(Color.Transparent, Color.Transparent)), RoundedCornerShape(12.dp))
+            .border(2.dp, if (velvet) Gold else Color.Transparent, RoundedCornerShape(12.dp))
             .padding(horizontal = 14.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(title, style = MaterialTheme.typography.titleMedium.copy(shadow = Shadow(Color.Black, Offset(0f, 2f), 12f)), color = Cream, maxLines = 1,
                 modifier = Modifier.testTag("immersive_title"))
@@ -79,11 +83,12 @@ internal fun SignatureScene(velvet: Boolean, title: String, artist: String, line
         if (line == null || line.text.isBlank()) return@Box
         val words = Regex("\\S+").findAll(line.text).toList()
         val span = ((nextAt - line.timeMs) * .7f).coerceIn(300f, 4000f)
-        val base = (if (words.size <= 5) (if (velvet) 50 else 66) else if (words.size <= 11) (if (velvet) 38 else 50) else (if (velvet) 29 else 38)) + if (chorus) 4 else 0
-        FlowRow(Modifier.align(if (velvet) Alignment.Center else androidx.compose.ui.BiasAlignment(0f, 0f)).fillMaxWidth().padding(horizontal = if (velvet) 60.dp else 18.dp)
+        val base = if (velvet) when { line.text.length <= 18 -> 48; line.text.length <= 32 -> 38; line.text.length <= 50 -> 30; else -> 25 }
+            else (if (words.size <= 5) (if (velvet) 50 else 66) else if (words.size <= 11) (if (velvet) 38 else 50) else (if (velvet) 29 else 38)) + if (chorus) 4 else 0
+        FlowRow(Modifier.align(if (velvet) Alignment.Center else androidx.compose.ui.BiasAlignment(0f, 0f)).fillMaxWidth().padding(horizontal = if (velvet) 52.dp else 18.dp)
             .background(Brush.radialGradient(listOf(Color.Black.copy(alpha = if (velvet) 0f else .6f), Color.Transparent)))
             .padding(vertical = 40.dp).graphicsLayer {
-            alpha = 1f - leaving * .6f
+            alpha = if (velvet) 1f else 1f - leaving * .6f
             translationY = leaving * (if (velvet) -90f else 120f)
         }, horizontalArrangement = Arrangement.Center) {
             words.forEachIndexed { index, word ->
@@ -95,7 +100,7 @@ internal fun SignatureScene(velvet: Boolean, title: String, artist: String, line
                 val t = if (effects) ((now - start) / 280f).coerceIn(0f, 1f) else 1f
                 val singing = now in start until end
                 val color = when {
-                    velvet -> if (chorus || singing) Gold else Cream
+                    velvet -> if (chorus) { if (singing) Color.White else Gold } else { if (singing) Gold else Cream }
                     chorus -> if (index % 2 == 0) Red else Color.White
                     else -> Color.White
                 }
@@ -116,7 +121,11 @@ internal fun SignatureScene(velvet: Boolean, title: String, artist: String, line
                         val left = 1f - t
                         alpha = if (velvet) t else .3f + .7f * t
                         when {
-                            velvet -> { translationY = left * 80f; rotationX = left * 70f }
+                            velvet -> {
+                                translationY = left * 80f; rotationX = left * 70f
+                                scaleX = if (singing) 1.08f else 1f
+                                scaleY = scaleX
+                            }
                             chorus -> {
                                 scaleX = 1f + sin(t * PI.toFloat()) * .25f + if (singing) energy * .1f else 0f
                                 scaleY = scaleX
