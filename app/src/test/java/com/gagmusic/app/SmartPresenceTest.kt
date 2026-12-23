@@ -29,7 +29,7 @@ class SmartPresenceTest {
         flames = 8,
         flamesOpen = true,
         meetings = 8,
-        forgotten = 3, feats = 6,
+        forgotten = 3, feats = 6, voyage = 8,
     )
 
     @Test
@@ -69,9 +69,9 @@ class SmartPresenceTest {
     fun `constellation exige un feat et pas seulement des artistes`() {
         // A library of three thousand solo titles has thousands of artists and not one bridge:
         // the card must stay away instead of opening on an empty walk.
-        assertFalse(recipeAvailable(SmartRecipe.CONSTELLATION, used.copy(feats = 0)))
-        assertTrue(recipeAvailable(SmartRecipe.CONSTELLATION, used.copy(feats = 1)))
-        val pending = recipePendingReason(SmartRecipe.CONSTELLATION, used.copy(feats = 0)) as SmartPending.Waiting
+        assertFalse(recipeAvailable(SmartRecipe.CONSTELLATION, used.copy(voyage = 7)))
+        assertTrue(recipeAvailable(SmartRecipe.CONSTELLATION, used.copy(voyage = 8)))
+        val pending = recipePendingReason(SmartRecipe.CONSTELLATION, used.copy(feats = 0, voyage = 0)) as SmartPending.Waiting
         assertTrue(pending.reason.contains("feat"))
     }
 

@@ -41,6 +41,8 @@ data class SmartReadiness(
     val meetingsNeeded: Int = 8,
     /** Artists loved, then not heard for thirty days. */
     val forgotten: Int = 0,
+    /** Titles of the current Constellation voyage. */
+    val voyage: Int = 0,
     /** Titles credited to two people or more: what a constellation travels on. */
     val feats: Int = 0,
 )
@@ -90,7 +92,7 @@ fun recipeAvailable(recipe: SmartRecipe, readiness: SmartReadiness): Boolean = w
     SmartRecipe.RENDEZ_VOUS -> readiness.listens > 0 && readiness.daysOfData >= RENDEZ_VOUS_DAYS &&
         readiness.meetings >= readiness.meetingsNeeded
     SmartRecipe.HORS_DES_RADARS -> readiness.daysOfData >= HORS_DES_RADARS_DAYS && readiness.forgotten >= RADAR_OPENING
-    SmartRecipe.CONSTELLATION -> readiness.feats > 0
+    SmartRecipe.CONSTELLATION -> readiness.voyage >= VOYAGE_OPENING
     SmartRecipe.BACKSTAGE_PASS -> readiness.playable > 0
     // Two references must be chosen: it cannot appear on its own, only once its settings exist.
     SmartRecipe.TERRAIN_D_ENTENTE -> false
@@ -157,7 +159,7 @@ private fun pendingReasonOf(recipe: SmartRecipe, readiness: SmartReadiness): Sma
     SmartRecipe.CONSTELLATION -> SmartPending.Waiting(
         if (readiness.feats == 0 && readiness.playable > 0)
             "Aucun feat dans votre bibliothèque : elle relie deux artistes, et un titre solo n’est pas un pont."
-        else "Rien à relier pour l’instant : elle attend un premier feat.",
+        else "${readiness.voyage} titre(s) enchaîné(s) sur $VOYAGE_OPENING : il lui faut plus de feats reliés.",
     )
     SmartRecipe.HORS_DES_RADARS -> {
         val left = HORS_DES_RADARS_DAYS - readiness.daysOfData

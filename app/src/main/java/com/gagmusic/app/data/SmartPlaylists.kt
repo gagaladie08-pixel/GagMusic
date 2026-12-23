@@ -61,7 +61,7 @@ enum class SmartRecipe(val title: String, val summary: String, val implemented: 
     ),
     CONSTELLATION(
         "Constellation",
-        "Un enchaînement de feats : chaque titre relie deux artistes, et le suivant part de celui qu’on vient de découvrir. Un feat à trois ouvre plusieurs chemins. 100 titres au maximum.",
+        "Un voyage de feat en feat depuis l’un de vos artistes du moment. 30 titres au maximum, nouveau départ tous les 10 jours.",
         true,
     ),
     BACKSTAGE_PASS(
@@ -104,6 +104,67 @@ enum class SmartRecipe(val title: String, val summary: String, val implemented: 
         val available: List<SmartRecipe> get() = entries.filter { it.implemented }
         val later: List<SmartRecipe> get() = entries.filterNot { it.implemented }
     }
+}
+
+/** Constellation: the titles that open its card, its size, its departures and its calendar. */
+const val VOYAGE_OPENING = 8
+const val VOYAGE_SIZE = 30
+const val VOYAGE_STARTS = 5
+const val VOYAGE_PERIOD = 10L
+
+/** Depth first from one artist: each feat must bring somebody new, then the branches are walked. */
+private fun walkFrom(start: String, bridges: List<Constellation.Bridge>): List<Track> {
+    val heard = mutableSetOf(start)
+    val path = mutableListOf<Track>()
+    fun visit(name: String) {
+        for (bridge in bridges) {
+            if (path.size >= VOYAGE_SIZE) return
+            if (name !in bridge.names) continue
+            val fresh = bridge.names.filter { it !in heard }
+            if (fresh.isEmpty()) continue
+            heard.addAll(fresh)
+            path.add(bridge.track)
+            fresh.forEach { visit(it) }
+        }
+    }
+    visit(start)
+    return path
+}
+
+/**
+ * One voyage, from one of the most played artists of the current 10-day period.
+ * Without a favourite that leads far enough, it is the longest chain of the library.
+ */
+fun constellationVoyage(
+    tracks: List<Track>,
+    events: List<ListenEvent>,
+    today: LocalDate,
+    zone: ZoneId,
+    choices: CatalogChoices,
+): List<Track> {
+    val bridges = Constellation.bridges(tracks, choices)
+    if (bridges.isEmpty()) return emptyList()
+    fun ago(event: ListenEvent) =
+        ChronoUnit.DAYS.between(Instant.ofEpochMilli(event.at).atZone(zone).toLocalDate(), today)
+    val oldest = events.maxOfOrNull { ago(it) } ?: 0L
+    // Listens are read as of the day the period opened, so the voyage holds still.
+    val offset = oldest % VOYAGE_PERIOD
+    val byId = tracks.associateBy { it.id }
+    val plays = mutableMapOf<String, Int>()
+    for (event in events) {
+        if (ago(event) - offset !in 1L..30L) continue
+        val track = byId[event.trackId] ?: continue
+        Constellation.peopleOf(track, choices).distinct().forEach { plays[it] = (plays[it] ?: 0) + 1 }
+    }
+    val linked = bridges.flatMap { it.names }.toSet()
+    val ordered = bridges.sortedWith(compareBy<Constellation.Bridge> { it.track.title.normalized() }.thenBy { it.track.id })
+    val voyages = plays.entries.filter { it.key in linked }
+        .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+        .take(VOYAGE_STARTS)
+        .map { walkFrom(it.key, ordered) }
+        .filter { it.size >= VOYAGE_OPENING }
+    if (voyages.isEmpty()) return Constellation.chains(bridges).first().tracks.take(VOYAGE_SIZE)
+    return voyages[((oldest / VOYAGE_PERIOD) % voyages.size).toInt()]
 }
 
 /** Hors des Radars: what makes an artist known, forgotten, then found again. */
@@ -787,28 +848,11 @@ object SmartPlaylists {
             }
 
             SmartRecipe.CONSTELLATION -> {
-                // A bridge is a title that names TWO people at once. Listening to a solo track is
-                // not travelling: the chain only moves when the file itself credits somebody new.
-                val bridges = Constellation.bridges(all, library.choices)
-                val limit = spec.params.limit?.takeIf { it > 0 } ?: CONSTELLATION_TITLES
-                // Several constellations, longest first: a library is never one single network.
-                // Dozens of duos lead nowhere else, and a lone chain would throw all of them away.
-                val chains = Constellation.chains(bridges)
-                val result = mutableListOf<Track>()
-                for (chain in chains) {
-                    if (result.size >= limit) break
-                    // The cap is the listener's floor on a huge library, never a silent cut of
-                    // the walk: no chain is truncated in the middle, it is simply not started.
-                    result += chain.tracks.take(limit - result.size)
-                }
-                // Counted on what is actually played, not by adding the chains up: two chains can
-                // share nothing, but one artist is still one person on the card.
+                val result = constellationVoyage(all, library.events, library.today, library.zone, library.choices)
                 val artists = result.flatMap { Constellation.peopleOf(it, library.choices) }.distinct().size
-                SmartResult(spec.recipe, result.take(limit),
-                    when {
-                        bridges.isEmpty() -> "Aucun feat dans votre bibliothèque : elle relie des artistes, et un titre solo n’est pas un pont."
-                        else -> "${chains.size} constellation(s) · ${bridges.size} feat(s) · $artists artiste(s)"
-                    })
+                SmartResult(spec.recipe, result.cap(),
+                    if (result.isEmpty()) "Aucun feat dans votre bibliothèque : elle relie des artistes, et un titre solo n’est pas un pont."
+                    else "Votre constellation · ${result.size} feat(s) · $artists artiste(s)")
             }
 
             SmartRecipe.BACKSTAGE_PASS -> {

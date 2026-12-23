@@ -345,10 +345,7 @@ class SmartPlaylistsTest {
     }
 
     @Test
-    fun `chaque ile de feats donne sa constellation`() {
-        // Two unconnected duos: one long chain and one isolated. Both must appear, the longest
-        // first, because a library is never a single network and throwing the rest away was the
-        // one thing the listener refused.
+    fun `sans ecoute la constellation prend la plus longue chaine`() {
         val songs = listOf(
             feat("1", "A/B", "Alpha", "Bravo"),
             feat("2", "B/C", "Bravo", "Charlie"),
@@ -356,9 +353,19 @@ class SmartPlaylistsTest {
             feat("4", "X/Y", "Xray", "Yankee"),
         )
         val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.CONSTELLATION), library(songs))
-        assertEquals(4, result.tracks.size)
-        assertEquals("la plus longue en tete", listOf("1", "2", "3"), result.tracks.take(3).map { it.id })
-        assertTrue(result.note.contains("2 constellation"))
+        assertEquals(listOf("1", "2", "3"), result.tracks.map { it.id })
+    }
+
+    @Test
+    fun `la constellation part d un artiste ecoute`() {
+        // Two chains of eight; only the second one is listened to.
+        fun chain(prefix: String) = (1..8).map {
+            feat("$prefix$it", "$prefix$it", "$prefix artiste $it", "$prefix artiste ${it + 1}")
+        }
+        val songs = chain("A") + chain("B")
+        val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.CONSTELLATION), library(songs, listOf(event("B1", 1))))
+        assertEquals(8, result.tracks.size)
+        assertTrue(result.tracks.all { it.id.startsWith("B") })
     }
 
     @Test
