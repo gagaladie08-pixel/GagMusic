@@ -41,3 +41,35 @@ class ClipStore(private val context: Context) {
         fun uri(id: Long): Uri = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id)
     }
 }
+
+/** The clips' names as read from their files, or as corrected by the user. */
+class ClipNames(private val context: Context) {
+    private val corrections = context.getSharedPreferences("gagtube_names", Context.MODE_PRIVATE)
+
+    fun correct(id: Long, info: ClipInfo) =
+        corrections.edit().putString(id.toString(), listOf(info.artist, info.title, info.version).joinToString(SEPARATOR)).apply()
+
+    fun read(videos: List<Video>, tracks: List<Track>): Map<Long, ClipInfo> {
+        val index = ArtistIndex()
+        // The user's own writing comes first, then corrections, then the built-in list.
+        tracks.forEach { index.add(it.artist) }
+        val saved = videos.mapNotNull { video ->
+            val parts = corrections.getString(video.id.toString(), null)?.split(SEPARATOR)
+            if (parts?.size == 3) video.id to ClipInfo(parts[0], parts[1], parts[2]) else null
+        }.toMap()
+        saved.values.forEach { index.add(it.artist) }
+        runCatching {
+            context.assets.open("artists.tsv").bufferedReader().useLines { lines ->
+                lines.forEach { line ->
+                    val name = line.substringBefore('\t')
+                    index.add(name, line.substringAfter('\t', "").split('|'))
+                }
+            }
+        }
+        ClipParser.repeatedArtists(videos.map { it.name }).forEach { index.add(it) }
+        val songs = tracks.map { it.artist to it.title }.groupBy { ClipRules.normalize(it.second) }
+        return videos.associate { it.id to (saved[it.id] ?: ClipParser.parse(it.name, index, songs)) }
+    }
+
+    private companion object { const val SEPARATOR = "\u001F" }
+}

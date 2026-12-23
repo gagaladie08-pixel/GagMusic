@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -88,7 +89,20 @@ fun GagTubeScreen(tracks: List<Track>, onBeforePlay: () -> Unit) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         return
     }
-    val visible = groups[shown].orEmpty().filter { query.isBlank() || ClipRules.normalize(query) in ClipRules.normalize(it.name) }
+    val names = remember { ClipNames(context.applicationContext) }
+    var corrected by remember { mutableIntStateOf(0) }
+    val infos by produceState<Map<Long, ClipInfo>>(emptyMap(), videos, tracks, corrected) {
+        val list = videos ?: return@produceState
+        value = withContext(Dispatchers.Default) { names.read(list, tracks) }
+    }
+    var toFix by rememberSaveable { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<Video?>(null) }
+    val fixCount = groups[ClipKind.CLIP].orEmpty().count { infos[it.id]?.review == true }
+    val listed = if (toFix) groups[ClipKind.CLIP].orEmpty().filter { infos[it.id]?.review == true } else groups[shown].orEmpty()
+    val visible = listed.filter { video ->
+        val info = infos[video.id]
+        query.isBlank() || ClipRules.normalize(query) in ClipRules.normalize("${video.name} ${info?.artist.orEmpty()} ${info?.title.orEmpty()}")
+    }
 
     fun choose(video: Video, isClip: Boolean) {
         store.choose(video.id, isClip)
@@ -100,8 +114,9 @@ fun GagTubeScreen(tracks: List<Track>, onBeforePlay: () -> Unit) {
         item {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(ClipKind.CLIP to "Clips", ClipKind.TO_CHECK to "À vérifier", ClipKind.IGNORED to "Ignorées").forEach { (kind, label) ->
-                    FilterChip(selected = shown == kind, onClick = { shown = kind }, label = { Text("$label (${groups[kind].orEmpty().size})") })
+                    FilterChip(selected = !toFix && shown == kind, onClick = { shown = kind; toFix = false }, label = { Text("$label (${groups[kind].orEmpty().size})") })
                 }
+                FilterChip(selected = toFix, onClick = { toFix = true }, label = { Text("À corriger ($fixCount)") })
             }
         }
         item {
@@ -117,13 +132,20 @@ fun GagTubeScreen(tracks: List<Track>, onBeforePlay: () -> Unit) {
             EmptyState("Rien ici", message, Icons.Outlined.OndemandVideo)
         }
         items(visible, key = { it.id }) { video ->
-            val title = ClipRules.displayName(video.name)
+            val info = infos[video.id]
+            val title = info?.shownTitle ?: ClipRules.displayName(video.name)
             ListItem(
                 leadingContent = { ClipThumbnail(video.id) },
                 headlineContent = { Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                supportingContent = { Text("${durationLabel(video.durationMs)} · ${video.folder.substringAfterLast('/')}", maxLines = 1) },
+                supportingContent = {
+                    Column {
+                        info?.artist?.takeIf(String::isNotBlank)?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        Text("${durationLabel(video.durationMs)} · ${video.folder.substringAfterLast('/')}" + if (info?.review == true) " · à corriger" else "", maxLines = 1)
+                    }
+                },
                 trailingContent = {
                     Row {
+                        IconButton({ editing = video }) { Icon(Icons.Outlined.Edit, "Corriger : $title") }
                         if (shown != ClipKind.CLIP) IconButton({ choose(video, true) }) { Icon(Icons.Outlined.Check, "C’est un clip : $title") }
                         if (shown != ClipKind.IGNORED) IconButton({ choose(video, false) }) { Icon(Icons.Outlined.Close, "Pas un clip : $title") }
                     }
@@ -131,10 +153,37 @@ fun GagTubeScreen(tracks: List<Track>, onBeforePlay: () -> Unit) {
                 colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
                 modifier = Modifier.clickable {
                     onBeforePlay()
-                    context.startActivity(ClipPlayerActivity.intent(context, visible.map { it.id }, visible.indexOf(video)))
+                    context.startActivity(ClipPlayerActivity.intent(context, visible, visible.indexOf(video), infos, tracks))
                 },
             )
         }
+    }
+
+    editing?.let { video ->
+        val info = infos[video.id]
+        var artist by remember(video.id) { mutableStateOf(info?.artist.orEmpty()) }
+        var title by remember(video.id) { mutableStateOf(info?.title ?: ClipRules.displayName(video.name)) }
+        var version by remember(video.id) { mutableStateOf(info?.version.orEmpty()) }
+        AlertDialog(
+            onDismissRequest = { editing = null },
+            title = { Text("Corriger le clip") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(video.name, style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(artist, { artist = it }, label = { Text("Artiste (plusieurs : séparés par des virgules)") })
+                    OutlinedTextField(title, { title = it }, label = { Text("Titre") })
+                    OutlinedTextField(version, { version = it }, label = { Text("Version (live, dance practice…)") })
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = artist.isNotBlank() && title.isNotBlank(), onClick = {
+                    names.correct(video.id, ClipInfo(artist.trim(), title.trim(), version.trim()))
+                    corrected++
+                    editing = null
+                }) { Text("Enregistrer") }
+            },
+            dismissButton = { TextButton({ editing = null }) { Text("Annuler") } },
+        )
     }
 }
 
