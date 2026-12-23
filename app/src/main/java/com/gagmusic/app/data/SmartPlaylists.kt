@@ -40,7 +40,7 @@ enum class SmartRecipe(val title: String, val summary: String, val implemented: 
     ),
     COUP_DE_FOUDRE(
         "Coup de Foudre",
-        "Les titres que vous avez réécoutés au moins 10 fois dans les 48 heures qui ont suivi leur première écoute, les plus réécoutés d’abord. 50 au maximum.",
+        "Les titres écoutés au moins 10 fois en 56 heures, les plus écoutés d’abord. 30 au maximum, dès que 10 titres y sont.",
         true,
     ),
     RETOUR_DE_FLAMME(
@@ -544,26 +544,18 @@ object SmartPlaylists {
             }
 
             SmartRecipe.COUP_DE_FOUDRE -> {
-                // The burst, not the total: the ten listens that follow the first one, within
-                // forty-eight hours. A title played once a week for a year is a habit; a title
-                // played ten times in two days is what struck the listener.
-                val windowMs = 48L * 60 * 60 * 1000
-                val firstSeen = mutableMapOf<String, Long>()
-                val burst = mutableMapOf<String, Int>()
-                history.forEach { (id, times) ->
-                    val start = times.minOrNull() ?: return@forEach
-                    firstSeen[id] = start
-                    burst[id] = times.count { it - start in 0..windowMs }
-                }
-                val hits = all.mapNotNull { track -> burst[track.id]?.takeIf { it >= 10 }?.let { track to it } }
+                // The best 56 hours of each title, anywhere in the history.
+                val bursts = crushBursts(library.events)
+                val hits = all.filter { it.id in bursts }
                     .sortedWith(
-                        compareByDescending<Pair<Track, Int>> { it.second }
-                            .thenByDescending { firstSeen[it.first.id] ?: 0L },
+                        compareByDescending<Track> { bursts.getValue(it.id).listens }
+                            .thenByDescending { bursts.getValue(it.id).at }
+                            .thenBy { it.id },
                     )
-                    .map { it.first }
-                SmartResult(spec.recipe, hits.take(spec.params.limit ?: 50),
-                    if (hits.isEmpty()) "Aucun titre n’a encore été écouté dix fois dans les 48 h qui ont suivi sa découverte."
-                    else "${hits.size} titre(s) écouté(s) dix fois ou plus dans leurs 48 premières heures.")
+                val open = hits.size >= CRUSH_TITLES
+                SmartResult(spec.recipe, if (open) hits.take(spec.params.limit ?: CRUSH_SIZE) else emptyList(),
+                    if (open) "Vos titres les plus réécoutés en 56 heures."
+                    else "${hits.size} titre(s) sur $CRUSH_TITLES écouté(s) au moins $BURST_TARGET fois en 56 heures.")
             }
 
             SmartRecipe.RETOUR_DE_FLAMME -> {

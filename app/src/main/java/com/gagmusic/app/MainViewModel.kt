@@ -45,8 +45,6 @@ import kotlinx.coroutines.withContext
 
 private const val SOURCE_PLAYLIST = "source_playlist"
 
-/** Forty-eight hours: the window a coup de foudre has to happen in. */
-private const val BURST_WINDOW_MS = 48L * 60 * 60 * 1000
 
 data class PlaybackUi(
     val connected: Boolean = false,
@@ -820,17 +818,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val daysOfData = listenEvents().maxOfOrNull { event ->
             runCatching { today.toEpochDay() - java.time.LocalDate.parse(event.localDate).toEpochDay() }.getOrDefault(0L)
         }?.let { (it + 1).coerceAtMost(30L).toInt() } ?: 0
-        // Best burst of one title: how many listens fall inside the forty-eight hours that
-        // followed its own first listen. That is what Coup de Foudre measures, so it is what
-        // decides whether that card is ready.
         // A constellation cannot exist without a feat, and counting the bridges is also the
         // cheapest way to know: the same scan answers readiness and the greyed card, so the
         // recipe is never announced on a library where its only promise is impossible.
         val feats = Constellation.bridges(playable, local.catalog).size
-        val bestBurst = listenEvents().groupBy { it.trackId }.values.maxOfOrNull { times ->
-            val start = times.minOf { it.at }
-            times.count { it.at - start in 0..BURST_WINDOW_MS }
-        } ?: 0
+        val crushes = crushBursts(listenEvents()).keys.count { it in playableIds }
         return SmartReadiness(
             playable = playable.size,
             listened = played.size,
@@ -839,7 +831,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             releases = shared.albums.size,
             artists = playable.map { it.artistKey }.filter { it.isNotBlank() }.distinct().size,
             daysOfData = daysOfData,
-            bestBurst = bestBurst,
+            crushes = crushes,
             feats = feats,
         )
     }

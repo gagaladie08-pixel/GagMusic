@@ -31,8 +31,8 @@ data class SmartReadiness(
     val artists: Int = 0,
     /** Days between the oldest validated listen and today, capped at the window read. */
     val daysOfData: Int = 0,
-    /** Best burst of one title: listens within the 48 hours that followed its first one. */
-    val bestBurst: Int = 0,
+    /** Titles listened to at least [BURST_TARGET] times within 56 hours. */
+    val crushes: Int = 0,
     /** Titles credited to two people or more: what a constellation travels on. */
     val feats: Int = 0,
 )
@@ -44,8 +44,28 @@ const val RENDEZ_VOUS_DAYS = 15
 const val HORS_DES_RADARS_DAYS = 15
 /** Distinct titles Signature Nova needs before it is worth showing. */
 const val SIGNATURE_MIN_TITLES = 10
-/** A burst below this cannot be called a coup de foudre. */
+/** Coup de Foudre: listens within one window, titles needed to open, size of the list. */
 const val BURST_TARGET = 10
+const val BURST_WINDOW_MS = 56L * 60 * 60 * 1000
+const val CRUSH_TITLES = 10
+const val CRUSH_SIZE = 30
+
+/** The most listens a title got inside one window, and when that run ended. */
+data class Burst(val listens: Int, val at: Long)
+
+/** Every title that reached [BURST_TARGET], with its best window. */
+fun crushBursts(events: List<ListenEvent>): Map<String, Burst> =
+    events.groupBy { it.trackId }.mapNotNull { (id, plays) ->
+        val times = plays.map { it.at }.sorted()
+        var first = 0
+        var best = Burst(0, 0L)
+        for (last in times.indices) {
+            while (times[last] - times[first] > BURST_WINDOW_MS) first++
+            val count = last - first + 1
+            if (count >= best.listens) best = Burst(count, times[last])
+        }
+        if (best.listens >= BURST_TARGET) id to best else null
+    }.toMap()
 
 /**
  * True when [recipe] has everything it needs to produce something on this library.
@@ -57,7 +77,7 @@ const val BURST_TARGET = 10
 fun recipeAvailable(recipe: SmartRecipe, readiness: SmartReadiness): Boolean = when (recipe) {
     SmartRecipe.SIGNATURE_NOVA -> readiness.daysOfData >= SIGNATURE_DAYS && readiness.listened >= SIGNATURE_MIN_TITLES
     SmartRecipe.DIAMANTS_CACHES -> readiness.listens > 0 && readiness.daysOfData >= DIAMONDS_DAYS
-    SmartRecipe.COUP_DE_FOUDRE -> readiness.bestBurst >= BURST_TARGET
+    SmartRecipe.COUP_DE_FOUDRE -> readiness.crushes >= CRUSH_TITLES
     SmartRecipe.RETOUR_DE_FLAMME -> readiness.listens > 0
     SmartRecipe.RENDEZ_VOUS -> readiness.listens > 0 && readiness.daysOfData >= RENDEZ_VOUS_DAYS
     SmartRecipe.HORS_DES_RADARS -> readiness.artists > 0 && readiness.listens > 0 && readiness.daysOfData >= HORS_DES_RADARS_DAYS
@@ -119,11 +139,9 @@ private fun pendingReasonOf(recipe: SmartRecipe, readiness: SmartReadiness): Sma
             else -> SmartPending.Waiting("Aucun titre ne revient encore assez souvent dans ce créneau.")
         }
     }
-    SmartRecipe.COUP_DE_FOUDRE -> when {
-        readiness.bestBurst >= BURST_TARGET -> null
-        readiness.listens == 0 -> SmartPending.Waiting("Réécoutez un titre qui vous plaît : il faut 10 écoutes dans les 48 h suivant sa découverte.")
-        else -> SmartPending.Waiting("Votre meilleur titre en est à ${readiness.bestBurst} écoute(s) sur $BURST_TARGET dans ses 48 premières heures.")
-    }
+    SmartRecipe.COUP_DE_FOUDRE -> SmartPending.Waiting(
+        "${readiness.crushes} titre(s) sur $CRUSH_TITLES : il faut $BURST_TARGET écoutes d’un titre en 56 heures.",
+    )
     SmartRecipe.CONSTELLATION -> SmartPending.Waiting(
         if (readiness.feats == 0 && readiness.playable > 0)
             "Aucun feat dans votre bibliothèque : elle relie deux artistes, et un titre solo n’est pas un pont."

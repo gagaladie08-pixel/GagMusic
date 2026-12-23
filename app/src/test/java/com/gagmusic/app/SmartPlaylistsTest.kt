@@ -76,31 +76,29 @@ class SmartPlaylistsTest {
 
     // ---- Coup de Foudre ------------------------------------------------------------
 
+    /** [count] listens of one title, one every [step] hours, starting 20 days ago. */
+    private fun run(id: String, count: Int, step: Int = 5) =
+        (0 until count).map { event(id, 20L, hour = it * step) }
+
+    private fun crush(songs: List<com.gagmusic.app.data.Track>, events: List<ListenEvent>) =
+        SmartPlaylists.compute(SmartSpec(SmartRecipe.COUP_DE_FOUDRE), library(songs, events)).tracks.map { it.id }
+
     @Test
-    fun `dix ecoutes dans les quarante-huit heures font un coup de foudre`() {
-        val songs = listOf(track("1"), track("2"), track("3"))
-        // "1" is played ten times within its own first two days: a burst.
-        // "2" is played twelve times, but spread over a month: a habit, not a coup de foudre.
-        // "3" is played nine times in two days: one listen short of the threshold.
-        val burst = (0..9).map { event("1", 20L, hour = 8 + it % 12) }
-        // One listen a week for three months: no burst, however many listens in total.
-        val spread = (0..11).map { event("2", (it * 7).toLong(), hour = 12) }
-        val almost = (0..8).map { event("3", 20L, hour = 9 + it) }
-        val result = SmartPlaylists.compute(SmartSpec(SmartRecipe.COUP_DE_FOUDRE), library(songs, burst + spread + almost))
-        assertEquals(listOf("1"), result.tracks.map { it.id })
+    fun `coup de foudre s ouvre a dix titres et classe par ecoutes`() {
+        val songs = (1..12).map { track("$it") }
+        val nine = (1..9).flatMap { run("$it", 10) }
+        assertTrue(crush(songs, nine).isEmpty())
+        // "11" is spread over more than 56 hours each ten listens: it stays out.
+        val result = crush(songs, nine + run("10", 11) + run("11", 12, step = 7))
+        assertEquals(10, result.size)
+        assertEquals("10", result.first())
+        assertTrue("11" !in result)
     }
 
     @Test
-    fun `coup de foudre ne regarde plus les artistes ni les favoris`() {
-        // The rule became behavioural: an artist never favourited still qualifies if a title
-        // was played ten times in two days, and a favourite artist yields nothing without it.
-        val songs = listOf(track("1", "Inconnu"), track("2", "Adore"))
-        val burst = (0..9).map { event("1", 20L, hour = 9 + it) }
-        val result = SmartPlaylists.compute(
-            SmartSpec(SmartRecipe.COUP_DE_FOUDRE),
-            library(songs, burst, favourites = setOf("2")),
-        )
-        assertEquals(listOf("1"), result.tracks.map { it.id })
+    fun `coup de foudre s arrete a trente titres`() {
+        val songs = (1..35).map { track("$it") }
+        assertEquals(30, crush(songs, songs.flatMap { run(it.id, 10) }).size)
     }
 
     // ---- Rendez-Vous ---------------------------------------------------------------

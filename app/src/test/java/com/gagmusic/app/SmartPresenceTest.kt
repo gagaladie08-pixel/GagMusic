@@ -1,6 +1,5 @@
 package com.gagmusic.app
 
-import com.gagmusic.app.data.BURST_TARGET
 import com.gagmusic.app.data.SmartPending
 import com.gagmusic.app.data.SmartReadiness
 import com.gagmusic.app.data.SmartRecipe
@@ -26,7 +25,7 @@ class SmartPresenceTest {
     /** A library used long enough for every dated recipe, with a title that struck once. */
     private val used = SmartReadiness(
         playable = 40, listened = 25, listens = 120, favourites = 6, releases = 12, artists = 9,
-        daysOfData = 30, bestBurst = BURST_TARGET, feats = 6,
+        daysOfData = 30, crushes = 10, feats = 6,
     )
 
     @Test
@@ -112,11 +111,9 @@ class SmartPresenceTest {
     }
 
     @Test
-    fun `coup de foudre attend dix ecoutes dans les quarante-huit heures`() {
-        assertFalse(recipeAvailable(SmartRecipe.COUP_DE_FOUDRE, used.copy(bestBurst = 9)))
-        assertTrue(recipeAvailable(SmartRecipe.COUP_DE_FOUDRE, used.copy(bestBurst = 10)))
-        // A library listened to for years without a single burst is still not ready.
-        assertFalse(recipeAvailable(SmartRecipe.COUP_DE_FOUDRE, used.copy(bestBurst = 0, listens = 5000)))
+    fun `coup de foudre attend dix titres`() {
+        assertFalse(recipeAvailable(SmartRecipe.COUP_DE_FOUDRE, used.copy(crushes = 9)))
+        assertTrue(recipeAvailable(SmartRecipe.COUP_DE_FOUDRE, used.copy(crushes = 10)))
     }
 
     @Test
@@ -129,10 +126,9 @@ class SmartPresenceTest {
     }
 
     @Test
-    fun `une carte grisee de coup de foudre compte les ecoutes`() {
-        val pending = recipePendingReason(SmartRecipe.COUP_DE_FOUDRE, used.copy(bestBurst = 7)) as SmartPending.Waiting
-        assertTrue(pending.reason.contains("7"))
-        assertTrue(pending.reason.contains("10"))
+    fun `une carte grisee de coup de foudre compte les titres`() {
+        val pending = recipePendingReason(SmartRecipe.COUP_DE_FOUDRE, used.copy(crushes = 7)) as SmartPending.Waiting
+        assertTrue(pending.reason.startsWith("7 titre(s) sur 10"))
     }
 
     @Test
