@@ -137,46 +137,36 @@ internal fun SolaraScene(title: String, artist: String, lines: List<LyricLine>, 
             }
 
             if (chorus) {
-                // The strongest word hangs from the chain like a name necklace.
-                val name = strong.value.trim(',', '.', '!', '?').lowercase().replaceFirstChar { it.uppercase() }
-                val px = fit(name, w * .76f, h * .17f)
+                // Heat wave: the star word in liquid gold, rippling like a mirage above its reflection.
+                val text = strong.value.trim(',', '.', '!', '?').uppercase()
+                val drift = (time * .45f) % 2f
                 val gold = Brush.linearGradient(listOf(DeepGold, Gold, Cream, Gold, DeepGold),
-                    Offset(w * ((time * .45f) % 2f - .5f), 0f), Offset(w * ((time * .45f) % 2f + .2f), h * .2f), TileMode.Mirror)
-                val look = measurer.measure(name, style(px, Gold).copy(fontStyle = FontStyle.Italic), maxLines = 1, softWrap = false)
+                    Offset(w * (drift - .5f), 0f), Offset(w * (drift + .2f), h * .2f), TileMode.Mirror)
+                val look = measurer.measure(text, style(fit(text, w * .92f, h * .26f), Gold), maxLines = 1, softWrap = false)
+                val tall = look.size.height.toFloat()
+                val rise = (1f - appeared(strong)).pow(3)
                 val left = (w - look.size.width) / 2
-                val top = h * .48f - look.size.height / 2
+                val top = h * .46f - tall / 2 + rise * h * .2f
                 val rest = words.filter { it !== strong }.joinToString(" ") { it.value }
                 if (rest.isNotEmpty()) {
-                    val small = measurer.measure(rest, style(w * .07f, Cream).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
-                        constraints = androidx.compose.ui.unit.Constraints.fixedWidth((w * .84f).toInt()))
-                    drawText(small, topLeft = Offset(w * .08f, top + look.size.height + h * .04f))
+                    val small = measurer.measure(rest, style(w * .075f, Cream).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+                        constraints = androidx.compose.ui.unit.Constraints.fixedWidth((w * .86f).toInt()))
+                    drawText(small, topLeft = Offset(w * .07f, h * .46f - tall / 2 - small.size.height - h * .02f))
                 }
-                rotate(sin(time * 2.2f) * 2.5f, Offset(w / 2, 0f)) {
-                    val hang = top + look.size.height * .52f
-                    val gap = 7.dp.toPx()
-                    // Two sagging runs of interlocked links, each ending on a ring at the edge of the name.
-                    listOf(-.04f * w to left - gap, 1.04f * w to left + look.size.width + gap).forEach { (from, to) ->
-                        val start = Offset(from, h * .2f)
-                        val end = Offset(to, hang)
-                        val bend = Offset(from + (to - from) * .35f, hang + h * .055f)
-                        fun at(t: Float) = start * ((1 - t) * (1 - t)) + bend * (2 * (1 - t) * t) + end * (t * t)
-                        repeat(32) { i ->
-                            val point = at((i + .5f) / 33f)
-                            val ahead = at((i + 1f) / 33f) - point
-                            val angle = atan2(ahead.y, ahead.x) * 180f / PI.toFloat()
-                            val link = androidx.compose.ui.geometry.Size(13.dp.toPx(), if (i % 2 == 0) 8.dp.toPx() else 3.dp.toPx())
-                            rotate(angle, point) {
-                                drawOval(if (i % 2 == 0) Gold else DeepGold, point - Offset(link.width / 2, link.height / 2), link, style = Stroke(2.5.dp.toPx()))
-                            }
+                // The word is cut into thin bands, each shifted along a travelling wave.
+                fun ripple(strength: Float, alpha: Float) {
+                    val bands = 36
+                    val band = tall / bands
+                    repeat(bands) { i ->
+                        val shift = if (effects) sin(time * 4f + i * .38f) * strength else 0f
+                        clipRect(0f, top + i * band, w, top + (i + 1) * band + 1f) {
+                            drawText(look, brush = gold, topLeft = Offset(left + shift, top), alpha = alpha)
                         }
-                        drawCircle(Gold, gap, end, style = Stroke(3.dp.toPx()))
-                    }
-                    val pop = 1f + .35f * (1f - appeared(strong)) + .04f * energy
-                    scale(pop, pop, Offset(w / 2, hang)) {
-                        drawText(look, topLeft = Offset(left + 3.dp.toPx(), top + 4.dp.toPx()), color = Color.Black.copy(alpha = .5f))
-                        drawText(look, brush = gold, topLeft = Offset(left, top))
                     }
                 }
+                val heave = w * (.008f + .018f * energy)
+                ripple(heave, 1f)
+                scale(1f, -.8f, Offset(w / 2, top + tall * .94f)) { ripple(heave * 2.5f, .22f) }
             } else if (words.size <= 6 && active % 3 == 2) {
                 // One word at a time, bursting past the edges before it settles.
                 val word = words.lastOrNull { appeared(it) > 0f } ?: words.first()
