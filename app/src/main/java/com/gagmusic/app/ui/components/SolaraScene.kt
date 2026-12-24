@@ -65,7 +65,7 @@ private val fillers = setOf("the", "this", "that", "and", "but", "you", "your", 
 private fun bare(word: String) = word.lowercase().filter { it.isLetterOrDigit() }
 
 /** The word to celebrate: one from the title, else one repeated in the line, else the longest meaningful one. */
-private fun star(words: List<MatchResult>, title: String): MatchResult {
+internal fun star(words: List<MatchResult>, title: String): MatchResult {
     val named = Regex("\\S+").findAll(title).map { bare(it.value) }.filter { it.length >= 3 && it !in fillers }.toSet()
     val counts = words.groupingBy { bare(it.value) }.eachCount()
     val useful = words.filter { bare(it.value).length >= 3 && bare(it.value) !in fillers }
