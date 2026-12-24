@@ -171,10 +171,22 @@ internal fun SolaraScene(title: String, artist: String, lines: List<LyricLine>, 
                         drawText(look, brush = gold, topLeft = Offset(left, top))
                     }
                 }
+            } else if (words.size <= 6 && active % 3 == 2) {
+                // One word at a time, bursting past the edges before it settles.
+                val word = words.lastOrNull { appeared(it) > 0f } ?: words.first()
+                val t = appeared(word)
+                val text = word.value.uppercase()
+                val look = measurer.measure(text, style(fit(text, w * .94f, h * .3f), if (word === strong) tone.strong else tone.ink),
+                    maxLines = 1, softWrap = false)
+                val zoom = 1f + 1.2f * (1f - t).pow(3)
+                scale(zoom, zoom, Offset(w / 2, h * .46f)) {
+                    drawText(look, topLeft = Offset((w - look.size.width) / 2, h * .46f - look.size.height / 2))
+                }
             } else {
+                val flush = active % 3 == 1
                 val lined = rows(words)
                 val texts = lined.map { row -> row.joinToString(" ") { it.value }.uppercase() }
-                val sizes = texts.map { fit(it, w * .88f, h * .15f) }
+                val sizes = texts.map { fit(it, w * .88f, if (flush) h * .2f else h * .15f) }
                 val shrink = (h * .6f / sizes.sumOf { (it * 1.2f).toDouble() }.toFloat()).coerceAtMost(1f)
                 var y = h * .5f - sizes.sum() * 1.2f * shrink / 2
                 lined.forEachIndexed { index, row ->
@@ -189,7 +201,7 @@ internal fun SolaraScene(title: String, artist: String, lines: List<LyricLine>, 
                         }
                     }
                     val look = measurer.measure(coloured, style(px, tone.ink), maxLines = 1, softWrap = false)
-                    val x = (w - look.size.width) / 2
+                    val x = if (flush) w * .06f else (w - look.size.width) / 2
                     val centre = Offset(w / 2, y + look.size.height / 2)
                     // First row bursts in huge, the others glide in from alternating sides.
                     val zoom = if (index == 0) 1f + left * 2.2f else 1f
