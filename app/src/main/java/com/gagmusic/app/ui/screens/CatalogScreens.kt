@@ -629,10 +629,10 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
                                 modifier = Modifier.width(28.dp),
                             )
                             Column(Modifier.weight(1f)) {
-                                Text(track.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(track.title, modifier = Modifier.titleMarquee(), style = MaterialTheme.typography.titleSmall, maxLines = 1)
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     LyricBadge(track.id)
-                                    Text(track.album, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(track.shownAlbum, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                             val plays = topPlays[track.id] ?: 0

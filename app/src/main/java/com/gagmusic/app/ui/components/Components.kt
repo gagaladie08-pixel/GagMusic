@@ -1,6 +1,7 @@
 @file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 package com.gagmusic.app.ui.components
 
+import com.gagmusic.app.data.shownAlbum
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import com.novastats.app.ui.theme.Nova
@@ -204,12 +205,12 @@ fun TrackRow(track: Track, favorite: Boolean, current: Boolean, onPlay: () -> Un
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(track.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (current) LocalUniverse.current.accent else LocalUniverse.current.text)
+                Text(track.title, modifier = Modifier.titleMarquee(), style = MaterialTheme.typography.titleSmall, maxLines = 1, color = if (current) LocalUniverse.current.accent else LocalUniverse.current.text)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     LyricBadge(track.id)
                     Text(track.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Text(if (track.pending) "Durée inconnue · en attente" else track.album + if (track.year > 0) " · ${track.year}" else "", style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = LocalUniverse.current.text.copy(alpha = .75f))
+                Text(if (track.pending) "Durée inconnue · en attente" else listOf(track.shownAlbum, if (track.year > 0) "${track.year}" else "").filter { it.isNotEmpty() }.joinToString(" · "), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = LocalUniverse.current.text.copy(alpha = .75f))
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(if (track.pending) "—" else durationLabel(track.durationMs), style = MaterialTheme.typography.labelSmall)
