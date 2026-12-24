@@ -46,20 +46,20 @@ private class Sung(val text: String, val start: Long, val line: Int)
 private fun out(t: Float) = 1f - (1f - t).pow(3)
 private fun back(t: Float) = 1f + 2.7f * (t - 1f).pow(3) + 1.7f * (t - 1f).pow(2)
 
-/** Which world each line belongs to: the three chorus worlds take turns. */
+/** Which world each line belongs to: verses alternate mirrors and jewels, choruses hive and runway. */
 private fun worlds(lines: List<LyricLine>): IntArray {
     val result = IntArray(lines.size)
-    var chorus = -1
-    var inChorus = false
+    var verses = 0
+    var choruses = 0
+    var last: Boolean? = null
     lines.forEachIndexed { i, line ->
         if (line.text.isBlank()) result[i] = SACRE
-        else if (isChorus(lines, i)) {
-            if (!inChorus) chorus++
-            inChorus = true
-            result[i] = HIVE + chorus % 3
-        } else {
-            inChorus = false
-            result[i] = VERSE
+        else {
+            val chorus = isChorus(lines, i)
+            // A new block starts when the song passes from verse to chorus or back.
+            if (chorus != last) if (chorus) choruses++ else verses++
+            last = chorus
+            result[i] = if (chorus) { if (choruses % 2 == 1) HIVE else VERSE } else { if (verses % 2 == 1) MIRRORS else JEWELS }
         }
     }
     return result
@@ -268,10 +268,11 @@ internal fun QueenScene(artwork: String, title: String, artist: String, lines: L
                         drawLine(Gold.copy(alpha = .35f * sin(far * PI.toFloat())), Offset(w / 2 - half, y), Offset(w / 2 + half, y), 3f + 6f * (1f - far))
                     }
                     // Where the belt stands: the word being sung is position 0, in the middle.
-                    val i = sung.indexOfLast { now >= it.start }
-                    val ahead = sung.getOrNull(i + 1)?.let { out(((now - it.start + 260) / 260f).coerceIn(0f, 1f)) } ?: 0f
+                    val belt = sung.filter { world[it.line] == VERSE }
+                    val i = belt.indexOfLast { now >= it.start }
+                    val ahead = belt.getOrNull(i + 1)?.let { out(((now - it.start + 260) / 260f).coerceIn(0f, 1f)) } ?: 0f
                     val head = i + ahead
-                    for (k in (i + 4).coerceAtMost(sung.lastIndex) downTo (i - 5).coerceAtLeast(0)) {
+                    for (k in (i + 4).coerceAtMost(belt.lastIndex) downTo (i - 5).coerceAtLeast(0)) {
                         val o = k - head
                         val gone = (-o / 4f).coerceIn(0f, 1f)
                         val y = if (o >= 0) h * (.66f + .085f * o) else h * (.66f - .24f * out(gone))
@@ -279,7 +280,7 @@ internal fun QueenScene(artwork: String, title: String, artist: String, lines: L
                         val scale = if (o >= 0) .62f + .08f * o else .62f - .42f * gone
                         val size = w * .12f * (scale + focus * (.75f + energy * .2f))
                         val alpha = if (o >= 0) .75f - .18f * o + focus * .25f else (1f - gone * gone) * (.8f + focus * .2f)
-                        word(sung[k].text, Offset(w / 2 + sin(o * 2f + time * 2f) * w * .012f * (1f - focus), y), size, alpha, null,
+                        word(belt[k].text, Offset(w / 2 + sin(o * 2f + time * 2f) * w * .012f * (1f - focus), y), size, alpha, null,
                             if (focus > .5f) -1 else 0xFFFFD97A.toInt(), if (focus > .5f) 0xFFFFC400.toInt() else 0)
                         if (o < -3f) sparkle(Offset(w / 2, y), w * .09f * sin(((-o - 3f).coerceIn(0f, 1f)) * PI.toFloat()))
                     }
@@ -288,8 +289,8 @@ internal fun QueenScene(artwork: String, title: String, artist: String, lines: L
                         scale(if (side == 0) -1f else 1f, 1f, Offset(w * if (side == 0) .1f else .9f, h * .87f)) {
                             at(camera, Offset(w * if (side == 0) .1f else .9f, h * .87f), w * .25f)
                         }
-                        val beat = i >= 0 && i % 2 == side && now - sung[i].start < 180
-                        if (effects && beat) sparkle(Offset(w * if (side == 0) .12f else .88f, h * .825f), w * .16f, 1f - (now - sung[i].start) / 180f)
+                        val beat = i >= 0 && i % 2 == side && now - belt[i].start < 180
+                        if (effects && beat) sparkle(Offset(w * if (side == 0) .12f else .88f, h * .825f), w * .16f, 1f - (now - belt[i].start) / 180f)
                     }
                 }
                 HIVE -> {
@@ -396,12 +397,15 @@ internal fun QueenScene(artwork: String, title: String, artist: String, lines: L
                     val centre = Offset(w / 2, h * .48f)
                     rays(centre, time * 10f, .3f + energy * .3f)
                     val width = w * .72f * (1f + energy * .05f) * (1f + .02f * sin(time * 2f))
-                    val r = width * .33f
-                    val heart = centre + Offset(0f, width * .03f)
-                    portrait(cover, Path().apply { moveTo(heart.x, heart.y - r * 1.1f); lineTo(heart.x + r, heart.y); lineTo(heart.x, heart.y + r * 1.05f); lineTo(heart.x - r, heart.y); close() })
+                    portrait(cover, Path().apply {
+                        fun p(x: Float, y: Float) = centre + Offset(x * width, y * width)
+                        moveTo(p(-.22f, -.28f).x, p(-.22f, -.28f).y)
+                        listOf(p(.22f, -.28f), p(.355f, .012f), p(0f, .325f), p(-.355f, .012f)).forEach { lineTo(it.x, it.y) }
+                        close()
+                    })
                     at(medal, centre, width)
                     val descend = if (effects) out(((now - began) / 1600f).coerceIn(0f, 1f)) else 1f
-                    at(crown, Offset(w / 2, centre.y - width * .68f - (1f - descend) * h * .4f + sin(time * 1.6f) * h * .006f), w * .34f)
+                    at(crown, Offset(w / 2, centre.y - width * .82f - (1f - descend) * h * .4f + sin(time * 1.6f) * h * .006f), w * .34f)
                     repeat(20) {
                         val p = (random.nextFloat() + time * (.05f + random.nextFloat() * .09f)) % 1f
                         val x = random.nextFloat() * w
