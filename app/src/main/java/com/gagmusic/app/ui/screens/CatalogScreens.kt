@@ -258,7 +258,7 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
                 LazyVerticalGrid(
                     state = rememberKeptGridState("catalog_grid:$artists"),
                     columns = GridCells.Fixed(gridColumns),
-                    Modifier.fillMaxSize().testTag(if (artists) "artist_catalog" else "album_catalog"),
+                    modifier = Modifier.fillMaxSize().testTag(if (artists) "artist_catalog" else "album_catalog"),
                     contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp),
                     horizontalArrangement = Arrangement.spacedBy(gutter),
                     verticalArrangement = Arrangement.spacedBy(22.dp),
