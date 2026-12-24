@@ -36,6 +36,16 @@ class FileNameParserTest {
         assertEquals("Music Video Games", clean("Music Video Games"))
     }
 
+    @Test fun doublesKeepTheBiggestFileAndEveryReferencedOne() {
+        fun copy(id: String, size: Long, duration: Long = 200_000) =
+            track("$id.mp3").copy(id = id, title = "School", artist = "Madonna", size = size, durationMs = duration)
+        val files = listOf(copy("small", 1), copy("big", 2, 201_000), copy("live", 1, 260_000))
+        fun ids(keep: Set<String>) = FileNameParser.withoutDoubles(files, keep).map { it.id }
+        assertEquals(listOf("big", "live"), ids(emptySet()))
+        assertEquals(listOf("small", "live"), ids(setOf("small")))
+        assertEquals(listOf("small", "big", "live"), ids(setOf("small", "big")))
+    }
+
     @Test fun winxNames() {
         check("Winx_Club_Opening_season_4_French(256k).mp3", "Winx Club Opening season 4 French", "Winx Club")
         check("Transformation_la_magie_des_winx.mp3", "Transformation la magie des winx", "Winx Club")

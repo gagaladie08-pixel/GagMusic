@@ -20,6 +20,11 @@ class QueueStore(context: Context) {
         get() = list.getString("original", null)?.let { text -> JSONArray(text).let { a -> List(a.length()) { a.getString(it) } } }
         set(value) { list.edit().putString("original", value?.let { JSONArray(it).toString() }).apply() }
 
+    fun ids(): Set<String> = runCatching {
+        val array = JSONArray(list.getString("items", "[]"))
+        List(array.length()) { array.getJSONObject(it).getString("id") }.toSet()
+    }.getOrDefault(emptySet())
+
     fun saveItems(player: Player) {
         val items = JSONArray()
         for (i in 0 until player.mediaItemCount) {

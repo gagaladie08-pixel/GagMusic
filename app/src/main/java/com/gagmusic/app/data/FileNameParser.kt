@@ -25,6 +25,25 @@ object FileNameParser {
         return tracks.filterNot { it.fileName.endsWith(COPY, true) && (it.pending || it.fileName.dropLast(COPY.length) in names) }
     }
 
+    /**
+     * Hides a second file of the same song: same title and artist, durations within 2 s.
+     * The biggest file stays. A file in [keep] (favourite, playlist, queue) is never hidden.
+     */
+    fun withoutDoubles(tracks: List<Track>, keep: Set<String>): List<Track> {
+        val dropped = HashSet<String>()
+        tracks.filter { it.durationMs > 0 }
+            .groupBy { it.title.trim().lowercase() to it.artist.trim().lowercase() }
+            .values.filter { it.size > 1 }
+            .forEach { same ->
+                val kept = same.filter { it.id in keep }.toMutableList()
+                same.filter { it.id !in keep }.sortedByDescending { it.size }.forEach { track ->
+                    if (kept.any { kotlin.math.abs(it.durationMs - track.durationMs) <= 2_000 }) dropped += track.id
+                    else kept += track
+                }
+            }
+        return tracks.filterNot { it.id in dropped }
+    }
+
     /** Removes "(Official Video)" and the like, but keeps "(Official Remix)" or "(Live ...)". */
     private fun withoutPromoGroups(value: String) =
         value.replace(promoGroup) { if (version.containsMatchIn(it.value)) it.value else " " }
