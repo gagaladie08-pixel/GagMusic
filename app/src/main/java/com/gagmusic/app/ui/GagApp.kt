@@ -183,15 +183,21 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
     }
     val insights by (LocalContext.current.applicationContext as com.gagmusic.app.GagApplication).insights.collectAsStateWithLifecycle()
     GagTheme(settings.universe, settings.effects) {
+        var tubeSearch by rememberSaveable { mutableStateOf(false) }
         androidx.compose.runtime.CompositionLocalProvider(com.gagmusic.app.ui.components.LocalStatsInsights provides insights) {
         Box(Modifier.fillMaxSize().testTag("app_window")) {
             UniverseBackdrop(novaAmbience = true)
             Scaffold(modifier = if (playerOpen && current != null) Modifier.clearAndSetSemantics {} else Modifier,
                 containerColor = Color.Transparent, snackbarHost = { SnackbarHost(snackbar) }, topBar = {
                 // On the Stats tab its own header (GagStats) is the only one.
-                if (!(tab == mainTabs.lastIndex && route.isEmpty())) com.novastats.app.ui.navigation.BrandBar(title = "GAGMUSIC") {
-                    IconButton({ routeParent = ""; route = "themes" }) { GagIcon(Icons.Outlined.Palette, "Choisir le thème", tint = LocalUniverse.current.accent) }
-                    IconButton({ routeParent = ""; route = "settings" }) { GagIcon(Icons.Outlined.Settings, "Réglages", tint = LocalUniverse.current.accent) }
+                if (!(tab == mainTabs.lastIndex && route.isEmpty())) com.novastats.app.ui.navigation.BrandBar(title = if (tab == 6 && route.isEmpty()) "GAGTUBE" else "GAGMUSIC") {
+                    // On GagTube its own header: only the search.
+                    if (tab == 6 && route.isEmpty()) {
+                        IconButton({ tubeSearch = !tubeSearch }) { GagIcon(Icons.Outlined.Search, "Rechercher un clip", tint = LocalUniverse.current.accent) }
+                    } else {
+                        IconButton({ routeParent = ""; route = "themes" }) { GagIcon(Icons.Outlined.Palette, "Choisir le thème", tint = LocalUniverse.current.accent) }
+                        IconButton({ routeParent = ""; route = "settings" }) { GagIcon(Icons.Outlined.Settings, "Réglages", tint = LocalUniverse.current.accent) }
+                    }
                 }
             }, bottomBar = {
                 Column(Modifier.background(Nova.theme.surface).navigationBarsPadding()) {
@@ -310,7 +316,7 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                                     }
                                     5 -> PartyScreen(partyVm, HostPlayer(playback, current, partyLyrics, vm::toggle, vm::previous, vm::forward, vm::seek), Modifier.fillMaxSize())
                                     7 -> NovaStatsTheme(theme = if (settings.selected == "custom") com.gagmusic.app.ui.theme.ThemeLink.novaTheme(settings.universe) else NovaThemes.byId(statsThemeId)) { NovaApp() }
-                                    else -> com.gagmusic.app.ui.screens.GagTubeScreen(library.tracks, onBeforePlay = { if (playback.playing) vm.toggle() })
+                                    else -> com.gagmusic.app.ui.screens.GagTubeScreen(library.tracks, tubeSearch, onBeforePlay = { if (playback.playing) vm.toggle() })
                                 }
                                 }
                             }

@@ -8,7 +8,11 @@ import android.os.Build
 import android.util.Size
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -34,8 +38,9 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.gagmusic.app.clips.ClipPlayerActivity
 import com.gagmusic.app.data.*
+import com.novastats.app.HostStats
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gagmusic.app.ui.components.EmptyState
-import com.gagmusic.app.ui.components.PageTitle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -49,24 +54,41 @@ private fun canReadVideos(context: Context): Boolean {
     return granted(videoPermission) || (Build.VERSION.SDK_INT >= 34 && granted(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED))
 }
 
-/** The music videos already on the phone. */
+private enum class TubeTab(val label: String) { HOME("Accueil"), CLIPS("Clips"), ARTISTS("Artistes"), VIDEO("Vidéo"), SETTINGS("Paramètres") }
+private enum class ClipSort(val label: String) { DATE("Date"), TITLE("Titre"), ARTIST("Artiste"), VIEWS("Vues") }
+private enum class Inbox(val label: String) { TO_FIX("À corriger"), TO_CHECK("À vérifier"), IGNORED("Ignorées") }
+
+/** A clip ready to be shown. */
+private data class Clip(val video: Video, val info: ClipInfo, val views: Int, val favorite: Boolean) {
+    val type = clipType(info.version)
+}
+
+/** GagTube: the music videos already on the phone, with its own tabs. Only clips reach Accueil and Clips. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun GagTubeScreen(tracks: List<Track>, onBeforePlay: () -> Unit) {
+fun GagTubeScreen(tracks: List<Track>, searching: Boolean, onBeforePlay: () -> Unit) {
     val context = LocalContext.current
     val store = remember { ClipStore(context.applicationContext) }
+    val names = remember { ClipNames(context.applicationContext) }
     val scope = rememberCoroutineScope()
     var allowed by remember { mutableStateOf(canReadVideos(context)) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { allowed = canReadVideos(context) }
     var videos by remember { mutableStateOf<List<Video>?>(null) }
+    var failure by remember { mutableStateOf<String?>(null) }
     var choices by remember { mutableStateOf(store.choices()) }
-    var shown by rememberSaveable { mutableStateOf(ClipKind.CLIP) }
+    var favorites by remember { mutableStateOf(store.favorites()) }
+    var corrected by remember { mutableIntStateOf(0) }
+    var editing by remember { mutableStateOf<Video?>(null) }
+    var tab by rememberSaveable { mutableStateOf(TubeTab.HOME) }
     var query by rememberSaveable { mutableStateOf("") }
 
     // Also runs on coming back from Android's settings or after adding a video.
     LifecycleResumeEffect(Unit) {
         allowed = canReadVideos(context)
         val job = if (allowed) scope.launch {
-            videos = withContext(Dispatchers.IO) { runCatching { store.videos() }.getOrDefault(emptyList()) }
+            withContext(Dispatchers.IO) { runCatching { store.videos() } }
+                .onSuccess { videos = it; failure = null }
+                .onFailure { videos = emptyList(); failure = it.message ?: it.javaClass.simpleName }
         } else null
         onPauseOrDispose { job?.cancel() }
     }
@@ -79,88 +101,69 @@ fun GagTubeScreen(tracks: List<Track>, onBeforePlay: () -> Unit) {
         return
     }
 
+    // "Vues" are the listens Stats counts for the same title and first artist.
+    val listening by remember { HostStats.observe(context.applicationContext) }.collectAsStateWithLifecycle(initialValue = null)
     val known = remember(tracks) { ClipRules.knownNames(tracks.map { it.artist }, tracks.map { it.title }) }
-    val sorted by produceState<Map<ClipKind, List<Video>>?>(null, videos, known, choices) {
-        val list = videos ?: return@produceState
-        value = withContext(Dispatchers.Default) { list.groupBy { ClipRules.classify(it, known, choices[it.id]) } }
-    }
-    val groups = sorted
-    if (groups == null) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-        return
-    }
-    val names = remember { ClipNames(context.applicationContext) }
-    var corrected by remember { mutableIntStateOf(0) }
-    val infos by produceState<Map<Long, ClipInfo>>(emptyMap(), videos, tracks, corrected) {
+    val infos by produceState<Map<Long, ClipInfo>?>(null, videos, tracks, corrected) {
         val list = videos ?: return@produceState
         value = withContext(Dispatchers.Default) { names.read(list, tracks) }
     }
-    var toFix by rememberSaveable { mutableStateOf(false) }
-    var editing by remember { mutableStateOf<Video?>(null) }
-    val fixCount = groups[ClipKind.CLIP].orEmpty().count { infos[it.id]?.review == true }
-    val listed = if (toFix) groups[ClipKind.CLIP].orEmpty().filter { infos[it.id]?.review == true } else groups[shown].orEmpty()
-    val visible = listed.filter { video ->
-        val info = infos[video.id]
-        query.isBlank() || ClipRules.normalize(query) in ClipRules.normalize("${video.name} ${info?.artist.orEmpty()} ${info?.title.orEmpty()}")
+    val kinds = remember(videos, known, choices) { videos.orEmpty().groupBy { ClipRules.classify(it, known, choices[it.id]) } }
+    val views = remember(listening) {
+        listening?.listens.orEmpty().groupingBy { ClipRules.normalize(it.title) to ClipRules.normalize(it.artists.firstOrNull().orEmpty()) }.eachCount()
     }
+    val read = infos
+    if (videos == null || read == null) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        return
+    }
+    fun clip(video: Video): Clip {
+        val info = read[video.id] ?: ClipInfo("", ClipRules.displayName(video.name), review = true)
+        val key = ClipRules.normalize(info.statsTitle) to ClipRules.normalize(info.artist.substringBefore(','))
+        return Clip(video, info, views[key] ?: 0, video.id in favorites)
+    }
+    val wanted = ClipRules.normalize(if (searching) query else "")
+    fun matches(clip: Clip) = wanted.isEmpty() || wanted in ClipRules.normalize("${clip.video.name} ${clip.info.artist} ${clip.info.title}")
+    val clips = kinds[ClipKind.CLIP].orEmpty().map(::clip).filter(::matches)
 
-    fun choose(video: Video, isClip: Boolean) {
-        store.choose(video.id, isClip)
+    fun play(queue: List<Clip>, start: Clip) {
+        onBeforePlay()
+        val index = queue.indexOfFirst { it.video.id == start.video.id }.coerceAtLeast(0)
+        context.startActivity(ClipPlayerActivity.intent(context, queue.map { it.video }, index, read, tracks))
+    }
+    fun choose(ids: Collection<Long>, isClip: Boolean) {
+        ids.forEach { store.choose(it, isClip) }
         choices = store.choices()
     }
+    fun favorite(ids: Collection<Long>, value: Boolean) {
+        store.setFavorite(ids, value)
+        favorites = store.favorites()
+    }
+    val actions = ClipActions(::play, { editing = it.video }, { favorite(listOf(it.video.id), !it.favorite) }, { c, yes -> choose(listOf(c.video.id), yes) })
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-        item { PageTitle("GagTube", "Les clips de votre téléphone") {} }
-        item {
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(ClipKind.CLIP to "Clips", ClipKind.TO_CHECK to "À vérifier", ClipKind.IGNORED to "Ignorées").forEach { (kind, label) ->
-                    FilterChip(selected = !toFix && shown == kind, onClick = { shown = kind; toFix = false }, label = { Text("$label (${groups[kind].orEmpty().size})") })
-                }
-                FilterChip(selected = toFix, onClick = { toFix = true }, label = { Text("À corriger ($fixCount)") })
-            }
+    Column(Modifier.fillMaxSize()) {
+        ScrollableTabRow(selectedTabIndex = tab.ordinal, containerColor = androidx.compose.ui.graphics.Color.Transparent, edgePadding = 8.dp) {
+            TubeTab.entries.forEach { Tab(selected = tab == it, onClick = { tab = it }, text = { Text(it.label) }) }
         }
-        item {
-            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
-                label = { Text("Rechercher") }, singleLine = true, leadingIcon = { Icon(Icons.Outlined.Search, null) })
-        }
-        if (visible.isEmpty()) item {
-            val message = when {
-                query.isNotBlank() -> "Essayez un autre nom."
-                shown == ClipKind.CLIP -> "Regardez dans « À vérifier » et « Ignorées » pour ajouter vos clips."
-                else -> "Aucune vidéo dans cette liste."
-            }
-            EmptyState("Rien ici", message, Icons.Outlined.OndemandVideo)
-        }
-        items(visible, key = { it.id }) { video ->
-            val info = infos[video.id]
-            val title = info?.shownTitle ?: ClipRules.displayName(video.name)
-            ListItem(
-                leadingContent = { ClipThumbnail(video.id) },
-                headlineContent = { Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                supportingContent = {
-                    Column {
-                        info?.artist?.takeIf(String::isNotBlank)?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                        Text("${durationLabel(video.durationMs)} · ${video.folder.substringAfterLast('/')}" + if (info?.review == true) " · à corriger" else "", maxLines = 1)
-                    }
-                },
-                trailingContent = {
-                    Row {
-                        IconButton({ editing = video }) { Icon(Icons.Outlined.Edit, "Corriger : $title") }
-                        if (shown != ClipKind.CLIP) IconButton({ choose(video, true) }) { Icon(Icons.Outlined.Check, "C’est un clip : $title") }
-                        if (shown != ClipKind.IGNORED) IconButton({ choose(video, false) }) { Icon(Icons.Outlined.Close, "Pas un clip : $title") }
-                    }
-                },
-                colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
-                modifier = Modifier.clickable {
-                    onBeforePlay()
-                    context.startActivity(ClipPlayerActivity.intent(context, visible, visible.indexOf(video), infos, tracks))
-                },
+        if (searching) OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+            label = { Text("Rechercher un clip") }, singleLine = true, leadingIcon = { Icon(Icons.Outlined.Search, null) })
+        failure?.let { Text("Lecture des vidéos impossible : $it", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
+        when (tab) {
+            TubeTab.HOME -> TubeHome(clips, actions)
+            TubeTab.CLIPS -> TubeClips(clips, actions, onFavorite = { favorite(it, true) }, onNotClips = { choose(it, false) })
+            TubeTab.ARTISTS -> EmptyState("Artistes", "Bientôt disponible.", Icons.Outlined.PeopleOutline, Modifier.fillMaxSize())
+            TubeTab.VIDEO -> EmptyState("Vidéo", "Cet onglet sera développé en dernier.", Icons.Outlined.OndemandVideo, Modifier.fillMaxSize())
+            TubeTab.SETTINGS -> TubeInbox(
+                toFix = clips.filter { it.info.review },
+                toCheck = kinds[ClipKind.TO_CHECK].orEmpty().map(::clip).filter(::matches),
+                ignored = kinds[ClipKind.IGNORED].orEmpty().map(::clip).filter(::matches),
+                actions = actions,
             )
         }
     }
 
     editing?.let { video ->
-        val info = infos[video.id]
+        val info = read[video.id]
         var artist by remember(video.id) { mutableStateOf(info?.artist.orEmpty()) }
         var title by remember(video.id) { mutableStateOf(info?.title ?: ClipRules.displayName(video.name)) }
         var version by remember(video.id) { mutableStateOf(info?.version.orEmpty()) }
@@ -187,15 +190,190 @@ fun GagTubeScreen(tracks: List<Track>, onBeforePlay: () -> Unit) {
     }
 }
 
+private class ClipActions(
+    val play: (List<Clip>, Clip) -> Unit,
+    val edit: (Clip) -> Unit,
+    val toggleFavorite: (Clip) -> Unit,
+    val setClip: (Clip, Boolean) -> Unit,
+)
+
+private fun details(clip: Clip): String = listOfNotNull(
+    clip.info.artist.ifBlank { "Artiste à corriger" },
+    clip.views.takeIf { it > 0 }?.let { if (it == 1) "1 vue" else "$it vues" },
+).joinToString(" · ")
+
 @Composable
-private fun ClipThumbnail(id: Long) {
-    val context = LocalContext.current
-    val image by produceState<Bitmap?>(null, id) {
-        if (Build.VERSION.SDK_INT >= 29) value = withContext(Dispatchers.IO) {
-            runCatching { context.contentResolver.loadThumbnail(ClipStore.uri(id), Size(320, 180), null) }.getOrNull()
+private fun ClipMenu(clip: Clip, actions: ClipActions, isClip: Boolean = true) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton({ open = true }) { Icon(Icons.Outlined.MoreVert, "Options : ${clip.info.shownTitle}") }
+        DropdownMenu(open, { open = false }) {
+            @Composable
+            fun Entry(label: String, action: () -> Unit) = DropdownMenuItem({ Text(label) }, { open = false; action() })
+            Entry("Corriger") { actions.edit(clip) }
+            if (isClip) {
+                Entry(if (clip.favorite) "Retirer des favoris" else "Ajouter aux favoris") { actions.toggleFavorite(clip) }
+                Entry("Pas un clip") { actions.setClip(clip, false) }
+            } else {
+                Entry("C’est un clip") { actions.setClip(clip, true) }
+            }
         }
     }
-    Box(Modifier.size(96.dp, 54.dp).clip(RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
+}
+
+@Composable
+private fun ChipRow(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        labels.forEachIndexed { index, label -> FilterChip(selected = index == selected, onClick = { onSelect(index) }, label = { Text(label) }) }
+    }
+}
+
+/** Accueil: a feed of large thumbnails. */
+@Composable
+private fun TubeHome(clips: List<Clip>, actions: ClipActions) {
+    var filter by rememberSaveable { mutableIntStateOf(0) }
+    val shown = when (filter) {
+        1 -> clips.filter { it.type == ClipType.MV }
+        2 -> clips.filter { it.type == ClipType.LIVE }
+        3 -> clips.filter { it.type == ClipType.DANCE }
+        else -> clips
+    }
+    Column {
+        ChipRow(listOf("Tout", "MV", "Live", "Dance"), filter) { filter = it }
+        if (shown.isEmpty()) EmptyState("Rien ici", "Aucun clip à afficher.", Icons.Outlined.OndemandVideo)
+        LazyVerticalGrid(GridCells.Fixed(1), Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+            items(shown, key = { it.video.id }) { clip -> ClipCard(clip, actions, Modifier.clickable { actions.play(shown, clip) }) }
+        }
+    }
+}
+
+@Composable
+private fun ClipCard(clip: Clip, actions: ClipActions, modifier: Modifier, compact: Boolean = false) {
+    Column(modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+        Box {
+            ClipThumbnail(clip.video.id, Modifier.fillMaxWidth().aspectRatio(16f / 9f), large = !compact)
+            Text("${clip.type.label} · ${durationLabel(clip.video.durationMs)}",
+                Modifier.align(Alignment.BottomEnd).padding(6.dp).background(androidx.compose.ui.graphics.Color.Black.copy(alpha = .75f), RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+                color = androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.labelSmall)
+        }
+        Row(Modifier.padding(start = 12.dp, top = 6.dp), verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f)) {
+                Text(clip.info.shownTitle, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    style = if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium)
+                Text(details(clip), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+            }
+            if (!compact) ClipMenu(clip, actions)
+        }
+    }
+}
+
+/** Clips: the whole collection, to find one quickly. A long press selects several. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun TubeClips(clips: List<Clip>, actions: ClipActions, onFavorite: (Set<Long>) -> Unit, onNotClips: (Set<Long>) -> Unit) {
+    var sort by rememberSaveable { mutableStateOf(ClipSort.DATE) }
+    var filter by rememberSaveable { mutableIntStateOf(0) }
+    var grid by rememberSaveable { mutableStateOf(false) }
+    var selected by remember { mutableStateOf(emptySet<Long>()) }
+    val state = rememberLazyGridState()
+    val scope = rememberCoroutineScope()
+
+    fun sortName(clip: Clip) = ClipRules.normalize(if (sort == ClipSort.ARTIST) clip.info.artist else clip.info.title)
+    val filtered = when (filter) {
+        1 -> clips.filter { it.type == ClipType.MV }
+        2 -> clips.filter { it.type == ClipType.LIVE }
+        3 -> clips.filter { it.type == ClipType.DANCE }
+        4 -> clips.filter { it.favorite }
+        else -> clips
+    }
+    val shown = when (sort) {
+        ClipSort.DATE -> filtered // Android already lists the newest first.
+        ClipSort.VIEWS -> filtered.sortedByDescending { it.views }
+        else -> filtered.sortedBy(::sortName)
+    }
+    fun letter(clip: Clip) = sortName(clip).firstOrNull()?.takeIf { it.isLetter() }?.uppercaseChar() ?: '#'
+
+    Column(Modifier.fillMaxSize()) {
+        ChipRow(listOf("Tous", "MV", "Live", "Dance", "Favoris"), filter) { filter = it }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { ChipRow(ClipSort.entries.map { it.label }, sort.ordinal) { sort = ClipSort.entries[it] } }
+            IconButton({ grid = !grid }) { Icon(if (grid) Icons.Outlined.ViewList else Icons.Outlined.GridView, if (grid) "Afficher en liste" else "Afficher en grille") }
+        }
+        if (selected.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("${selected.size} choisi(s)", Modifier.weight(1f))
+            IconButton({
+                val queue = shown.filter { it.video.id in selected }
+                queue.firstOrNull()?.let { actions.play(queue, it) }
+                selected = emptySet()
+            }) { Icon(Icons.Outlined.PlayArrow, "Lire la sélection") }
+            IconButton({ onFavorite(selected); selected = emptySet() }) { Icon(Icons.Outlined.FavoriteBorder, "Ajouter aux favoris") }
+            if (selected.size == 1) IconButton({ clips.firstOrNull { it.video.id in selected }?.let(actions.edit); selected = emptySet() }) { Icon(Icons.Outlined.Edit, "Corriger") }
+            IconButton({ onNotClips(selected); selected = emptySet() }) { Icon(Icons.Outlined.Block, "Pas des clips") }
+            IconButton({ selected = emptySet() }) { Icon(Icons.Outlined.Close, "Annuler la sélection") }
+        }
+        if (shown.isEmpty()) EmptyState("Rien ici", "Aucun clip à afficher.", Icons.Outlined.OndemandVideo)
+        Row(Modifier.fillMaxSize()) {
+            LazyVerticalGrid(GridCells.Fixed(if (grid) 2 else 1), Modifier.weight(1f).fillMaxHeight(), state,
+                contentPadding = PaddingValues(bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(shown, key = { it.video.id }) { clip ->
+                    val chosen = clip.video.id in selected
+                    fun toggle() { selected = if (chosen) selected - clip.video.id else selected + clip.video.id }
+                    val press = Modifier
+                        .background(if (chosen) MaterialTheme.colorScheme.primary.copy(alpha = .22f) else androidx.compose.ui.graphics.Color.Transparent)
+                        .combinedClickable(onLongClick = ::toggle, onClick = { if (selected.isEmpty()) actions.play(shown, clip) else toggle() })
+                    if (grid) ClipCard(clip, actions, press, compact = true) else ClipRow(clip, press) { ClipMenu(clip, actions) }
+                }
+            }
+            if (sort == ClipSort.TITLE || sort == ClipSort.ARTIST) Column(Modifier.fillMaxHeight().verticalScroll(rememberScrollState()).width(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                shown.map(::letter).distinct().forEach { initial ->
+                    Text(initial.toString(), Modifier.clickable { scope.launch { state.scrollToItem(shown.indexOfFirst { letter(it) == initial }) } }.padding(vertical = 2.dp, horizontal = 6.dp),
+                        style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClipRow(clip: Clip, modifier: Modifier, trailing: @Composable () -> Unit) {
+    Row(modifier.fillMaxWidth().padding(start = 16.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        ClipThumbnail(clip.video.id, Modifier.size(96.dp, 54.dp))
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text(clip.info.shownTitle, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(details(clip), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+            Text("${clip.type.label} · ${durationLabel(clip.video.durationMs)}", style = MaterialTheme.typography.labelSmall)
+        }
+        trailing()
+    }
+}
+
+/** Paramètres: what needs an answer from the user. */
+@Composable
+private fun TubeInbox(toFix: List<Clip>, toCheck: List<Clip>, ignored: List<Clip>, actions: ClipActions) {
+    var box by rememberSaveable { mutableStateOf(Inbox.TO_FIX) }
+    val shown = when (box) { Inbox.TO_FIX -> toFix; Inbox.TO_CHECK -> toCheck; Inbox.IGNORED -> ignored }
+    val counts = listOf(toFix.size, toCheck.size, ignored.size)
+    Column(Modifier.fillMaxSize()) {
+        ChipRow(Inbox.entries.mapIndexed { i, it -> "${it.label} (${counts[i]})" }, box.ordinal) { box = Inbox.entries[it] }
+        if (shown.isEmpty()) EmptyState("Rien ici", "Aucune vidéo dans cette liste.", Icons.Outlined.OndemandVideo)
+        LazyVerticalGrid(GridCells.Fixed(1), Modifier.fillMaxSize()) {
+            items(shown, key = { it.video.id }) { clip ->
+                ClipRow(clip, Modifier.clickable { actions.play(shown, clip) }) { ClipMenu(clip, actions, isClip = box == Inbox.TO_FIX) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClipThumbnail(id: Long, modifier: Modifier, large: Boolean = false) {
+    val context = LocalContext.current
+    val image by produceState<Bitmap?>(null, id, large) {
+        if (Build.VERSION.SDK_INT >= 29) value = withContext(Dispatchers.IO) {
+            val size = if (large) Size(960, 540) else Size(320, 180)
+            runCatching { context.contentResolver.loadThumbnail(ClipStore.uri(id), size, null) }.getOrNull()
+        }
+    }
+    Box(modifier.clip(RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
         image?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
             ?: Icon(Icons.Outlined.OndemandVideo, null)
     }

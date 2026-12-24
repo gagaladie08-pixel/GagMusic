@@ -43,3 +43,15 @@ object ClipRules {
         return cleaned.ifBlank { stem }
     }
 }
+
+enum class ClipType(val label: String) { MV("MV"), LIVE("Live"), DANCE("Dance") }
+
+/** Read from the version ("Band LIVE", "Dance Practice", a music show); anything else is a music video. */
+fun clipType(version: String): ClipType {
+    val words = " ${ClipRules.normalize(version)} "
+    return when {
+        " dance " in words -> ClipType.DANCE
+        listOf(" live ", " mama ", " show ", " musiccore ", " music core ", " inkigayo ", " music bank ", " countdown ").any { it in words } -> ClipType.LIVE
+        else -> ClipType.MV
+    }
+}

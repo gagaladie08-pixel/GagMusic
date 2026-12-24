@@ -31,4 +31,10 @@ class ClipRulesTest {
     @Test fun `decorations are removed from the shown name`() {
         assertEquals("Artiste - Titre", ClipRules.displayName("Artiste - Titre (Official Video).mp4"))
     }
+
+    @Test fun `the version tells the type`() {
+        assertEquals(com.gagmusic.app.data.ClipType.LIVE, com.gagmusic.app.data.clipType("Band LIVE"))
+        assertEquals(com.gagmusic.app.data.ClipType.DANCE, com.gagmusic.app.data.clipType("Dance Practice"))
+        assertEquals(com.gagmusic.app.data.ClipType.MV, com.gagmusic.app.data.clipType(""))
+    }
 }

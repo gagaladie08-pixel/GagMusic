@@ -16,6 +16,13 @@ class ClipStore(private val context: Context) {
 
     fun choose(id: Long, isClip: Boolean) = preferences.edit().putBoolean(id.toString(), isClip).apply()
 
+    fun favorites(): Set<Long> = preferences.getStringSet(FAVORITES, emptySet()).orEmpty().mapNotNull(String::toLongOrNull).toSet()
+
+    fun setFavorite(ids: Collection<Long>, favorite: Boolean) {
+        val next = if (favorite) favorites() + ids else favorites() - ids.toSet()
+        preferences.edit().putStringSet(FAVORITES, next.map(Long::toString).toSet()).apply()
+    }
+
     fun videos(): List<Video> {
         @Suppress("DEPRECATION")
         val folderColumn = if (Build.VERSION.SDK_INT >= 29) MediaStore.Video.Media.RELATIVE_PATH else MediaStore.Video.Media.DATA
@@ -38,6 +45,7 @@ class ClipStore(private val context: Context) {
     }
 
     companion object {
+        private const val FAVORITES = "favorites"
         fun uri(id: Long): Uri = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id)
     }
 }
