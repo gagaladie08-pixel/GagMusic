@@ -98,6 +98,52 @@ private fun DrawScope.sparkle(centre: Offset, radius: Float, colour: Color, alph
     drawPath(path, colour, alpha = alpha.coerceAtMost(1f))
 }
 
+/** Draws a group as one picture, so that fading it never shows the layers underneath. */
+private inline fun DrawScope.layer(alpha: Float, draw: DrawScope.() -> Unit) {
+    drawContext.canvas.saveLayer(Rect(Offset.Zero, size), Paint().apply { this.alpha = alpha.coerceIn(0f, 1f) })
+    draw()
+    drawContext.canvas.restore()
+}
+
+/**
+ * A planet whose globe is the cover: still, shaded like a sphere, with [ring] passing in front.
+ * [globeX], [globeY] and 0.2656 (the radius) are fractions of the square source picture.
+ */
+private fun DrawScope.coverPlanet(image: ImageBitmap, cover: ImageBitmap?, centre: Offset, width: Float, alpha: Float,
+    globeX: Float, globeY: Float, ring: ImageBitmap? = null, veil: Float = 0f) {
+    if (alpha <= 0f || width < 1f) return
+    layer(alpha) {
+        sprite(image, centre, width)
+        if (cover == null) return@layer
+        val globe = centre + Offset((globeX - .5f) * width, (globeY - .5f) * width)
+        val radius = width * .2656f
+        clipPath(Path().apply { addOval(Rect(globe, radius)) }) {
+            drawImage(cover, dstOffset = IntOffset((globe.x - radius).toInt(), (globe.y - radius).toInt()),
+                dstSize = IntSize((radius * 2).toInt(), (radius * 2).toInt()))
+            if (veil > 0f) sprite(image, centre, width, veil)
+            // Light from the top left, darker edge: a ball rather than a disc.
+            val light = globe + Offset(-radius * .35f, -radius * .4f)
+            drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = .28f), Color.Transparent), light, radius * .9f), radius, globe)
+            drawCircle(Brush.radialGradient(.62f to Color.Transparent, 1f to Dusk.copy(alpha = .6f), center = globe, radius = radius), radius, globe)
+        }
+        if (ring != null) sprite(ring, centre, width)
+    }
+}
+
+/** The cover cut to the exact shape of the diamond, with its facets laid over it. */
+private fun DrawScope.coverGem(crystal: ImageBitmap, cover: ImageBitmap?, centre: Offset, width: Float, alpha: Float) {
+    if (alpha <= 0f || width < 1f) return
+    layer(alpha) {
+        sprite(crystal, centre, width)
+        if (cover == null) return@layer
+        val side = width * .88f
+        val middle = centre + Offset(0f, width * .064f)
+        drawImage(cover, dstOffset = IntOffset((middle.x - side / 2).toInt(), (middle.y - side / 2).toInt()),
+            dstSize = IntSize(side.toInt(), side.toInt()), blendMode = BlendMode.SrcIn)
+        sprite(crystal, centre, width, .38f)
+    }
+}
+
 /** Rainbow Pop: a candy planet for the verses, a great crystal for the choruses, one continuous flight between them. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
@@ -107,6 +153,7 @@ internal fun RainbowScene(artwork: String, title: String, artist: String, lines:
     val planet = ImageBitmap.imageResource(R.drawable.rainbow_planet)
     val sugar = ImageBitmap.imageResource(R.drawable.rainbow_planet_sugar)
     val rocket = ImageBitmap.imageResource(R.drawable.rainbow_rocket)
+    val ring = ImageBitmap.imageResource(R.drawable.rainbow_ring)
     val context = LocalContext.current
     val cover by produceState<ImageBitmap?>(null, artwork) {
         value = null
@@ -164,8 +211,8 @@ internal fun RainbowScene(artwork: String, title: String, artist: String, lines:
 
             // Sugar planet: small in a corner, dancing to the centre of the stage during silences.
             val dance = Offset(sin(time * 1.3f) * w * .09f, cos(time * 1.7f) * h * .025f) * rest
-            sprite(sugar, Offset(w * (.84f - .24f * rest), h * (.17f + .48f * rest)) + dance + Offset(0f, sin(time * .8f) * h * .008f),
-                w * (.2f + .22f * rest) * (1f + energy * .08f))
+            coverPlanet(sugar, cover, Offset(w * (.83f - .23f * rest), h * (.17f + .48f * rest)) + dance + Offset(0f, sin(time * .8f) * h * .008f),
+                w * (.28f + .2f * rest) * (1f + energy * .08f), 1f, .53f, .479f, veil = .3f)
 
             val hero = Offset(w / 2, h * (.29f + .02f * rest) + sin(time * .9f) * h * .008f)
             val beat = 1f + energy * .06f
@@ -187,12 +234,8 @@ internal fun RainbowScene(artwork: String, title: String, artist: String, lines:
             // The planet grows and dissolves into the crystal, which unfolds from the same spot.
             val swell = if (effects && !chorusWorld(world) && chorusWorld(coming)) leaving else 0f
             val planetWidth = w * .78f * beat * (1f + if (chorusWorld(world)) .35f + 1.25f * prism else max(.35f * swell, 1.6f * prism))
-            sprite(planet, hero, planetWidth, 1f - smooth(prism * 1.4f))
-            if (prism > 0f) sprite(crystal, hero, w * .82f * beat * (.35f + .65f * spring(prism)), smooth(prism * 1.5f))
-            // One cover all along: it slides from the planet's face to the crystal's heart.
-            val onPlanet = hero + Offset(planetWidth.coerceAtMost(w * 1.05f) * .01f, -planetWidth.coerceAtMost(w * 1.05f) * .11f) * (1f - prism)
-            val onCrystal = Offset(0f, -w * .82f * .11f) * prism
-            if (!intro) medallion(cover, onPlanet + onCrystal, w * (.125f + .015f * prism) * beat, if (first == 0 && !ended) smooth(arrived) else 1f)
+            coverPlanet(planet, cover, hero, planetWidth, 1f - smooth(prism * 1.4f), .497f, .459f, ring = ring)
+            if (prism > 0f) coverGem(crystal, cover, hero, w * .82f * beat * (.35f + .65f * spring(prism)), smooth(prism * 1.5f))
 
             // Intro: the rocket flies in with the cover in its porthole, then leaves as the song starts.
             if (intro) {
