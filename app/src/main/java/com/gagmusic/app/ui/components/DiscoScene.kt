@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
@@ -84,7 +85,7 @@ private fun rememberCover(artwork: String): Bitmap {
 }
 
 /** A turning mirror ball wrapped in the cover. [wrap] holds the cover four times side by side. */
-private fun DrawScope.mirrorBall(wrap: Bitmap, c: Offset, r: Float, time: Float, energy: Float, alpha: Float) {
+private fun DrawScope.mirrorBall(wrap: Bitmap, c: Offset, r: Float, time: Float, energy: Float, alpha: Float, colors: List<Color>) {
     if (alpha <= 0f) return
     val columns = 96
     val rows = 24
@@ -99,7 +100,7 @@ private fun DrawScope.mirrorBall(wrap: Bitmap, c: Offset, r: Float, time: Float,
             points[k++] = c.y + r * sin(lat)
         }
     }
-    drawCircle(Brush.radialGradient(listOf(Violet.copy(alpha = (.5f + energy * .4f) * alpha), Color.Transparent), c, r * 1.6f), r * 1.6f, c)
+    drawCircle(Brush.radialGradient(listOf(colors[0].copy(alpha = (.5f + energy * .4f) * alpha), Color.Transparent), c, r * 1.6f), r * 1.6f, c)
     val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
     paint.alpha = (alpha * 255).toInt()
     drawContext.canvas.nativeCanvas.drawBitmapMesh(wrap, columns, rows, points, 0, null, 0, paint)
@@ -121,7 +122,7 @@ private fun DrawScope.mirrorBall(wrap: Bitmap, c: Offset, r: Float, time: Float,
             val p = Offset(c.x + r * cos(lat) * sin(lon), c.y + r * sin(lat))
             val tile = r * .085f
             val flash = (.5f + .5f * sin(time * 4f + it * 1.7f)) * (.5f + energy)
-            drawRect(listOf(Violet, Pink, Gold, Color.White)[it % 4], p - Offset(tile / 2, tile / 2), Size(tile * cos(lon), tile), alpha = (flash * .8f * alpha).coerceIn(0f, 1f), blendMode = BlendMode.Plus)
+            drawRect(colors[it % 4], p - Offset(tile / 2, tile / 2), Size(tile * cos(lon), tile), alpha = (flash * .8f * alpha).coerceIn(0f, 1f), blendMode = BlendMode.Plus)
             if (flash > .85f) {
                 drawLine(Color.White.copy(alpha = alpha), p - Offset(tile, 0f), p + Offset(tile, 0f), r * .012f)
                 drawLine(Color.White.copy(alpha = alpha), p - Offset(0f, tile), p + Offset(0f, tile), r * .012f)
@@ -131,35 +132,89 @@ private fun DrawScope.mirrorBall(wrap: Bitmap, c: Offset, r: Float, time: Float,
     drawCircle(Brush.radialGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .6f * alpha)), c + Offset(r * .3f, -r * .35f), r * 1.55f), r, c)
 }
 
-/** Rings of cover pieces turning against each other; with [join] at 1 they rebuild the whole cover. */
-private fun DrawScope.tunnel(cover: ImageBitmap, time: Float, energy: Float, join: Float, alpha: Float) {
-    if (alpha <= 0f) return
-    val w = size.width
-    val piece = cover.width / 10
-    val flow = (time * .3f) % 1f
-    val side = w * .88f
-    for (n in 99 downTo 0) {
-        // Every piece of the 10 x 10 cover has its own seat: ten rings of ten.
-        val ring = n / 10
-        val seat = (n * 37) % 100
-        val radius = w * .07f * 1.3f.pow(ring + flow)
-        val angle = (n % 10) * 6.2832f / 10 + time * (if (ring % 2 == 0) .5f else -.5f) + ring * .3f
-        val from = Offset(w / 2 + cos(angle) * radius, size.height / 2 + sin(angle) * radius)
-        val to = Offset((w - side) / 2 + side / 10 * (seat % 10 + .5f), size.height * .45f - side / 2 + side / 10 * (seat / 10 + .5f))
-        val at = from + (to - from) * join
-        val wide = radius * .55f * (1f + energy * .12f) * (1f - join) + (side / 10 - 3f) * join
-        val shade = .35f + .65f * min(1f, ring / 5f)
-        val lit = shade + (1f - shade) * join
-        rotate((angle * 57.3f + 90f) * (1f - join), at) {
-            val corner = IntOffset((at.x - wide / 2).toInt(), (at.y - wide / 2).toInt())
-            drawImage(cover, IntOffset(seat % 10 * piece, seat / 10 * piece), IntSize(piece, piece), corner, IntSize(wide.toInt(), wide.toInt()),
-                alpha = alpha, colorFilter = ColorFilter.tint(Color(lit, lit, lit), BlendMode.Modulate))
-            drawRect(Color.White.copy(alpha = .35f * alpha), Offset(at.x - wide / 2, at.y - wide / 2), Size(wide, wide), style = Stroke(2f))
-        }
+/** Four vivid colours of the cover, or silver tones for a grey one. */
+private fun paletteOf(cover: Bitmap): List<Color> {
+    val weight = FloatArray(8)
+    val hue = FloatArray(8)
+    val hsv = FloatArray(3)
+    for (x in 0 until 24) for (y in 0 until 24) {
+        android.graphics.Color.colorToHSV(cover.getPixel(x * cover.width / 24, y * cover.height / 24), hsv)
+        val bucket = (hsv[0] / 45f).toInt().coerceIn(0, 7)
+        val vivid = if (hsv[1] > .25f && hsv[2] > .2f) hsv[1] * hsv[2] else 0f
+        weight[bucket] += vivid
+        hue[bucket] += hsv[0] * vivid
     }
+    val strong = weight.indices.filter { weight[it] > 3f }.sortedByDescending { weight[it] }.take(4)
+    if (strong.isEmpty()) return listOf(Color.White, Color(0xFFC0C8D8), Color(0xFFE8E0F0), Color(0xFF98A0B8))
+    val colors = strong.map { Color.hsv((hue[it] / weight[it]).coerceIn(0f, 359f), .75f, 1f) }
+    return List(4) { if (it < colors.size) colors[it] else lerp(colors[it % colors.size], Color.White, .45f) }
 }
 
-private fun DrawScope.club(time: Float, energy: Float, source: Offset, alpha: Float) {
+/** The whole square cover bent into a disc, so that rings of it can turn. */
+private fun discOf(cover: Bitmap): ImageBitmap {
+    val size = 720
+    val steps = 40
+    val points = FloatArray((steps + 1) * (steps + 1) * 2)
+    var k = 0
+    for (row in 0..steps) for (col in 0..steps) {
+        val x = col * 2f / steps - 1f
+        val y = row * 2f / steps - 1f
+        val far = max(abs(x), abs(y))
+        val long = hypot(x, y)
+        val pull = if (long == 0f) 0f else far / long
+        points[k++] = size / 2f * (1f + x * pull)
+        points[k++] = size / 2f * (1f + y * pull)
+    }
+    val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    AndroidCanvas(out).drawBitmapMesh(cover, steps, steps, points, 0, null, 0, android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+    return out.asImageBitmap()
+}
+
+private val Rings = floatArrayOf(0f, .13f, .25f, .38f, .52f, .67f, .83f, 1f)
+
+/**
+ * The cover as a tunnel of interlocking curved pieces. [spin] runs from 0 to 1: the rings leave the
+ * assembled cover, turn against each other in a wide tunnel and lock back into place.
+ */
+private fun DrawScope.tunnel(disc: ImageBitmap, spin: Float, energy: Float, alpha: Float) {
+    if (alpha <= 0f) return
+    val centre = Offset(size.width / 2, size.height * .47f)
+    val open = sin(PI.toFloat() * spin)
+    val radius = size.width * .49f * (1f + open * (1.1f + energy * .1f))
+    val turn = smooth(spin)
+    for (ring in Rings.size - 2 downTo 0) {
+        val inner = max(1f, Rings[ring] * radius)
+        val outer = Rings[ring + 1] * radius
+        val pieces = 5 + ring * 2
+        val sweep = 360f / pieces
+        val direction = if (ring % 2 == 0) 1f else -1f
+        for (piece in 0 until pieces) {
+            val start = piece * sweep
+            // A whole number of turns, so every ring ends exactly where it began.
+            val angle = direction * (360f * (1 + ring % 2) * turn + open * (if (piece % 2 == 0) 9f else -9f))
+            val middle = (start + sweep / 2) * PI.toFloat() / 180f
+            val gap = open * size.width * (.006f + .012f * (piece % 3))
+            val path = Path().apply {
+                arcTo(Rect(centre, outer), start, sweep, true)
+                arcTo(Rect(centre, inner), start + sweep, -sweep, false)
+                close()
+            }
+            rotate(angle, centre) {
+                translate(cos(middle) * gap, sin(middle) * gap) {
+                    clipPath(path) {
+                        drawImage(disc, dstOffset = IntOffset((centre.x - radius).toInt(), (centre.y - radius).toInt()),
+                            dstSize = IntSize((radius * 2).toInt(), (radius * 2).toInt()), alpha = alpha)
+                    }
+                    drawPath(path, Color.White, alpha = (.12f + open * .35f) * alpha, style = Stroke(2f))
+                }
+            }
+        }
+    }
+    // Depth: the far end of the tunnel stays a little darker.
+    drawCircle(Brush.radialGradient(listOf(Night.copy(alpha = .45f * alpha), Color.Transparent), centre, radius * .6f), radius * .6f, centre)
+}
+
+private fun DrawScope.club(time: Float, energy: Float, source: Offset, alpha: Float, colors: List<Color>) {
     if (alpha <= 0f) return
     val w = size.width
     val h = size.height
@@ -176,7 +231,7 @@ private fun DrawScope.club(time: Float, energy: Float, source: Offset, alpha: Fl
         val y1 = depth(row.toFloat())
         fun x(c: Int, y: Float) = w / 2 + c * w * .24f * (.172f + .828f * (y - horizon) / (h - horizon))
         val pick = (row * 7 + col * 3 + (time * 2f).toInt()).mod(5)
-        val color = listOf(Violet, Pink, Color(0xFF3C006E), Color(0xFF28005A), Gold)[pick]
+        val color = listOf(colors[0], colors[1], Color(0xFF3C006E), Color(0xFF28005A), colors[2])[pick]
         drawPath(Path().apply { moveTo(x(col, y1), y1); lineTo(x(col + 1, y1), y1); lineTo(x(col + 1, y0), y0); lineTo(x(col, y0), y0); close() },
             color, alpha = (.3f + energy * .35f) * alpha)
     }
@@ -184,12 +239,12 @@ private fun DrawScope.club(time: Float, energy: Float, source: Offset, alpha: Fl
     repeat(80) {
         val x = ((it * .618f + time * .025f * (1 + it % 3)) % 1f) * w
         val y = ((it * .377f) % 1f) * horizon
-        drawCircle(listOf(Violet, Pink, Gold, Color.White)[it % 4], w * (.004f + it % 3 * .003f), Offset(x, y), alpha = (.35f + .3f * sin(time * 3f + it)) * alpha)
+        drawCircle(colors[it % 4], w * (.004f + it % 3 * .003f), Offset(x, y), alpha = (.35f + .3f * sin(time * 3f + it)) * alpha)
     }
     repeat(3) {
         val x = w * (.5f + sin(time * (.6f + it * .25f) + it * 2f) * .45f)
         drawPath(Path().apply { moveTo(source.x, source.y); lineTo(x - w * .12f, h); lineTo(x + w * .12f, h); close() },
-            listOf(Violet, Pink, Gold)[it], alpha = (.14f + energy * .2f) * alpha, blendMode = BlendMode.Plus)
+            colors[it], alpha = (.14f + energy * .2f) * alpha, blendMode = BlendMode.Plus)
     }
 }
 
@@ -199,7 +254,8 @@ private fun DrawScope.club(time: Float, energy: Float, source: Offset, alpha: Fl
 internal fun DiscoScene(artwork: String, title: String, artist: String, lines: List<LyricLine>, active: Int, now: Long, onReveal: () -> Unit) {
     DisposableEffect(Unit) { angelImmersive = true; onDispose { angelImmersive = false } }
     val bitmap = rememberCover(artwork)
-    val cover = remember(bitmap) { bitmap.asImageBitmap() }
+    val disc = remember(bitmap) { discOf(bitmap) }
+    val colors = remember(bitmap) { paletteOf(bitmap) }
     val wrap = remember(bitmap) {
         Bitmap.createBitmap(SIDE * 4, SIDE, Bitmap.Config.ARGB_8888).also { out -> repeat(4) { AndroidCanvas(out).drawBitmap(bitmap, it * SIDE.toFloat(), 0f, null) } }
     }
@@ -220,9 +276,12 @@ internal fun DiscoScene(artwork: String, title: String, artist: String, lines: L
     // 0 in the club, 1 inside the ball; the camera dives in before the chorus and pulls out after it.
     val inside = when { cue.chorus -> if (wasChorus) 1f else smooth(section / 450f); wasChorus -> 1f - smooth(section / 700f); else -> 0f }
     val dive = when { !effects -> inside; cue.chorus -> 1f; wasChorus -> 1f - smooth(section / 700f); else -> smooth((1400f - lead) / 1400f) }
-    // The cover is rebuilt for 3 s: entering the chorus, and every 8 s during silences.
-    val clock = when { !effects -> -1f; cue.chorus && !wasChorus -> section; silence -> age % 8000f; else -> -1f }
-    val join = if (clock < 0f) 0f else smooth(clock / 600f) * (1f - smooth((clock - 3600f) / 600f))
+    // On the tunnel screen: 4 s of rotation, then 2 s of assembled cover, again and again.
+    val clock = when { !effects -> 4500f; cue.chorus -> section; silence -> age; else -> 0f }
+    val cycle = clock % 6000f
+    val spin = if (effects && cycle < 4000f) cycle / 4000f else 0f
+    // How locked the cover is: it fades to half behind the words, then comes back.
+    val locked = when { !effects -> 1f; cycle >= 3600f -> smooth((cycle - 3600f) / 400f); clock >= 6000f -> 1f - smooth(cycle / 400f); else -> 0f }
     val mix = if (silence) max(inside, smooth(age / 700f)) else max(inside, if (previous?.text?.isEmpty() == true) 1f - smooth(age / 600f) else 0f)
 
     Box(Modifier.fillMaxSize().testTag("immersive_lyrics").clickable(onClick = onReveal)) {
@@ -232,12 +291,12 @@ internal fun DiscoScene(artwork: String, title: String, artist: String, lines: L
             drawRect(Night)
             val radius = w * (.3f + dive * dive * .9f)
             val centre = Offset(w / 2 + sin(time * 1.2f) * w * .012f * (1f - dive), h * (.25f + dive * .25f))
-            club(time, energy, centre, 1f - mix)
+            club(time, energy, centre, 1f - mix, colors)
             if (mix < 1f) drawLine(Color(0xFFA096B4), Offset(centre.x, 0f), Offset(centre.x, centre.y - radius), 6f, alpha = 1f - mix)
-            mirrorBall(wrap, centre, radius, time, energy, 1f - mix)
-            tunnel(cover, time, energy, join, mix)
+            mirrorBall(wrap, centre, radius, time, energy, 1f - mix, colors)
+            tunnel(disc, spin, energy, mix * (if (silence) 1f else 1f - .5f * locked))
             // The tunnel is darkened behind the words so they stay readable.
-            if (!silence && join < 1f) drawRect(Brush.radialGradient(listOf(Night.copy(alpha = .82f * mix * (1f - join)), Color.Transparent), Offset(w / 2, h / 2), w * .85f))
+            if (!silence && locked < 1f) drawRect(Brush.radialGradient(listOf(Night.copy(alpha = .75f * mix * (1f - locked)), Color.Transparent), Offset(w / 2, h / 2), w * .85f))
             // The finished line breaks into little mirrors that fly back to the ball.
             if (effects && inside == 0f && previous != null && previous.text.isNotEmpty() && age < 550f) repeat(36) {
                 val t = smooth(age / 550f)
@@ -247,7 +306,7 @@ internal fun DiscoScene(artwork: String, title: String, artist: String, lines: L
             }
         }
         if (!silence) DiscoWords(cue, inside > .5f, if (effects) now else Long.MAX_VALUE, energy,
-            Modifier.align(BiasAlignment(0f, if (inside > .5f) join * .72f else .22f)), join)
+            Modifier.align(BiasAlignment(0f, if (inside > .5f) -.05f else .22f)))
         Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 28.dp, end = 28.dp, bottom = 22.dp)
             .background(Night.copy(alpha = .9f), RoundedCornerShape(24.dp)).border(1.5.dp, Brush.horizontalGradient(listOf(Violet, Gold, Pink)), RoundedCornerShape(24.dp))
             .padding(horizontal = 22.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -259,13 +318,13 @@ internal fun DiscoScene(artwork: String, title: String, artist: String, lines: L
 
 /** Verses: neon words that stay dark until the light reaches them. Chorus: giant chrome. */
 @Composable
-private fun DiscoWords(cue: Cue, chrome: Boolean, now: Long, energy: Float, modifier: Modifier, join: Float) {
+private fun DiscoWords(cue: Cue, chrome: Boolean, now: Long, energy: Float, modifier: Modifier) {
     val words = remember(cue) { Regex("\\S+").findAll(cue.text).toList() }
     val font = remember { FontFamily(Font(R.font.audiowide)) }
     val line = cue.line ?: return
     val span = (((line.endMs ?: (line.timeMs + 3500L)) - line.timeMs) * .7f).coerceIn(300f, 3500f)
     val offset = line.text.indexOf(cue.text)
-    val base = when { cue.text.length <= 18 -> 46; cue.text.length <= 32 -> 37; cue.text.length <= 55 -> 29; else -> 23 } * (if (chrome) 1.25f - join * .65f else 1f)
+    val base = when { cue.text.length <= 18 -> 46; cue.text.length <= 32 -> 37; cue.text.length <= 55 -> 29; else -> 23 } * (if (chrome) 1.25f else 1f)
     val longest = words.maxOfOrNull { it.value.length } ?: 1
     val px = min(base, (LocalConfiguration.current.screenWidthDp - 56) / (longest * .86f))
     FlowRow(modifier.fillMaxWidth().padding(horizontal = 22.dp), horizontalArrangement = Arrangement.Center) {
