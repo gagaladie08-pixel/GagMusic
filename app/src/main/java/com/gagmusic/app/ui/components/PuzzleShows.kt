@@ -12,7 +12,7 @@ import kotlin.random.Random
  * Themes with a show of their own: pieces, way of breaking and way of rebuilding.
  * A cycle: assembled, break apart (.22-.48), change course (.50-.62), rebuild (.63-.93), assembled.
  */
-internal val showThemes = setOf("survivor", "villain", "queen", "angel", "cyber")
+internal val showThemes = setOf("survivor", "villain", "queen", "angel", "cyber", "disco", "y2k", "velvet", "venom", "cloud")
 
 private const val TAU = (2 * PI).toFloat()
 private const val POINTS = 48
@@ -40,6 +40,14 @@ private fun silhouette(id: String, i: Int): Offset {
         "survivor" -> heart(t) * 1.25f
         "queen" -> Offset(s, -c) / (abs(s) + abs(c)) * 1.35f
         "angel" -> Offset(.48f * s * (if (i % 4 == 0) .7f else 1f), -c * 1.35f)
+        // Mirror-ball facet, bubble, drop of venom, puff of cloud.
+        "disco" -> {
+            val a = (t / (TAU / 6)) % 1f - .5f
+            Offset(s, -c) * (.866f / cos(a * TAU / 6))
+        }
+        "y2k" -> Offset(s, -c)
+        "venom" -> Offset(s * (1f - max(0f, c)).coerceAtLeast(.08f) * .85f, -c * 1.2f - max(0f, c).pow(4) * .5f)
+        "cloud" -> Offset(s, -c) * (1.1f + .22f * abs(sin(t * 3.5f)))
         else -> Offset(s, -c) / max(abs(s), abs(c))
     }
 }
@@ -62,6 +70,13 @@ internal fun showPieces(id: String, w: Float, h: Float): List<Piece> {
                 }
             }
         }
+        "velvet" -> {
+            val count = 12
+            val sw = w / count
+            repeat(count) { c ->
+                pieces += piece(c, listOf(Offset(c * sw, 0f), Offset((c + 1) * sw + 1, 0f), Offset((c + 1) * sw + 1, h), Offset(c * sw, h)))
+            }
+        }
         "villain" -> {
             val cols = 4
             val cw = w / cols
@@ -81,7 +96,7 @@ internal fun showPieces(id: String, w: Float, h: Float): List<Piece> {
             }
         }
         else -> {
-            val cols = if (id == "queen") 5 else 6
+            val cols = if (id == "queen" || id == "cloud") 5 else 6
             val cw = w / cols
             val rows = ceil(h / cw).toInt().coerceAtLeast(1)
             val ch = h / rows
@@ -105,11 +120,16 @@ internal fun showPose(id: String, phase: Float, piece: Piece, count: Int, w: Flo
         "villain" -> far
         "queen" -> 1f - far
         "angel" -> home.y / h
+        "velvet" -> 1f - abs(away.x) / centre.x
+        "venom" -> 1f - home.y / h
+        "cloud" -> 1f - home.x / w
         else -> piece.a
     }.coerceIn(0f, 1f)
     val come = when (id) {
         "villain", "queen" -> far
-        "cyber" -> home.y / h
+        "cyber", "venom" -> home.y / h
+        "disco" -> far
+        "velvet" -> home.x / w
         "angel" -> 1f - home.y / h
         else -> piece.b
     }.coerceIn(0f, 1f)
@@ -149,6 +169,41 @@ internal fun showPose(id: String, phase: Float, piece: Piece, count: Int, w: Flo
             val drift = Offset(sin(phase * TAU * 3 + piece.b * TAU) * w * .18f, -h * (.35f + .25f * piece.b))
             Pose(mix(lift, drift, w2) * k, sway * 40f * k, 1f - .2f * k, 1f - .35f * k, morph)
         }
+        // Mirror ball: facets whirl outwards, then spiral back in the other direction.
+        "disco" -> {
+            fun whirl(angle: Float, reach: Float) = Offset(
+                away.x * cos(angle) - away.y * sin(angle), away.x * sin(angle) + away.y * cos(angle)) * reach - away
+            val burst = whirl(2.2f * k, 1f + .7f * k)
+            val spiral = whirl(-4f * k, 1f - .55f * k)
+            Pose(mix(burst, spiral, w2), (if (piece.index % 2 == 0) 180f else -180f) * k, 1f - .3f * k, 1f, morph)
+        }
+        // Bubbles swell and pop, then blow up again from nothing, in their place.
+        "y2k" -> {
+            val float = Offset(sway * w * .03f, -h * .05f) * k
+            val popped = (1f + .5f * k) + ((1f - .97f * k) - (1f + .5f * k)) * w2
+            val fading = (1f - k) + ((1f - .25f * k) - (1f - k)) * w2
+            Pose(float * (1f - w2), 0f, popped, fading, morph)
+        }
+        // The curtain parts and gathers into folds, then the cloth drops back from above.
+        "velvet" -> {
+            val side = if (home.x < centre.x) home.x * .14f else w - (w - home.x) * .14f
+            val folded = Offset(side - home.x, 0f)
+            val hung = Offset(0f, -h * 1.02f)
+            Pose(mix(folded, hung, w2) * k)
+        }
+        // The picture drips away, then climbs back as swaying tentacles.
+        "venom" -> {
+            val drip = Offset(sway * w * .015f, h - home.y + h * .08f * piece.a)
+            val wave = sin(phase * TAU * 3 + home.x / w * 9f + home.y / h * 6f)
+            val tentacle = Offset(wave * w * .14f, h - home.y * .4f)
+            Pose(mix(drip, tentacle, w2) * k, wave * 25f * k * w2, 1f - .25f * k, 1f, morph)
+        }
+        // The wind carries the clouds off, then they condense again from all around.
+        "cloud" -> {
+            val wind = Offset(w * (.5f + .5f * piece.a), -h * .05f * piece.b + sway * h * .015f)
+            val mist = away * .55f + Offset(sway * w * .05f, sin(phase * TAU * 3 + piece.b * TAU) * h * .03f)
+            Pose(mix(wind, mist, w2) * k, 0f, 1f + .7f * k, 1f - .92f * k, morph)
+        }
         // Digital fault: strips jump by steps, then a scan line prints them back from top to bottom.
         else -> {
             val step = floor(phase * 90f).toInt()
@@ -157,6 +212,42 @@ internal fun showPose(id: String, phase: Float, piece: Piece, count: Int, w: Flo
             val queued = Offset(if (piece.index % 2 == 0) -w * .18f else w * .18f, 0f)
             Pose(mix(glitch, queued, w2) * k, 0f, 1f, 1f - k * (.25f + .75f * w2))
         }
+    }
+}
+
+/** The finish of a flying piece: glass edge, rainbow tint, mirror flash, bubble shine, fold shadow... */
+private fun DrawScope.decorate(id: String, phase: Float, piece: Piece, pose: Pose, path: Path, half: Float, flying: Float, accent: Color) {
+    val edge = flying * pose.alpha
+    fun outline(colour: Color, width: Float = 2f) = drawPath(path, colour.copy(alpha = edge), style = Stroke(width * density))
+    when (id) {
+        "survivor" -> {
+            // Hearts take the colours of the rainbow while they are in the air.
+            val colour = Color.hsv((piece.index % 6) * 55f, .85f, 1f)
+            drawPath(path, colour.copy(alpha = .38f * flying))
+            outline(colour)
+        }
+        "disco" -> {
+            val flash = max(0f, sin(phase * TAU * 9 + piece.a * TAU)).pow(6)
+            drawPath(path, Color.hsv((piece.b * 360f + phase * 720f) % 360f, .6f, 1f, .28f * flying))
+            drawPath(path, Color.White.copy(alpha = .75f * flash * flying))
+            outline(Color.White, 1f)
+        }
+        "y2k" -> {
+            val r = half * 1.2f
+            drawCircle(Color.White.copy(alpha = .7f * edge), r, piece.home, style = Stroke(1.5f * density))
+            drawCircle(Color.White.copy(alpha = .9f * edge), r * .18f, piece.home + Offset(-r * .42f, -r * .42f))
+        }
+        "velvet" -> drawPath(path, Brush.horizontalGradient(
+            listOf(Color.Black.copy(alpha = .75f * flying), accent.copy(alpha = .12f * flying), Color.Black.copy(alpha = .55f * flying)),
+            startX = piece.home.x - half, endX = piece.home.x + half,
+        ))
+        "venom" -> {
+            drawPath(path, accent.copy(alpha = .22f * flying))
+            drawLine(accent.copy(alpha = .7f * edge), piece.home, piece.home + Offset(0f, -half * 2.4f), strokeWidth = half * .22f, cap = StrokeCap.Round)
+            outline(accent)
+        }
+        "cloud" -> drawPath(path, Color.White.copy(alpha = .3f * flying * (.3f + .7f * pose.alpha)))
+        else -> outline(accent, if (id == "villain") 1f else 2f)
     }
 }
 
@@ -190,12 +281,7 @@ internal fun DrawScope.drawShow(
             }) {
                 clipPath(path) { drawImage(bitmap, dstOffset = dstAt, dstSize = dstSize, alpha = pose.alpha) }
                 val flying = max(pose.morph, (pose.move.getDistance() / (size.width * .08f)).coerceAtMost(1f))
-                if (flying > .02f) {
-                    // Hearts take the colours of the rainbow while they are in the air.
-                    val colour = if (id == "survivor") Color.hsv((piece.index % 6) * 55f, .85f, 1f) else accent
-                    if (id == "survivor") drawPath(path, colour.copy(alpha = .38f * flying))
-                    drawPath(path, colour.copy(alpha = flying * pose.alpha), style = Stroke((if (id == "villain") 1f else 2f) * density))
-                }
+                if (flying > .02f) decorate(id, phase, piece, pose, path, half, flying, accent)
             }
         }
     }
@@ -221,6 +307,17 @@ internal fun DrawScope.drawShow(
         val y = size.height * ((phase - .66f) / .24f).coerceIn(0f, 1f)
         drawLine(accent.copy(alpha = .35f), Offset(0f, y), Offset(size.width, y), strokeWidth = 14f * density)
         drawLine(Color.White, Offset(0f, y), Offset(size.width, y), strokeWidth = 2f * density)
+    }
+    if (id == "y2k" && phase > .28f && phase < .55f) {
+        // Droplets thrown by each popping bubble.
+        pieces.forEach { piece ->
+            val pop = ((phase - .34f - piece.a * .10f) / .07f)
+            if (pop > 0f && pop < 1f) repeat(6) { n ->
+                val dir = Offset(cos(n * TAU / 6), sin(n * TAU / 6))
+                val reach = size.width / 12 * (.7f + pop)
+                drawLine(Color.White.copy(alpha = 1f - pop), piece.home + dir * reach, piece.home + dir * (reach * 1.3f), strokeWidth = 2f * density)
+            }
+        }
     }
     if (id == "queen" && phase > .80f && phase < .98f) {
         // A last glint crosses the finished jewel.
