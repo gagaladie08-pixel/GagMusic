@@ -42,7 +42,7 @@ object ClipParser {
     private val versionStart = Regex(
         "(?i)\\b(\\[?#?\\d{4}\\s*mama|band live|live\\s+(from|at|on|in|performance|version)\\b|live\\s*@|live$|dance practice|" +
             "dance performance|performance\\s+(video|ver)|performance$|special\\s+(clip|video)|orchestral|acoustic|" +
-            "a ?cappella|show!|mama ver|[\\p{L}\\p{N}#]+ ver\\b|sped up|slowed|remix|music ?core|inkigayo|m ?countdown|music bank|show champion|sbs|visualizer|lyric video)",
+            "live lounge|a ?cappella|show!|mama ver|[\\p{L}\\p{N}#]+ ver\\b|sped up|slowed|remix|music ?core|inkigayo|m ?countdown|music bank|show champion|sbs|visualizer|lyric video)",
     )
     private val other = Regex("(?i)\\b(remix|orchestral|acoustic|a ?cappella|sped up|slowed)\\b")
     private val featuring = Regex("(?i)\\b(feat|ft)\\b\\.?\\s*")

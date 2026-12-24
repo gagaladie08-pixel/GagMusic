@@ -108,6 +108,6 @@ class ClipNames(private val context: Context) {
     private companion object {
         const val SEPARATOR = "\u001F"
         /** Raise when the reading rules change, to read every name again. */
-        const val RULES = 1
+        const val RULES = 2
     }
 }

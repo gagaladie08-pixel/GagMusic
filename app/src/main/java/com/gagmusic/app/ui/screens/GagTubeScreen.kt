@@ -36,6 +36,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -62,6 +63,8 @@ private fun canReadVideos(context: Context): Boolean {
 /** Android 14 can share only the videos the user picked, possibly none. */
 private fun isPartial(context: Context): Boolean =
     Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, videoPermission) != PackageManager.PERMISSION_GRANTED
+
+private const val RECENT_COUNT = 30
 
 private enum class TubeTab(val label: String) { HOME("Accueil"), CLIPS("Clips"), ARTISTS("Artistes"), VIDEO("Vidéo"), SETTINGS("Paramètres") }
 private enum class ClipSort(val label: String) { DATE("Date"), TITLE("Titre"), ARTIST("Artiste"), VIEWS("Vues") }
@@ -292,10 +295,20 @@ private fun TubeHome(clips: List<Clip>, actions: ClipActions) {
         1 -> clips.filter { it.type == ClipType.MV }
         2 -> clips.filter { it.type == ClipType.LIVE }
         3 -> clips.filter { it.type == ClipType.DANCE }
+        // The list is newest first.
+        4 -> clips.take(RECENT_COUNT)
         else -> clips
     }
     Column {
-        ChipRow(listOf("Tout", "MV", "Live", "Dance"), filter) { filter = it }
+        // The filters share the whole width.
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            listOf("Tout", "MV", "Live", "Dance", "Récents").forEachIndexed { index, label ->
+                FilterChip(
+                    selected = index == filter, onClick = { filter = index }, modifier = Modifier.weight(1f),
+                    label = { Text(label, Modifier.fillMaxWidth(), textAlign = TextAlign.Center, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium) },
+                )
+            }
+        }
         if (shown.isEmpty()) EmptyState("Rien ici", "Aucun clip à afficher.", Icons.Outlined.OndemandVideo)
         LazyVerticalGrid(GridCells.Fixed(1), Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             items(shown, key = { it.video.id }) { clip -> ClipCard(clip, actions, Modifier.clickable { actions.play(shown, clip) }) }

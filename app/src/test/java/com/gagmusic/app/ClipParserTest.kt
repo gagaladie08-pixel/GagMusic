@@ -66,6 +66,12 @@ class ClipParserTest {
         assertTrue(parse("aespa, Unknown Sound - Goals.mp4").review)
     }
 
+    @Test fun `a live lounge is a live of the song`() {
+        val clip = parse("Zara Larsson - Never Forget You Live Lounge.mp4")
+        assertEquals("Never Forget You", clip.statsTitle)
+        assertEquals(com.gagmusic.app.data.ClipType.LIVE, com.gagmusic.app.data.clipType(clip.version))
+    }
+
     @Test fun `an unknown artist is left to the user`() {
         assertTrue(parse("Somebody - Something.mp4").review)
     }
