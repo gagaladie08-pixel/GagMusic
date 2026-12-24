@@ -1,5 +1,6 @@
 package com.gagmusic.app.ui.screens
 
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -93,7 +94,7 @@ fun HomeScreen(tracks: List<Track>, data: LocalData, vm: MainViewModel, onStats:
             }
         }
         item { SectionHeader("Écoutes récentes", "Les 3 derniers jours · écoutes validées", "Historique", onHistory) }
-        if (recent.isEmpty()) item { Notice("Une écoute apparaît après une minute réellement jouée. Pas d’historique inventé, pas de suivi en ligne.") }
+        if (recent.isEmpty()) item { Notice("Une écoute apparaît après la durée choisie dans les Réglages. Pas d’historique inventé, pas de suivi en ligne.") }
         else item { TrackCarousel(recent, vm) }
         item { SectionHeader("Ajoutés récemment", "Votre musique, juste arrivée", "Tout voir", onLibrary) }
         if (added.isEmpty()) item { EmptyState("Aucun morceau local", "Copiez votre musique sur le téléphone, puis revenez ici. Les fichiers de 60 secondes ou plus sont admis.") }
@@ -125,8 +126,11 @@ private fun TrackCarousel(tracks: List<Track>, vm: MainViewModel) {
             Column(Modifier.width(142.dp).clickable { vm.play(tracks, track) }) {
                 Artwork(track.artwork, track.title, Modifier.fillMaxWidth().aspectRatio(1f))
                 Spacer(Modifier.height(9.dp))
-                Text(track.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                Text(track.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text(track.title, modifier = Modifier.titleMarquee(), style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    LyricBadge(track.id)
+                    Text(track.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
             }
         }
     }

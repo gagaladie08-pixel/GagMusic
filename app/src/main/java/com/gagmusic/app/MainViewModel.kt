@@ -1,5 +1,7 @@
 package com.gagmusic.app
 
+import com.gagmusic.app.playback.queueRestoredOrder
+import com.gagmusic.app.playback.queueShuffledOrder
 import android.app.Application
 import android.content.ComponentName
 import android.net.ConnectivityManager
@@ -89,6 +91,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
     val remoteImages = app.remoteImages
     val translation = app.translation
+    private val _smartQueue = MutableStateFlow(false)
+    val smartQueueState = _smartQueue.asStateFlow()
     private val _playback = MutableStateFlow(PlaybackUi())
     val playback = _playback.asStateFlow()
     /** Coarse shell state prevents whole-app recomposition on every progress frame. */
@@ -211,6 +215,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun updatePlayer() {
         val c = controller ?: return
         val currentId = c.currentMediaItem?.mediaId
+        // A restored queue must remember that it came from a smart list.
+        c.currentMediaItem?.mediaMetadata?.extras?.getString(SOURCE_PLAYLIST)?.let { id ->
+            if (repository.data.value.playlists.any { it.id == id && it.isSmart }) _smartQueue.value = true
+        }
         _playback.value = PlaybackUi(true, _smartQueue.value, currentId, c.isPlaying, c.currentPosition.coerceAtLeast(0), c.duration.coerceAtLeast(0), (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId }, c.currentMediaItemIndex.coerceAtLeast(0), storedRepeat(), storedTimes(),
             RepeatProgress.label(repeatPreferences, currentId), c.currentMediaItem?.mediaMetadata?.extras?.getString(SOURCE_PLAYLIST))
     }
@@ -248,7 +256,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val list = eligible(tracks)
         if (list.isEmpty()) return message("Aucun morceau disponible dans cette sélection.")
         val index = list.indexOfFirst { it.id == selected?.id }.coerceAtLeast(0)
-        c.setMediaItems(list.map { item(it, sourcePlaylist) }, index, 0)
+        val random = shuffled && selected == null
+        c.setMediaItems(list.map { item(it, sourcePlaylist) }, if (random) list.indices.random() else index, 0)
+        queueStore.original = null
         // Shuffle is a mode, not a one-shot list copy: the original order stays
         // recoverable and the transport button can show that shuffle is on.
         // A smart playlist's order is the order its rules produced. Shuffle is refused there,
@@ -260,9 +270,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         else if (smartSource && storedRepeat() == RepeatMode.SHUFFLE) storeRepeat(RepeatMode.OFF)
         val state = RepeatCycle.toPlayer(storedRepeat())
         c.repeatMode = state.mediaRepeatMode
-        c.shuffleModeEnabled = state.shuffle
+        c.shuffleModeEnabled = false
+        applyShuffle(c, state.shuffle)
         c.prepare(); c.play(); updatePlayer()
-        _playerOpenRequests.value = PlayerOpenRequest(java.util.UUID.randomUUID().toString(), list[index].id)
+        _playerOpenRequests.value = PlayerOpenRequest(java.util.UUID.randomUUID().toString(), c.currentMediaItem?.mediaId ?: list[index].id)
+    }
+
+    /** Shuffle rewrites the queue itself, so what the sheet shows is what will be played. */
+    private fun applyShuffle(c: Player, on: Boolean) {
+        val original = queueStore.original
+        if (on == (original != null) || c.mediaItemCount < 2) return
+        val ids = (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId }
+        val current = c.currentMediaItemIndex
+        val order = if (original == null) queueShuffledOrder(ids.size, current) else queueRestoredOrder(ids, original)
+        queueStore.original = if (on) ids else null
+        val items = order.map { c.getMediaItemAt(it) }
+        val at = order.indexOf(current)
+        // The playing item is never removed, so the sound does not cut.
+        c.removeMediaItems(current + 1, c.mediaItemCount)
+        c.removeMediaItems(0, current)
+        c.addMediaItems(0, items.subList(0, at))
+        c.addMediaItems(items.subList(at + 1, items.size))
     }
     fun next(tracks: List<Track>) {
         val c = controller ?: return
@@ -279,11 +307,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (c.mediaItemCount == 0) {
             c.setMediaItems(incoming.map { item(it, null) }); c.prepare(); c.pause()
         } else {
-            val insertAt = c.currentMediaItemIndex + 1
-            val ids = incoming.map { it.id }.toSet()
+            val playing = c.currentMediaItem?.mediaId
+            val added = incoming.filter { it.id != playing }
+            if (added.isEmpty()) return message("Ce titre est déjà en cours.")
+            val ids = added.map { it.id }.toSet()
             val source = c.currentMediaItem?.mediaMetadata?.extras?.getString(SOURCE_PLAYLIST)
-            for (i in c.mediaItemCount - 1 downTo insertAt) if (c.getMediaItemAt(i).mediaId in ids) c.removeMediaItem(i)
-            c.addMediaItems(insertAt, incoming.map { item(it, source) })
+            // Already played or still to come, a row is moved, never duplicated.
+            for (i in c.mediaItemCount - 1 downTo 0) if (i != c.currentMediaItemIndex && c.getMediaItemAt(i).mediaId in ids) c.removeMediaItem(i)
+            c.addMediaItems(c.currentMediaItemIndex + 1, added.map { item(it, source) })
         }
         updatePlayer(); message("${incoming.size} morceau(x) programmé(s) ensuite")
     }
@@ -362,6 +393,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         c.seekTo(index, 0)
         updatePlayer()
     }
+    private val queueStore by lazy { com.gagmusic.app.playback.QueueStore(getApplication<Application>()) }
     private val repeatPreferences get() = getApplication<Application>().getSharedPreferences("gagmusic_playback", 0)
     /** Read from preferences every time: the service may have changed it meanwhile. */
     private fun storedRepeat(): RepeatMode =
@@ -370,8 +402,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // True while the queue was built from a smart playlist: the mode panel must not offer
     // Aléatoire there, and no other screen may smuggle it in.
-    private val _smartQueue = MutableStateFlow(false)
-    val smartQueueState = _smartQueue.asStateFlow()
     private fun storedTimes(): Int = repeatPreferences.getInt("repeat_times", 3).coerceIn(2, 99)
     private fun storeTimes(value: Int) { repeatPreferences.edit().putInt("repeat_times", value.coerceIn(2, 99)).apply() }
 
@@ -380,7 +410,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (_smartQueue.value && mode == RepeatMode.SHUFFLE) return
         storeRepeat(mode)
         val state = RepeatCycle.toPlayer(mode)
-        controller?.let { it.repeatMode = state.mediaRepeatMode; it.shuffleModeEnabled = state.shuffle }
+        controller?.let { it.repeatMode = state.mediaRepeatMode; it.shuffleModeEnabled = false; if (!sandboxMode.value) applyShuffle(it, state.shuffle) }
         sandbox.setShuffle(state.shuffle)
         sandbox.setRepeat(state.mediaRepeatMode)
         if (sandboxMode.value) updateSandbox() else updatePlayer()

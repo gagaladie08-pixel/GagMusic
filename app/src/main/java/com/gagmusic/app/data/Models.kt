@@ -190,3 +190,6 @@ fun totalDurationLabel(ms: Long): String {
     val minutes = ms.coerceAtLeast(0) / 60_000
     return if (minutes >= 60) "${minutes / 60} h ${minutes % 60} min" else "$minutes min"
 }
+
+/** A download folder is where a file sits, not an album: never shown or listed as one. */
+val Track.shownAlbum: String get() = if (album.trim().lowercase() in setOf("download", "downloads")) "" else album

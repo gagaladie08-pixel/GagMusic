@@ -159,9 +159,9 @@ fun MiniPlayer(
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f).clickable(onClick = onOpen)) {
-                        Text(track.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(track.title, modifier = Modifier.titleMarquee(), style = MaterialTheme.typography.titleSmall, maxLines = 1)
                         Text(
-                            if (track.album.isBlank()) track.artist else "${track.artist} · ${track.album}",
+                            if (track.shownAlbum.isBlank()) track.artist else "${track.artist} · ${track.shownAlbum}",
                             style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             color = universe.text.copy(alpha = .78f),
                         )

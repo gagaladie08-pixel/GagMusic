@@ -31,8 +31,8 @@ object AlphabetIndex {
     }
 
     /** Buckets present in [tracks], in display order: digits/punctuation first, then A→Z. */
-    fun buckets(tracks: List<Track>): List<String> =
-        tracks.map { bucketOf(it.title) }.distinct()
+    fun buckets(tracks: List<Track>, key: (Track) -> String = { it.title }): List<String> =
+        tracks.map { bucketOf(key(it)) }.distinct()
             .sortedWith(compareBy({ it != "#" }, { it }))
 
     /**
@@ -40,6 +40,6 @@ object AlphabetIndex {
      * Used by the rail to scroll; returning null instead of 0 prevents a tap on a dead
      * letter from silently sending the list back to the top.
      */
-    fun positionOf(tracks: List<Track>, bucket: String): Int? =
-        tracks.indexOfFirst { bucketOf(it.title) == bucket }.takeIf { it >= 0 }
+    fun positionOf(tracks: List<Track>, bucket: String, key: (Track) -> String = { it.title }): Int? =
+        tracks.indexOfFirst { bucketOf(key(it)) == bucket }.takeIf { it >= 0 }
 }

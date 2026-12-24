@@ -46,11 +46,25 @@ class GagApplication : com.novastats.app.NovaStatsApp() {
     /** What GagMusic reads back from Stats: listens, artist figures and photographs. Null until first read. */
     val insights: StateFlow<StatsInsights?> = _insights
 
-    /** GagMusic owns each listen; the Stats tab receives them here, with no notification listening involved. */
+    /** Stats records by itself, straight from the player: see PlaybackService. */
+    val statsRecorder by lazy { com.novastats.app.HostRecorder(this) }
+
+    /**
+     * Listens older than this were counted only in GagMusic's log and are still copied from it.
+     * Newer ones are recorded by Stats itself, so copying them too would count them twice.
+     */
+    private val directSince: Long by lazy {
+        val preferences = getSharedPreferences("gagmusic_stats", MODE_PRIVATE)
+        preferences.getLong("direct_since", 0L).takeIf { it > 0L }
+            ?: System.currentTimeMillis().also { preferences.edit().putLong("direct_since", it).apply() }
+    }
+
+    /** No notification listening is involved: Stats is fed by GagMusic's own player. */
     override fun onCreate() {
         // Before Nova starts: GagMusic is the only source of listens, so Stats detects nothing.
         com.novastats.app.NovaHost.embedded = true
         super.onCreate()
+        val cutover = directSince
         linkThemes()
         applicationScope.launch(Dispatchers.IO) {
             combine(com.novastats.app.HostStats.observe(this@GagApplication), repository.library) { listening, library ->
@@ -59,8 +73,13 @@ class GagApplication : com.novastats.app.NovaStatsApp() {
                 runCatching { StatsInsights.build(listening, tracks) }.onSuccess { _insights.value = it }
             }
         }
+        // Runs at each start: idempotent, and catches songs whose length became known since.
         applicationScope.launch(Dispatchers.IO) {
-            combine(repository.data, repository.trackById) { local, tracks -> StatsBridge.toStatsEvents(local.events, tracks) }
+            val estimated = runCatching { database.scrobbleDao().estimateHostDurations() }.getOrDefault(0)
+            if (estimated > 0) runCatching { rebuilder.rebuildAll(fullBillboard = true) }
+        }
+        applicationScope.launch(Dispatchers.IO) {
+            combine(repository.data, repository.trackById) { local, tracks -> StatsBridge.toStatsEvents(local.events.filter { it.at < cutover }, tracks) }
                 .distinctUntilChanged()
                 .collect { events ->
                     if (events.isEmpty()) return@collect

@@ -2,6 +2,10 @@
 
 package com.gagmusic.app.ui.screens
 
+import com.gagmusic.app.ui.components.titleMarquee
+import com.gagmusic.app.data.shownAlbum
+import androidx.compose.foundation.layout.Row
+import com.gagmusic.app.ui.components.LyricBadge
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode as AnimationRepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -117,7 +121,7 @@ fun QueueSheet(
         if (currentIndex !in durations.indices) 0L
         else (durations[currentIndex] - positionMs).coerceAtLeast(0) + durations.drop(currentIndex + 1).sumOf { it }
     }
-    val albums = remember(queue, byId) { queue.mapNotNull { byId[it]?.albumKey }.distinct().size }
+    val albums = remember(queue, byId) { queue.mapNotNull { byId[it]?.takeIf { t -> t.shownAlbum.isNotEmpty() }?.albumKey }.distinct().size }
     val duplicates = remember(queue, currentIndex) { queueDuplicateIndices(queue, currentIndex) }
 
     var searching by rememberSaveable { mutableStateOf(false) }
@@ -409,8 +413,8 @@ private fun QueueRow(
             .fillMaxWidth()
             .then(if (picked) Modifier.shadow(10.dp, RoundedCornerShape(10.dp)) else Modifier)
             .graphicsLayer { translationX = offset; translationY = dragTranslation }
-            .pointerInput(token, isPicked) {
-                if (isPicked) return@pointerInput
+            // Keyed by token only: a key that changes on pick-up would cancel the drag it just started.
+            .pointerInput(token) {
                 // Reorder owns the vertical axis after a long press; a plain scroll is not
                 // consumed here, so the list keeps scrolling normally.
                 detectDragGesturesAfterLongPress(
@@ -420,8 +424,7 @@ private fun QueueRow(
                     onDragCancel = { cancel() },
                 )
             }
-            .pointerInput(token, isPicked) {
-                if (isPicked) return@pointerInput
+            .pointerInput(token) {
                 detectHorizontalDragGestures(
                     onDragStart = { if (revealed != 0) { offset = 0f; revealed = 0 } },
                     onDragEnd = {
@@ -511,9 +514,10 @@ private fun QueueRow(
                     highlight(track?.title ?: "Titre indisponible", query),
                     style = MaterialTheme.typography.titleSmall,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.titleMarquee(),
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    track?.let { LyricBadge(it.id) }
                     Text(
                         highlight(track?.artist.orEmpty(), query),
                         style = MaterialTheme.typography.bodySmall,

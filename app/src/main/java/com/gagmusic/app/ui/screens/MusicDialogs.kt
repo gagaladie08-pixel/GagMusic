@@ -45,7 +45,7 @@ fun TrackMenu(track: Track, inPlaylist: Boolean, vm: MainViewModel, onDismiss: (
                 item { MenuItem("Chercher une pochette pour l’affichage", Icons.Outlined.ImageSearch) { onDismiss(); onCover() } }
                 item { MenuItem("Lire ensuite", Icons.Outlined.QueueMusic) { vm.next(listOf(track)); onDismiss() } }
                 item { MenuItem("Ajouter à une playlist", Icons.Outlined.PlaylistAdd) { onDismiss(); onAdd() } }
-                item { MenuItem("Aller dans l’album", Icons.Outlined.Album) { onDismiss(); onAlbum() } }
+                if (track.shownAlbum.isNotEmpty()) item { MenuItem("Aller dans l’album", Icons.Outlined.Album) { onDismiss(); onAlbum() } }
                 item { MenuItem("Aller dans l’artiste", Icons.Outlined.PersonOutline) { onDismiss(); onArtist() } }
                 item { MenuItem("Corriger les artistes de ce morceau", Icons.Outlined.PeopleOutline, tag = "menu_artist_credits") { onDismiss(); onCorrectArtists() } }
                 item { MenuItem("Cacher dans toute l’application", Icons.Outlined.VisibilityOff) { vm.hide(listOf(track)); onDismiss() } }
@@ -103,7 +103,7 @@ fun TrackInfoDialog(track: Track, onDismiss: () -> Unit) {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             Artwork(track.artwork, track.title, Modifier.size(92.dp))
             Spacer(Modifier.height(16.dp))
-            listOf("Titre" to track.title, "Artiste" to track.artist, "Album" to track.album, "Durée" to if (track.pending) "Durée inconnue · en attente" else durationLabel(track.durationMs), "Année musicale" to track.year.takeIf { it > 0 }?.toString().orEmpty().ifBlank { "Non renseignée" }, "Piste" to track.number.takeIf { it > 0 }?.toString().orEmpty().ifBlank { "Non renseignée" }, "Fichier" to track.fileName, "Format" to track.mimeType, "Taille" to "%.2f Mo".format(track.size / 1_000_000.0), "Ajout dans l’index Android" to java.time.Instant.ofEpochMilli(track.dateAdded).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString(), "URI locale" to track.id).forEach { (label, value) ->
+            listOf("Titre" to track.title, "Artiste" to track.artist, "Album" to track.shownAlbum.ifBlank { "Non renseigné" }, "Durée" to if (track.pending) "Durée inconnue · en attente" else durationLabel(track.durationMs), "Année musicale" to track.year.takeIf { it > 0 }?.toString().orEmpty().ifBlank { "Non renseignée" }, "Piste" to track.number.takeIf { it > 0 }?.toString().orEmpty().ifBlank { "Non renseignée" }, "Fichier" to track.fileName, "Format" to track.mimeType, "Taille" to "%.2f Mo".format(track.size / 1_000_000.0), "Ajout dans l’index Android" to java.time.Instant.ofEpochMilli(track.dateAdded).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString(), "URI locale" to track.id).forEach { (label, value) ->
                 Text(label, style = MaterialTheme.typography.labelMedium); Text(value, style = MaterialTheme.typography.bodyMedium); Spacer(Modifier.height(10.dp))
             }
         }

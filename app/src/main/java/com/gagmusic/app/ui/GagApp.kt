@@ -1,6 +1,7 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package com.gagmusic.app.ui
 
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.clip
 import androidx.activity.compose.BackHandler
@@ -183,7 +184,11 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
     }
     val insights by (LocalContext.current.applicationContext as com.gagmusic.app.GagApplication).insights.collectAsStateWithLifecycle()
     GagTheme(settings.universe, settings.effects) {
-        androidx.compose.runtime.CompositionLocalProvider(com.gagmusic.app.ui.components.LocalStatsInsights provides insights) {
+        val badges by androidx.compose.runtime.produceState(emptyMap<String, Boolean>(), library.tracks, data.lyrics, data.automaticLyrics) {
+            value = withContext(Dispatchers.Default) { com.gagmusic.app.ui.components.lyricBadges(library.tracks, data) }
+        }
+        androidx.compose.runtime.CompositionLocalProvider(com.gagmusic.app.ui.components.LocalStatsInsights provides insights,
+            com.gagmusic.app.ui.components.LocalLyricBadges provides badges) {
         Box(Modifier.fillMaxSize().testTag("app_window")) {
             UniverseBackdrop(novaAmbience = true)
             Scaffold(modifier = if (playerOpen && current != null) Modifier.clearAndSetSemantics {} else Modifier,
@@ -331,14 +336,26 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
         // list of gestures to learn. A long press on the cover is the smallest possible door.
         if (miniQueue) ModalBottomSheet(onDismissRequest = { miniQueue = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             val all = playable.associateBy { it.id }
+            val undoHost = remember { SnackbarHostState() }
+            val undoScope = androidx.compose.runtime.rememberCoroutineScope()
+            Box {
             QueueSheet(
                 queue = playback.queue, currentIndex = playback.index, byId = all,
                 positionMs = playback.position, repeatProgress = playback.repeatProgress,
                 onJump = { vm.jumpTo(it) }, onMove = { from, to -> vm.moveInQueue(from, to) },
                 onPlayNext = { index -> playback.queue.getOrNull(index)?.let { id -> all[id]?.let { vm.next(listOf(it)) } } },
-                onRemove = { vm.removeFromQueue(it) }, onCleanDuplicates = { vm.removeQueueDuplicates() },
+                onRemove = { index ->
+                    vm.removeFromQueue(index)?.let { (item, at) ->
+                        undoScope.launch {
+                            val result = undoHost.showSnackbar("Titre retiré de la file", "Annuler", duration = androidx.compose.material3.SnackbarDuration.Long)
+                            if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) vm.restoreToQueue(item, at)
+                        }
+                    }
+                }, onCleanDuplicates = { vm.removeQueueDuplicates() },
                 onDismiss = { miniQueue = false },
             )
+            SnackbarHost(undoHost, Modifier.align(Alignment.BottomCenter))
+            }
         }
         menuTrack?.let { track -> TrackMenu(track, tab == 4 && playlistId != null, vm, { menuTrack = null }, { infoTrack = track }, { addTracks = listOf(track) }, { val matches = artists.filter { group -> group.tracks.any { it.id == track.id } }; if (matches.size == 1) openArtist(matches.single().id) else artistChoiceTrack = track }, { openAlbum(albums.firstOrNull { it.containsTrack(track.id) }?.id ?: track.albumKey) }, { deleteTracks = listOf(track) }, { playlistId?.let { removeTrack = it to track.id } }, onOnlineLyrics = { enrichment = EnrichmentRequest(EnrichmentMode.LYRICS, track) }, onCatalog = { enrichment = EnrichmentRequest(EnrichmentMode.CATALOG, track) }, onCover = { enrichment = EnrichmentRequest(EnrichmentMode.COVERS, track) },
             hasLyrics = lyricsFor(track.id).original.isNotBlank(), onTranslateLyrics = { enrichment = EnrichmentRequest(EnrichmentMode.TRANSLATE, track) },

@@ -68,6 +68,8 @@ class PlaybackService : MediaSessionService() {
     private val preferences: SharedPreferences by lazy { getSharedPreferences("gagmusic_playback", 0) }
     private var repeatMode: RepeatMode = RepeatMode.OFF
     private var repeatTimes: Int = 3
+    private val queueStore by lazy { QueueStore(this) }
+    private var placeSavedAt = 0L
     private var repeatCounter: RepeatTimesCounter? = null
     private var counterTrackId: String? = null
     private fun refreshRepeatSetting() {
@@ -80,6 +82,10 @@ class PlaybackService : MediaSessionService() {
         override fun run() {
             sample()
             publishAmbient()
+            if (player.isPlaying && SystemClock.elapsedRealtime() - placeSavedAt >= 5_000L) {
+                placeSavedAt = SystemClock.elapsedRealtime()
+                queueStore.savePlace(player)
+            }
             handler.postDelayed(this, 200)
         }
     }
@@ -113,14 +119,60 @@ class PlaybackService : MediaSessionService() {
             ),
         )
     }
+    /** The single threshold shared by GagMusic and Stats. */
+    private var thresholdSec = 30
+    private fun applyThreshold() {
+        val duration = player.currentMediaItem?.mediaMetadata?.extras?.getLong("duration_ms")?.takeIf { it > 0 }
+            ?: player.duration.coerceAtLeast(0)
+        counter.thresholdMs = listenThresholdMs(thresholdSec, duration)
+    }
+    /** The Stats side of the current passage, once validated. */
+    private var statsListen: com.novastats.app.HostRecorder.Listen? = null
+    private var passageStartedAt: Long? = null
+    private var statsSavedAt = 0L
+
+    private fun validateListen(id: String) {
+        repository.recordListen(id)
+        val track = repository.trackById.value[id] ?: return
+        val now = System.currentTimeMillis()
+        statsListen = app.statsRecorder.record(
+            com.novastats.app.HostPlay(
+                title = track.title,
+                artist = track.artist,
+                album = track.album.takeIf(String::isNotBlank),
+                durationMs = track.durationMs,
+                albumArtist = track.catalogAlbumArtist,
+                startedAt = passageStartedAt ?: now,
+                validatedAt = now,
+            ),
+            counter.playedMs,
+        )
+    }
+    private fun saveListenedTime(ended: Boolean = false) {
+        val listen = statsListen ?: return
+        statsSavedAt = SystemClock.elapsedRealtime()
+        app.statsRecorder.update(listen, counter.playedMs, if (ended) System.currentTimeMillis() else null)
+    }
+    /** Writes the final time of the passage being left. Call before the counter is reset. */
+    private fun closePassage() {
+        saveListenedTime(ended = true)
+        statsListen = null
+        passageStartedAt = null
+    }
     private fun sample(position: Long = player.currentPosition, playing: Boolean = player.isPlaying) {
         val id = player.currentMediaItem?.mediaId ?: return
+        if (id == passageId) applyThreshold()
         if (id != passageId) {
+            closePassage()
             passageId = id
+            applyThreshold()
             counter.newPassage(position, SystemClock.elapsedRealtime(), playing, player.playbackParameters.speed)
         } else if (counter.sample(position, SystemClock.elapsedRealtime(), playing, player.playbackParameters.speed)) {
-            repository.recordListen(id)
+            validateListen(id)
         }
+        if (playing && passageStartedAt == null) passageStartedAt = System.currentTimeMillis()
+        // Saved regularly and on pause, so little is lost if Android stops the process.
+        if ((lastPlaying && !playing) || SystemClock.elapsedRealtime() - statsSavedAt >= 10_000L) saveListenedTime()
         lastPlaying = playing
     }
     private fun publishLyricsRequest() {
@@ -236,6 +288,7 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         refreshRepeatSetting()
+        scope.launch { app.settings.thresholdSec.collect { thresholdSec = it } }
         // Not exported, and only accepted from our own package: the visibility of a private
         // screen is not something another application may claim to know.
         // Android 13 introduced an explicit "this listener is private" flag. ContextCompat
@@ -256,7 +309,12 @@ class PlaybackService : MediaSessionService() {
             setHandleAudioBecomingNoisy(true)
             setWakeMode(C.WAKE_MODE_LOCAL)
             addListener(object : Player.Listener {
-                override fun onEvents(player: Player, events: Player.Events) { publishLyricsRequest() }
+                override fun onEvents(player: Player, events: Player.Events) {
+                    publishLyricsRequest()
+                    if (events.contains(Player.EVENT_TIMELINE_CHANGED)) queueStore.saveItems(player)
+                    else if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_IS_PLAYING_CHANGED,
+                            Player.EVENT_POSITION_DISCONTINUITY)) queueStore.savePlace(player)
+                }
                 override fun onIsPlayingChanged(isPlaying: Boolean) { sample(playing = isPlaying) }
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     if (playbackState == Player.STATE_ENDED) sample(playing = false)
@@ -265,10 +323,11 @@ class PlaybackService : MediaSessionService() {
                     val now = SystemClock.elapsedRealtime()
                     val oldId = oldPosition.mediaItem?.mediaId
                     // Credit the tail before a natural transition/seek; never credit the jump.
-                    if (oldId != null && oldId == passageId && counter.sample(oldPosition.positionMs, now, lastPlaying, player.playbackParameters.speed)) repository.recordListen(oldId)
+                    if (oldId != null && oldId == passageId && counter.sample(oldPosition.positionMs, now, lastPlaying, player.playbackParameters.speed)) validateListen(oldId)
                     if (reason == Player.DISCONTINUITY_REASON_SEEK && oldId == newPosition.mediaItem?.mediaId) {
                         counter.rebase(newPosition.positionMs, now, player.isPlaying, player.playbackParameters.speed)
                     } else {
+                        closePassage()
                         passageId = newPosition.mediaItem?.mediaId
                         counter.newPassage(newPosition.positionMs, now, player.isPlaying, player.playbackParameters.speed)
                     }
@@ -287,6 +346,7 @@ class PlaybackService : MediaSessionService() {
                 }
             })
         }
+        queueStore.restore(player)
         val intent = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         // The custom command below needs its action name known to the session before it is used.
         session = MediaSession.Builder(this, player).setSessionActivity(intent)
@@ -384,6 +444,8 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        sample()
+        closePassage()
         runCatching { unregisterReceiver(ambientVisibility) }
         cancelAmbientNotification()
         runCatching { unregisterReceiver(screenReceiver) }

@@ -31,6 +31,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import com.novastats.app.domain.ScrobbleRules
 import java.time.LocalDate
 import com.gagmusic.app.ui.theme.LocalUniverse
 
@@ -129,7 +130,8 @@ fun SettingsScreen(data: LocalData, vm: MainViewModel, onBack: () -> Unit, onApp
                 }
             }
         }
-        item { SettingRow("Historique local", "Une minute réellement jouée par écoute", Icons.Outlined.History, onHistory) }
+        item { ListenThresholdSetting() }
+        item { SettingRow("Historique local", "Vos écoutes validées", Icons.Outlined.History, onHistory) }
         item { SettingRow("Paroles en veille", "Sur l’écran verrouillé, jusqu’à ce que vous arrêtiez", Icons.Outlined.DarkMode, onAmbient) }
         item { SettingRow("Relire la bibliothèque", "Réindexer l’affichage, sans toucher aux fichiers", Icons.Outlined.Refresh) { vm.repository.refresh(); vm.message("Actualisation de la bibliothèque demandée") } }
         item { SettingRow("Autorisation de notification", "Commandes de lecture et écran verrouillé", Icons.Outlined.NotificationsNone, onNotifications) }
@@ -176,6 +178,31 @@ fun SettingsScreen(data: LocalData, vm: MainViewModel, onBack: () -> Unit, onApp
 }
 
 @Composable
+private fun ListenThresholdSetting() {
+    val app = LocalContext.current.applicationContext as? com.gagmusic.app.GagApplication ?: return
+    val selected by app.settings.thresholdSec.collectAsStateWithLifecycle(initialValue = ScrobbleRules.DEFAULT_THRESHOLD_SEC)
+    val scope = rememberCoroutineScope()
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
+        Text("Durée pour compter une écoute", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Même règle pour GagMusic et Stats, pour les prochaines écoutes. Un titre plus court compte s’il est écouté jusqu’au bout.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ScrobbleRules.ALLOWED_THRESHOLDS_SEC.forEach { seconds ->
+                FilterChip(
+                    selected = selected == seconds,
+                    onClick = { scope.launch { app.settings.setThreshold(seconds) } },
+                    label = { Text("${seconds}s") },
+                    modifier = Modifier.testTag("listen_threshold_$seconds"),
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun SettingRow(title: String, subtitle: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
     ListItem(headlineContent = { Text(title, style = MaterialTheme.typography.titleMedium) }, supportingContent = { Text(subtitle, style = MaterialTheme.typography.bodySmall) }, leadingContent = { GagIcon(icon, tint = LocalUniverse.current.accent) }, trailingContent = { Icon(Icons.Outlined.ChevronRight, null) }, modifier = Modifier.clickable(onClick = onClick).padding(horizontal = 8.dp), colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent))
 }
@@ -198,7 +225,7 @@ fun HistoryScreen(tracks: List<Track>, data: LocalData, onBack: () -> Unit, onPl
     LazyColumn(Modifier.fillMaxSize(), state = rememberKeptListState(ListScreenKeys.HISTORY)) {
         item { PageTitle("Historique", "Uniquement les écoutes validées · conservées localement") { IconButton(onBack) { Icon(Icons.Outlined.ArrowBack, "Retour") } } }
         if (unavailable > 0) item { Notice("$unavailable événement(s) de fichiers non affichables conservé(s). Leurs lignes ne sont pas proposées à la lecture ; les événements ne sont pas effacés.") }
-        if (displayed.isEmpty()) item { EmptyState("L’histoire reste à écrire", "Écoutez un morceau pendant une minute réelle. Les pauses et déplacements du curseur n’ajoutent pas de temps.", Icons.Outlined.History) }
+        if (displayed.isEmpty()) item { EmptyState("L’histoire reste à écrire", "Écoutez un morceau assez longtemps pour le valider. Les pauses et déplacements du curseur n’ajoutent pas de temps.", Icons.Outlined.History) }
         items(displayed, key = { it.id }) { event ->
             byId[event.trackId]?.let { track -> ListItem(headlineContent = { Text(track.title, maxLines = 1) }, supportingContent = { Text("${track.artist}\n${event.localDate} · ${java.time.Instant.ofEpochMilli(event.at).atZone(java.time.ZoneId.of(event.zone)).toLocalTime().withSecond(0).withNano(0)} · ${event.zone}", style = MaterialTheme.typography.bodySmall) }, leadingContent = { Artwork(track.artwork, track.title, Modifier.size(48.dp)) }, modifier = Modifier.clickable { onPlay(track) }) }
         }

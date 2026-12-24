@@ -1,6 +1,7 @@
 @file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 package com.gagmusic.app.ui.components
 
+import com.gagmusic.app.data.shownAlbum
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import com.novastats.app.ui.theme.Nova
@@ -197,20 +198,23 @@ fun TrackRow(track: Track, favorite: Boolean, current: Boolean, onPlay: () -> Un
     SwipeActions(track.id, enabled = !selecting && track.playable, onNext, onInfo) {
         Row(Modifier.fillMaxWidth().testTag("track_${track.id.substringAfterLast('/')}").background(if (current || selected) LocalUniverse.current.primary.copy(alpha = .11f) else Color.Transparent)
             .combinedClickable(onClick = { if (selecting) onSelect() else if (track.playable) onPlay() else onInfo() }, onLongClick = onSelect)
-            .padding(start = 20.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            .padding(start = 20.dp, top = 5.dp, bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
             Box {
                 Artwork(track.artwork, track.title, Modifier.size(54.dp))
                 if (selected) Icon(Icons.Outlined.CheckCircle, "Sélectionné", Modifier.align(Alignment.Center).size(32.dp), tint = LocalUniverse.current.accent)
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(track.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (current) LocalUniverse.current.accent else LocalUniverse.current.text)
-                Text(track.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(if (track.pending) "Durée inconnue · en attente" else track.album + if (track.year > 0) " · ${track.year}" else "", style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = LocalUniverse.current.text.copy(alpha = .75f))
+                Text(track.title, modifier = Modifier.titleMarquee(), style = MaterialTheme.typography.titleSmall, maxLines = 1, color = if (current) LocalUniverse.current.accent else LocalUniverse.current.text)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    LyricBadge(track.id)
+                    Text(track.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Text(if (track.pending) "Durée inconnue · en attente" else listOf(track.shownAlbum, if (track.year > 0) "${track.year}" else "").filter { it.isNotEmpty() }.joinToString(" · "), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = LocalUniverse.current.text.copy(alpha = .75f))
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(if (track.pending) "—" else durationLabel(track.durationMs), style = MaterialTheme.typography.labelSmall)
-                IconButton(onFavorite, enabled = track.playable, modifier = Modifier.size(48.dp)) {
+                IconButton(onFavorite, enabled = track.playable, modifier = Modifier.size(40.dp)) {
                     Icon(if (favorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, if (favorite) "Retirer des favoris" else "Ajouter aux favoris", Modifier.size(21.dp), tint = if (favorite) LocalUniverse.current.primary else LocalUniverse.current.text.copy(alpha = .75f))
                 }
             }

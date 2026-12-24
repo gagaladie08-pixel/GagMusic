@@ -100,7 +100,16 @@ class MusicRepository(private val context: Context, private val scope: Coroutine
         _library.value = _library.value.copy(tracks = decorate(_library.value.tracks))
     }
     private fun decorate(tracks: List<Track>): List<Track> {
-        val result = tracks.map { it.copy(displayCover = _data.value.covers[it.albumKey]?.uri) }
+        var named = FileNameParser.withoutCopies(tracks).map(FileNameParser::apply)
+        // Only once favourites and playlists are loaded, so none of their files gets hidden.
+        if (localDataReady.value) {
+            val data = _data.value
+            val keep = data.favorites + data.playlists.flatMap { it.trackIds } +
+                com.gagmusic.app.playback.QueueStore(context).ids()
+            val (hidden, visible) = named.partition { it.id in data.hidden }
+            named = FileNameParser.withoutDoubles(visible, keep) + hidden
+        }
+        val result = named.map { it.copy(displayCover = _data.value.covers[it.albumKey]?.uri) }
         _trackById.value = result.associateBy { it.id }
         return result
     }
