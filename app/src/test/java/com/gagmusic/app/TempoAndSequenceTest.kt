@@ -37,6 +37,8 @@ class TempoAndSequenceTest {
         }
     }
 
+    @Test fun noPulseWithoutARhythm() = assertEquals(0f, TempoDetector().pulse(1000L), 0f)
+
     @Test fun silenceHasNoTempo() = assertEquals(0f, heard(120, volume = 0).bpm, 0f)
 
     @Test fun moodFollowsTempoAndVolume() {

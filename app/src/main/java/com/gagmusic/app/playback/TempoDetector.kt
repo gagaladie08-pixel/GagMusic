@@ -32,6 +32,15 @@ class TempoDetector {
     /** Audio time (seconds) heard at [nowMs]; the tap reads ahead of the loudspeaker. */
     fun heardAt(nowMs: Long): Double = (nowMs - anchorMs) / 1000.0
 
+    /** 1 on each beat, fading fast; 0 while the rhythm is not sure enough to dance to. */
+    fun pulse(nowMs: Long): Float {
+        val t = tempo
+        if (t.bpm <= 0f || t.confidence < .35f) return 0f
+        val period = 60.0 / t.bpm
+        val age = ((heardAt(nowMs) - t.beatAt) % period + period) % period
+        return exp(-age / .12).toFloat()
+    }
+
     fun feed(pcm: ByteArray, size: Int, sampleRate: Int, channelCount: Int, nowMs: Long) {
         if (sampleRate <= 0 || channelCount <= 0) return
         if (restart || sampleRate != rate || channelCount != channels) {

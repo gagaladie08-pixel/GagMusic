@@ -35,4 +35,13 @@ class PuzzleShowsTest {
     @Test fun allFifteenThemesHaveTheirOwnShow() {
         assertEquals(15, showThemes.size)
     }
+
+    @Test fun theGreatHeartSwellsOnTheBeat() {
+        val pieces = showPieces("survivor", w, h)
+        val piece = pieces.first()
+        val quiet = showPose("survivor", .62f, piece, pieces.size, w, h, 0f)
+        val beat = showPose("survivor", .62f, piece, pieces.size, w, h, 1f)
+        assertTrue(beat.scale > quiet.scale)
+        assertEquals(Pose(), showPose("survivor", 0f, piece, pieces.size, w, h, 1f))
+    }
 }

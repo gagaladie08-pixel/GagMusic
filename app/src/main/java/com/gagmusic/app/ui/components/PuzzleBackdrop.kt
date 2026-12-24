@@ -64,6 +64,7 @@ internal fun PuzzleBackdrop(artwork: String, playing: Boolean, modifier: Modifie
     val sequence = remember(artwork, spec.id, medley) { ShowSequencer(spec.id) }
     var show by remember(sequence) { mutableStateOf(sequence.current) }
     val cache = remember { HashMap<Pair<String, androidx.compose.ui.geometry.Size>, List<Piece>>() }
+    var pulse by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(playing, effects, sequence) {
         var last = 0L
         var energy = 0f
@@ -71,7 +72,10 @@ internal fun PuzzleBackdrop(artwork: String, playing: Boolean, modifier: Modifie
             val dt = if (last == 0L) 0f else ((now - last) / 1e9f).coerceAtMost(.05f)
             last = now
             energy += (AudioTap.energy - energy) * .08f
-            val following = (phase + dt * (.07f + energy * .55f)) % 1f
+            if (medley) pulse = AudioTap.rhythm.pulse(android.os.SystemClock.elapsedRealtime())
+            // The great heart lingers so that several beats can be seen.
+            val beating = medley && show == "survivor" && AudioTap.rhythm.tempo.confidence >= .35f && phase > .50f && phase < .63f
+            val following = (phase + dt * (.07f + energy * .55f) * (if (beating) .3f else 1f)) % 1f
             // A cycle ends on the whole picture: changing show there leaves no visible cut.
             if (medley && following < phase) show = sequence.next(AudioTap.rhythm.tempo)
             phase = following
@@ -86,7 +90,7 @@ internal fun PuzzleBackdrop(artwork: String, playing: Boolean, modifier: Modifie
             val dst = IntSize((bitmap.width * scale).toInt(), (bitmap.height * scale).toInt())
             val at = IntOffset(((size.width - dst.width) / 2).toInt(), ((size.height - dst.height) / 2).toInt())
             val pieces = cache.getOrPut(show to size) { showPieces(show, size.width, size.height) }
-            drawShow(show, phase, pieces, bitmap, at, dst, spec.accent)
+            drawShow(show, phase, pieces, bitmap, at, dst, spec.accent, if (medley) pulse else null)
         }
         return
     }

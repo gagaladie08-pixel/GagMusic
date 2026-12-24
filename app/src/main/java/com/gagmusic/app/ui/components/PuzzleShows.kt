@@ -173,7 +173,8 @@ internal fun showPieces(id: String, w: Float, h: Float): List<Piece> {
     return pieces
 }
 
-internal fun showPose(id: String, phase: Float, piece: Piece, count: Int, w: Float, h: Float): Pose {
+/** [pulse] is the music's beat (null: no music followed, the heart keeps its own). */
+internal fun showPose(id: String, phase: Float, piece: Piece, count: Int, w: Float, h: Float, pulse: Float? = null): Pose {
     val centre = Offset(w / 2, h / 2)
     val home = piece.home
     val away = home - centre
@@ -212,11 +213,11 @@ internal fun showPose(id: String, phase: Float, piece: Piece, count: Int, w: Flo
     return when (id) {
         // Hearts burst upwards, gather into one great beating heart, then go home.
         "survivor" -> {
-            val beat = 1f + .09f * max(0f, sin(phase * TAU * 14)).pow(2)
+            val beat = 1f + if (pulse == null) .09f * max(0f, sin(phase * TAU * 14)).pow(2) else .16f * pulse
             val burst = away * .7f + Offset(sway * w * .06f, -h * (.08f + .22f * piece.a))
             val spot = heart(piece.index * 2.39996f) * (sqrt((piece.index + .5f) / count) * w * .44f * beat)
             val gathered = centre + spot - home
-            Pose(mix(burst, gathered, w2) * k, sway * 18f * k * (1 - w2), 1f + ((if (w2 < .5f) 0f else beat - 1f) - .25f * w2) * k, 1f, morph)
+            Pose(mix(burst, gathered, w2) * k, sway * 18f * k * (1 - w2), 1f + ((if (pulse != null) pulse * .22f else if (w2 < .5f) 0f else beat - 1f) - .25f * w2) * k, 1f, morph)
         }
         // Glass shards fall under their weight, then climb back from the point of impact.
         "villain" -> {
@@ -382,6 +383,7 @@ private fun DrawScope.decorate(id: String, phase: Float, piece: Piece, pose: Pos
 /** Draws one frame of a theme's own show over the whole area. */
 internal fun DrawScope.drawShow(
     id: String, phase: Float, pieces: List<Piece>, bitmap: ImageBitmap, dstAt: IntOffset, dstSize: IntSize, accent: Color,
+    pulse: Float? = null,
 ) {
     // Whole picture while assembled: no seams and almost no work.
     if (phase <= .22f || phase >= .94f) {
@@ -389,7 +391,7 @@ internal fun DrawScope.drawShow(
     } else {
         val path = Path()
         pieces.forEach { piece ->
-            val pose = showPose(id, phase, piece, pieces.size, size.width, size.height)
+            val pose = showPose(id, phase, piece, pieces.size, size.width, size.height, pulse)
             path.reset()
             val half = piece.rest.maxOf { abs(it.x) }
             val halfHeight = piece.rest.maxOf { abs(it.y) }
