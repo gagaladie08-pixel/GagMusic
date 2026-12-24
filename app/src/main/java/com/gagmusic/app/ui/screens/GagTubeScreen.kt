@@ -2,6 +2,9 @@ package com.gagmusic.app.ui.screens
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.os.Build
@@ -148,6 +151,14 @@ fun GagTubeScreen(tracks: List<Track>, searching: Boolean, onBeforePlay: () -> U
         if (searching) OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
             label = { Text("Rechercher un clip") }, singleLine = true, leadingIcon = { Icon(Icons.Outlined.Search, null) })
         failure?.let { Text("Lecture des vidéos impossible : $it", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
+        // Android 14 can share only the videos the user picked, possibly none.
+        val partial = Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, videoPermission) != PackageManager.PERMISSION_GRANTED
+        val total = videos.orEmpty().size
+        if (partial || total == 0) AccessNotice(partial, total)
+        else if (kinds[ClipKind.CLIP].isNullOrEmpty()) Text(
+            "$total vidéos trouvées, aucune reconnue comme clip. Voyez Paramètres → « À vérifier » et « Ignorées ».",
+            Modifier.padding(16.dp),
+        )
         when (tab) {
             TubeTab.HOME -> TubeHome(clips, actions)
             TubeTab.CLIPS -> TubeClips(clips, actions, onFavorite = { favorite(it, true) }, onNotClips = { choose(it, false) })
@@ -187,6 +198,21 @@ fun GagTubeScreen(tracks: List<Track>, searching: Boolean, onBeforePlay: () -> U
             },
             dismissButton = { TextButton({ editing = null }) { Text("Annuler") } },
         )
+    }
+}
+
+/** Says why the lists are empty or short, and leads to the fix. */
+@Composable
+private fun AccessNotice(partial: Boolean, total: Int) {
+    val context = LocalContext.current
+    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+        Text(
+            if (partial) "Accès limité : Android ne transmet que les vidéos choisies ($total). Autorisez toutes les vidéos."
+            else "Android ne transmet aucune vidéo à GagMusic. Vérifiez l’autorisation « Photos et vidéos ».",
+        )
+        Button(onClick = {
+            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+        }) { Text("Ouvrir les autorisations") }
     }
 }
 
