@@ -2,6 +2,9 @@
 
 package com.gagmusic.app.ui.screens
 
+import com.gagmusic.app.ui.rememberKeptListState
+import com.gagmusic.app.ui.rememberKeptFlag
+import com.gagmusic.app.ui.rememberKeptText
 import com.gagmusic.app.ui.components.titleMarquee
 import com.gagmusic.app.data.shownAlbum
 import androidx.compose.foundation.layout.Row
@@ -101,7 +104,7 @@ fun QueueSheet(
     onCleanDuplicates: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val list = rememberLazyListState()
+    val list = rememberKeptListState("queue")
     val scope = rememberCoroutineScope()
     val universe = LocalUniverse.current
     val haptics = LocalHapticFeedback.current
@@ -124,8 +127,8 @@ fun QueueSheet(
     val albums = remember(queue, byId) { queue.mapNotNull { byId[it]?.takeIf { t -> t.shownAlbum.isNotEmpty() }?.albumKey }.distinct().size }
     val duplicates = remember(queue, currentIndex) { queueDuplicateIndices(queue, currentIndex) }
 
-    var searching by rememberSaveable { mutableStateOf(false) }
-    var query by rememberSaveable { mutableStateOf("") }
+    var searching by rememberKeptFlag("searching:queue")
+    var query by rememberKeptText("query:queue")
     val rows: List<QueueItem> = remember(entries, query, searching, byId, currentIndex) {
         if (!searching || query.isBlank()) {
             entries.mapIndexed { index, entry -> QueueItem(index, entry.token, byId[entry.id], pinned = false) }

@@ -1,6 +1,9 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 package com.gagmusic.app.ui.screens
 
+import com.gagmusic.app.ui.rememberKeptGridState
+import com.gagmusic.app.ui.rememberKeptFlag
+import com.gagmusic.app.ui.rememberKeptText
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -53,8 +56,8 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
     val albumList = computed.albums
     val preferences = LocalContext.current.getSharedPreferences("gagmusic_catalog", 0)
     val preferenceKey = if (artists) "artists_sort" else "albums_sort"
-    var query by rememberSaveable(artists) { mutableStateOf("") }
-    var searching by rememberSaveable(artists) { mutableStateOf(false) }
+    var query by rememberKeptText("query:catalog:$artists")
+    var searching by rememberKeptFlag("searching:catalog:$artists")
     // One control, one loop: rows, then two, three and four columns, then rows again — in
     // both indexes, remembered separately. A grid shows figures; twice as many columns shows
     // faces. Asking for four directly and asking for it by stepping through two and three
@@ -65,7 +68,7 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
     var sortOpen by remember { mutableStateOf(false) }
     var kindOpen by remember { mutableStateOf(false) }
     var kindName by rememberSaveable { mutableStateOf("ALL") }
-    var selected by remember(artists) { mutableStateOf(emptySet<String>()) }
+    var selected by rememberSaveable(artists) { mutableStateOf(emptySet<String>()) }
     var info by remember { mutableStateOf<String?>(null) }
     var grouping by remember { mutableStateOf(false) }
     // "Nombre d'écoutes" is this app's own order: the history is already on the phone, so the
@@ -253,7 +256,8 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
                 // The badge answers the sort: titles when titles are sorted, plays when plays are.
                 val badgeCountsPlays = sort == CatalogSort.MOST_PLAYS
                 LazyVerticalGrid(
-                    GridCells.Fixed(gridColumns),
+                    state = rememberKeptGridState("catalog_grid:$artists"),
+                    columns = GridCells.Fixed(gridColumns),
                     Modifier.fillMaxSize().testTag(if (artists) "artist_catalog" else "album_catalog"),
                     contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp),
                     horizontalArrangement = Arrangement.spacedBy(gutter),
@@ -307,7 +311,7 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
     val note = artistNote(group, data)
     val automatic by vm.automaticArtists.state.collectAsStateWithLifecycle()
     val universe = LocalUniverse.current
-    val list = rememberLazyListState()
+    val list = rememberKeptListState("artist:${group.id}")
     val density = androidx.compose.ui.platform.LocalDensity.current
 
 

@@ -1,6 +1,9 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package com.gagmusic.app.ui.screens
 
+import com.gagmusic.app.ui.rememberKeptGridState
+import com.gagmusic.app.ui.rememberKeptFlag
+import com.gagmusic.app.ui.rememberKeptText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -46,8 +49,8 @@ fun PlaylistIndex(
     onCreate: () -> Unit,
 ) {
     val prefs = LocalContext.current.getSharedPreferences("gagmusic_lists", 0)
-    var query by rememberSaveable { mutableStateOf("") }
-    var searching by rememberSaveable { mutableStateOf(false) }
+    var query by rememberKeptText("query:playlists")
+    var searching by rememberKeptFlag("searching:playlists")
     var sort by remember { mutableIntStateOf(prefs.getInt("playlist_sort", 0)) }
     var reverse by remember { mutableStateOf(prefs.getBoolean("playlist_reverse", false)) }
     var sortOpen by remember { mutableStateOf(false) }
@@ -87,9 +90,9 @@ fun PlaylistIndex(
             else -> lists.sortedBy { it.name.normalized() }
         }.let { if (reverse) it.reversed() else it }
     }
-    var selected by remember { mutableStateOf(emptySet<String>()) }
+    var selected by rememberSaveable { mutableStateOf(emptySet<String>()) }
     var info by remember { mutableStateOf<String?>(null) }
-    LazyVerticalGrid(GridCells.Fixed(2), Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+    LazyVerticalGrid(GridCells.Fixed(2), Modifier.fillMaxSize(), state = rememberKeptGridState("playlists"), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
         item(span = { GridItemSpan(2) }) {
             Column {
                 val classic = classics.size

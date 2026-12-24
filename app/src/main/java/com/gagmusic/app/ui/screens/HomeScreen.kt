@@ -121,7 +121,7 @@ fun HomeScreen(tracks: List<Track>, data: LocalData, vm: MainViewModel, onStats:
 
 @Composable
 private fun TrackCarousel(tracks: List<Track>, vm: MainViewModel) {
-    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyRow(state = rememberKeptListState("home_row:${tracks.firstOrNull()?.id}"), contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         items(tracks, key = { it.id }) { track ->
             Column(Modifier.width(142.dp).clickable { vm.play(tracks, track) }) {
                 Artwork(track.artwork, track.title, Modifier.fillMaxWidth().aspectRatio(1f))

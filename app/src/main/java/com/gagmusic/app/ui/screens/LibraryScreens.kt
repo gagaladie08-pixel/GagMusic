@@ -1,6 +1,8 @@
 @file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 package com.gagmusic.app.ui.screens
 
+import com.gagmusic.app.ui.rememberKeptFlag
+import com.gagmusic.app.ui.rememberKeptText
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -56,12 +58,12 @@ fun TrackListScreen(
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("gagmusic_lists", 0) }
     val key = if (title == "Bibliothèque") "library" else title
-    var query by rememberSaveable(title) { mutableStateOf("") }
-    var searching by rememberSaveable(title) { mutableStateOf(false) }
+    var query by rememberKeptText("query:$screenKey")
+    var searching by rememberKeptFlag("searching:$screenKey")
     var sort by remember(title) { mutableStateOf(runCatching { TrackSort.valueOf(prefs.getString("${key}_sort", "ADDED")!!) }.getOrDefault(TrackSort.ADDED)) }
     var descending by remember(title) { mutableStateOf(prefs.getBoolean("${key}_descending", true)) }
     var sortOpen by remember { mutableStateOf(false) }
-    var selected by remember(title) { mutableStateOf(emptySet<String>()) }
+    var selected by rememberSaveable(title) { mutableStateOf(emptySet<String>()) }
     // Listening counts are derived once per change of the history, not per row and not
     // per keystroke: sorting 900 tracks by plays on every character typed would be felt.
     val playCounts = remember(data.events) { data.events.groupingBy { it.trackId }.eachCount() }
@@ -88,7 +90,8 @@ fun TrackListScreen(
     val playQueue = if (fullQueueWhenSearching) tracks.filter { it.playable } else playable
     val chosen = tracks.filter { it.id in selected && it.playable }
     fun select(track: Track) { if (track.playable) selected = if (track.id in selected) selected - track.id else selected + track.id }
-    val listState = rememberKeptListState(screenKey)
+    val listState = rememberKeptListState(if (screenKey == ListScreenKeys.LIBRARY) screenKey
+        else "$screenKey:${sourcePlaylist ?: tracks.firstOrNull()?.id}")
     val scope = rememberCoroutineScope()
     Box(Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize().testTag("track_list"), state = listState) {

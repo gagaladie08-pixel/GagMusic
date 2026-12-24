@@ -75,13 +75,20 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
     val settings by vm.themes.state.collectAsStateWithLifecycle()
     val visible = remember(library.tracks, data.hidden) { visibleTracks(library.tracks, data.hidden) }
     val playable = remember(library.tracks, data.hidden) { playableTracks(library.tracks, data.hidden) }
-    var tab by rememberSaveable { mutableIntStateOf(INITIAL_TAB) }
+    val uiStore = rememberUiStore()
+    var tab by rememberSaveable { mutableIntStateOf(uiStore.getInt("ui_tab", INITIAL_TAB).coerceIn(0, mainTabs.lastIndex)) }
+    LaunchedEffect(tab) { uiStore.edit().putInt("ui_tab", tab).apply() }
+    // Where each jump to an artist or album page came from, so that Back returns there.
+    var trail by rememberKeptText("ui_trail")
     var route by rememberSaveable { mutableStateOf("") }
     var routeParent by rememberSaveable { mutableStateOf("") }
-    var artistId by rememberSaveable { mutableStateOf<String?>(null) }
-    var artistLibrary by rememberSaveable { mutableStateOf(false) }
-    var albumId by rememberSaveable { mutableStateOf<String?>(null) }
-    var playlistId by rememberSaveable { mutableStateOf<String?>(null) }
+    val artistIdText = rememberKeptText("ui_artist")
+    var artistId by remember { optional(artistIdText) }
+    var artistLibrary by rememberKeptFlag("ui_artist_library")
+    val albumIdText = rememberKeptText("ui_album")
+    var albumId by remember { optional(albumIdText) }
+    val playlistIdText = rememberKeptText("ui_playlist")
+    var playlistId by remember { optional(playlistIdText) }
     var presentation by rememberSaveable(stateSaver = listSaver<PlayerPresentation, Any>(
         save = { listOf(it.open, it.consumedToken) }, restore = { PlayerPresentation(it[0] as Boolean, it[1] as String) }
     )) { mutableStateOf(PlayerPresentation()) }
@@ -130,16 +137,33 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
     LaunchedEffect(vm) { vm.messages.collect { snackbar.showSnackbar(it) } }
     LaunchedEffect(playback.currentId) { presentation = presentation.onPlayback(playback.currentId) }
     LaunchedEffect(playerRequest.token) { presentation = presentation.accept(playerRequest) }
-    fun openArtist(id: String) { tab = 2; artistId = artists.firstOrNull { it.id == id || (it.inheritLegacy && it.legacyId == id) }?.id ?: id; artistLibrary = false; route = ""; presentation = presentation.dismiss() }
-    fun openAlbum(id: String) { tab = 3; albumId = id; route = ""; presentation = presentation.dismiss() }
+    fun keepStep(target: Int) {
+        val here = listOf(target, tab, artistId.orEmpty(), albumId.orEmpty(), playlistId.orEmpty(), artistLibrary).joinToString("\t")
+        trail = (trail.lines().filter { it.isNotEmpty() } + here).takeLast(20).joinToString("\n")
+    }
+    /** Back from a page reached by a jump; false when the current page was not reached that way. */
+    fun returnFromJump(): Boolean {
+        val steps = trail.lines().filter { it.isNotEmpty() }
+        val step = steps.lastOrNull()?.split("\t")?.takeIf { it.size == 6 && it[0] == tab.toString() } ?: return false
+        trail = steps.dropLast(1).joinToString("\n")
+        // The page being left closes, then the one before comes back exactly as it was.
+        if (tab == 2) { artistId = null; artistLibrary = false }
+        if (tab == 3) albumId = null
+        tab = step[1].toInt()
+        artistId = step[2].ifEmpty { null }; albumId = step[3].ifEmpty { null }; playlistId = step[4].ifEmpty { null }
+        artistLibrary = step[5].toBoolean()
+        return true
+    }
+    fun openArtist(id: String) { keepStep(2); tab = 2; artistId = artists.firstOrNull { it.id == id || (it.inheritLegacy && it.legacyId == id) }?.id ?: id; artistLibrary = false; route = ""; presentation = presentation.dismiss() }
+    fun openAlbum(id: String) { keepStep(3); tab = 3; albumId = id; route = ""; presentation = presentation.dismiss() }
     fun openPlaylist(id: String) { tab = 4; playlistId = id; route = "" }
     fun goBack() {
         when {
             route == "custom" -> route = "themes"
             route.isNotEmpty() -> { route = routeParent; routeParent = "" }
             artistLibrary && tab == 2 -> artistLibrary = false
-            artistId != null && tab == 2 -> artistId = null
-            albumId != null && tab == 3 -> albumId = null
+            artistId != null && tab == 2 -> if (!returnFromJump()) artistId = null
+            albumId != null && tab == 3 -> if (!returnFromJump()) albumId = null
             playlistId != null && tab == 4 -> playlistId = null
             tab != INITIAL_TAB -> tab = INITIAL_TAB
         }
@@ -212,7 +236,9 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                     LazyRow(Modifier.fillMaxWidth().testTag("navigation"), contentPadding = PaddingValues(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                         itemsIndexed(mainTabs) { index, item ->
                             Column(Modifier.widthIn(min = 76.dp).selectable(selected = tab == index && route.isEmpty(), role = Role.Tab, onClick = {
-                                tab = index; route = ""; routeParent = ""; artistId = null; artistLibrary = false; albumId = null; playlistId = null
+                                // Another tab comes back as it was left; tapping the active one returns to its list.
+                                if (tab == index && route.isEmpty()) { artistId = null; artistLibrary = false; albumId = null; playlistId = null; trail = "" }
+                                tab = index; route = ""; routeParent = ""
                             }).testTag("tab_$index").background(if (tab == index && route.isEmpty()) Nova.theme.primary.copy(alpha = .14f) else Color.Transparent, Nova.chipShape).padding(horizontal = 10.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                 // The name under the icon already describes the tab, so the icon carries no description of its own.
                                 ThemedTabIcon(item.icon, "", selected = tab == index && route.isEmpty(), glyph = when (index) {
@@ -296,12 +322,12 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                                     2 -> {
                                         val artist = artists.find { it.id == artistId }
                                         if (artist != null && artistLibrary) TrackListScreen(artist.name, artist.tracks, data, playback, vm, actions, onBack = { artistLibrary = false }, screenKey = ListScreenKeys.artist(artist.id))
-                                        else if (artist != null) ArtistDetail(artist, data, playback, vm, actions, onBack = { artistId = null }, onAlbum = ::openAlbum, onLibrary = { artistLibrary = true }, onPortrait = { onChooseImage("artist", artist.id) }, onBiography = { enrichment = EnrichmentRequest(EnrichmentMode.BIOGRAPHY, artistId = artist.id, name = artist.name) }, onPhotos = { enrichment = EnrichmentRequest(EnrichmentMode.PHOTOS, artistId = artist.id, name = artist.name) }, allAlbums = albums)
+                                        else if (artist != null) ArtistDetail(artist, data, playback, vm, actions, onBack = { if (!returnFromJump()) artistId = null }, onAlbum = ::openAlbum, onLibrary = { artistLibrary = true }, onPortrait = { onChooseImage("artist", artist.id) }, onBiography = { enrichment = EnrichmentRequest(EnrichmentMode.BIOGRAPHY, artistId = artist.id, name = artist.name) }, onPhotos = { enrichment = EnrichmentRequest(EnrichmentMode.PHOTOS, artistId = artist.id, name = artist.name) }, allAlbums = albums)
                                         else CatalogScreen(true, playable, data, vm, ::openArtist, ::openAlbum, { addTracks = it }, catalogIndex)
                                     }
                                     3 -> {
                                         val album = albums.find { it.id == albumId }
-                                        if (album != null) AlbumDetail(album, data, playback, vm, actions, { albumId = null }, ::openArtist, onCovers = { enrichment = EnrichmentRequest(EnrichmentMode.COVERS, album.representative.tracks.first(), name = album.name, albumKey = album.representative.tracks.first().albumKey) })
+                                        if (album != null) AlbumDetail(album, data, playback, vm, actions, { if (!returnFromJump()) albumId = null }, ::openArtist, onCovers = { enrichment = EnrichmentRequest(EnrichmentMode.COVERS, album.representative.tracks.first(), name = album.name, albumKey = album.representative.tracks.first().albumKey) })
                                         else CatalogScreen(false, playable, data, vm, ::openArtist, ::openAlbum, { addTracks = it }, catalogIndex)
                                     }
                                     4 -> {
