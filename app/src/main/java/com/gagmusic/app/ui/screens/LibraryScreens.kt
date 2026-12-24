@@ -189,7 +189,7 @@ fun TrackListScreen(
         modifier = Modifier.align(Alignment.CenterEnd).padding(vertical = 12.dp),
     )
     // The page title, then the search field and selection bar when shown, come before the tracks.
-    val playing = if (screenKey != ListScreenKeys.LIBRARY) -1 else filtered.indexOfFirst { it.id == playback.current?.id }
+    val playing = if (screenKey != ListScreenKeys.LIBRARY) -1 else filtered.indexOfFirst { it.id == playback.currentId }
     CurrentTrackButton(listState,
         if (playing < 0) -1 else playing + 1 + (if (searching) 1 else 0) + (if (selected.isNotEmpty()) 1 else 0),
         Modifier.align(Alignment.BottomEnd).padding(end = 16.dp + railSpace, bottom = 16.dp), "library_jump_to_current")
