@@ -8,6 +8,7 @@ import android.provider.Settings
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.os.Build
+import android.os.SystemClock
 import android.util.Size
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -45,6 +46,7 @@ import com.novastats.app.HostStats
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gagmusic.app.ui.components.EmptyState
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -56,6 +58,10 @@ private fun canReadVideos(context: Context): Boolean {
     // Android 14 also lets the user share only some videos.
     return granted(videoPermission) || (Build.VERSION.SDK_INT >= 34 && granted(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED))
 }
+
+/** Android 14 can share only the videos the user picked, possibly none. */
+private fun isPartial(context: Context): Boolean =
+    Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, videoPermission) != PackageManager.PERMISSION_GRANTED
 
 private enum class TubeTab(val label: String) { HOME("Accueil"), CLIPS("Clips"), ARTISTS("Artistes"), VIDEO("Vidéo"), SETTINGS("Paramètres") }
 private enum class ClipSort(val label: String) { DATE("Date"), TITLE("Titre"), ARTIST("Artiste"), VIEWS("Vues") }
@@ -77,6 +83,7 @@ fun GagTubeScreen(tracks: List<Track>, searching: Boolean, onBeforePlay: () -> U
     var allowed by remember { mutableStateOf(canReadVideos(context)) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { allowed = canReadVideos(context) }
     var videos by remember { mutableStateOf<List<Video>?>(null) }
+    var partial by remember { mutableStateOf(isPartial(context)) }
     var failure by remember { mutableStateOf<String?>(null) }
     var choices by remember { mutableStateOf(store.choices()) }
     var favorites by remember { mutableStateOf(store.favorites()) }
@@ -88,6 +95,8 @@ fun GagTubeScreen(tracks: List<Track>, searching: Boolean, onBeforePlay: () -> U
     // Also runs on coming back from Android's settings or after adding a video.
     LifecycleResumeEffect(Unit) {
         allowed = canReadVideos(context)
+        // Checked again on every return, e.g. from Android's settings.
+        partial = isPartial(context)
         val job = if (allowed) scope.launch {
             withContext(Dispatchers.IO) { runCatching { store.videos() } }
                 .onSuccess { videos = it; failure = null }
@@ -107,16 +116,31 @@ fun GagTubeScreen(tracks: List<Track>, searching: Boolean, onBeforePlay: () -> U
     // "Vues" are the listens Stats counts for the same title and first artist.
     val listening by remember { HostStats.observe(context.applicationContext) }.collectAsStateWithLifecycle(initialValue = null)
     val known = remember(tracks) { ClipRules.knownNames(tracks.map { it.artist }, tracks.map { it.title }) }
-    val infos by produceState<Map<Long, ClipInfo>?>(null, videos, tracks, corrected) {
+    val sorted by produceState<Map<ClipKind, List<Video>>?>(null, videos, known, choices) {
         val list = videos ?: return@produceState
-        value = withContext(Dispatchers.Default) { names.read(list, tracks) }
+        value = withContext(Dispatchers.Default) { list.groupBy { ClipRules.classify(it, known, choices[it.id]) } }
     }
-    val kinds = remember(videos, known, choices) { videos.orEmpty().groupBy { ClipRules.classify(it, known, choices[it.id]) } }
+    // Names are read behind the list, which shows at once. A library update does not start this over.
+    val library by rememberUpdatedState(tracks)
+    var infos by remember { mutableStateOf<Map<Long, ClipInfo>>(emptyMap()) }
+    var reading by remember { mutableStateOf(false) }
+    var readSeconds by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(sorted, corrected, tracks.isEmpty()) {
+        val groups = sorted ?: return@LaunchedEffect
+        // Ignored videos need no name.
+        val list = groups[ClipKind.CLIP].orEmpty() + groups[ClipKind.TO_CHECK].orEmpty()
+        reading = true
+        val started = SystemClock.elapsedRealtime()
+        infos = withContext(Dispatchers.Default) { names.read(list, library) { ensureActive() } }
+        readSeconds = (SystemClock.elapsedRealtime() - started) / 1000
+        reading = false
+    }
     val views = remember(listening) {
         listening?.listens.orEmpty().groupingBy { ClipRules.normalize(it.title) to ClipRules.normalize(it.artists.firstOrNull().orEmpty()) }.eachCount()
     }
     val read = infos
-    if (videos == null || read == null) {
+    val kinds = sorted
+    if (videos == null || kinds == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         return
     }
@@ -151,13 +175,19 @@ fun GagTubeScreen(tracks: List<Track>, searching: Boolean, onBeforePlay: () -> U
         if (searching) OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
             label = { Text("Rechercher un clip") }, singleLine = true, leadingIcon = { Icon(Icons.Outlined.Search, null) })
         failure?.let { Text("Lecture des vidéos impossible : $it", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
-        // Android 14 can share only the videos the user picked, possibly none.
-        val partial = Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, videoPermission) != PackageManager.PERMISSION_GRANTED
         val total = videos.orEmpty().size
         if (partial || total == 0) AccessNotice(partial, total)
         else if (kinds[ClipKind.CLIP].isNullOrEmpty()) Text(
             "$total vidéos trouvées, aucune reconnue comme clip. Voyez Paramètres → « À vérifier » et « Ignorées ».",
             Modifier.padding(16.dp),
+        )
+        if (reading) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            Text("Lecture des noms…", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.labelSmall)
+        }
+        if (tab == TubeTab.SETTINGS) Text(
+            "$total vidéos trouvées" + (readSeconds?.let { " · noms lus en $it s" } ?: ""),
+            Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.labelSmall,
         )
         when (tab) {
             TubeTab.HOME -> TubeHome(clips, actions)

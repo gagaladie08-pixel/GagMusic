@@ -15,9 +15,12 @@ object ClipRules {
     private val explicit = listOf("official video", "official music video", "official mv", "clip officiel", "music video", "video officielle", "mv")
     private val weak = listOf("official", "officiel", "clip")
 
+    private val marks = Regex("\\p{Mn}+")
+    private val separators = Regex("[^\\p{L}\\p{N}]+")
+
     fun normalize(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFD)
-        .replace(Regex("\\p{Mn}+"), "").lowercase()
-        .replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+        .replace(marks, "").lowercase()
+        .replace(separators, " ").trim()
 
     /** Music names worth searching for: very short ones would match almost anything. */
     fun knownNames(artists: Collection<String>, titles: Collection<String>): Set<String> =

@@ -54,30 +54,60 @@ class ClipStore(private val context: Context) {
 class ClipNames(private val context: Context) {
     private val corrections = context.getSharedPreferences("gagtube_names", Context.MODE_PRIVATE)
 
-    fun correct(id: Long, info: ClipInfo) =
-        corrections.edit().putString(id.toString(), listOf(info.artist, info.title, info.version).joinToString(SEPARATOR)).apply()
+    // Names already read, so that opening GagTube does not read everything again.
+    private val cache = context.getSharedPreferences("gagtube_read_v$RULES", Context.MODE_PRIVATE)
 
-    fun read(videos: List<Video>, tracks: List<Track>): Map<Long, ClipInfo> {
+    fun correct(id: Long, info: ClipInfo) {
+        corrections.edit().putString(id.toString(), listOf(info.artist, info.title, info.version).joinToString(SEPARATOR)).apply()
+        // A new artist may settle the doubtful ones: they are read again.
+        val doubtful = cache.all.filterValues { (it as? String)?.endsWith("${SEPARATOR}true") == true }.keys
+        cache.edit().also { editor -> (doubtful + id.toString()).forEach(editor::remove) }.apply()
+    }
+
+    private fun corrected(id: Long): ClipInfo? {
+        val parts = corrections.getString(id.toString(), null)?.split(SEPARATOR)
+        return if (parts?.size == 3) ClipInfo(parts[0], parts[1], parts[2]) else null
+    }
+
+    private fun cached(video: Video): ClipInfo? {
+        val parts = cache.getString(video.id.toString(), null)?.split(SEPARATOR)
+        // A renamed file is read again.
+        return if (parts?.size == 5 && parts[0] == video.name) ClipInfo(parts[1], parts[2], parts[3], parts[4] == "true") else null
+    }
+
+    /** [checkActive] throws when the screen no longer needs the result. */
+    fun read(videos: List<Video>, tracks: List<Track>, checkActive: () -> Unit = {}): Map<Long, ClipInfo> {
+        val done = HashMap<Long, ClipInfo>()
+        videos.forEach { video -> (corrected(video.id) ?: cached(video))?.let { done[video.id] = it } }
+        val missing = videos.filterNot { it.id in done }
+        if (missing.isEmpty()) return done
+
         val index = ArtistIndex()
         // The user's own writing comes first, then corrections, then the built-in list.
         tracks.forEach { index.add(it.artist) }
-        val saved = videos.mapNotNull { video ->
-            val parts = corrections.getString(video.id.toString(), null)?.split(SEPARATOR)
-            if (parts?.size == 3) video.id to ClipInfo(parts[0], parts[1], parts[2]) else null
-        }.toMap()
-        saved.values.forEach { index.add(it.artist) }
+        videos.forEach { video -> corrected(video.id)?.let { index.add(it.artist) } }
         runCatching {
             context.assets.open("artists.tsv").bufferedReader().useLines { lines ->
-                lines.forEach { line ->
-                    val name = line.substringBefore('\t')
-                    index.add(name, line.substringAfter('\t', "").split('|'))
-                }
+                lines.forEach { line -> index.add(line.substringBefore('\t'), line.substringAfter('\t', "").split('|')) }
             }
         }
+        checkActive()
         ClipParser.repeatedArtists(videos.map { it.name }, index).forEach { index.add(it) }
         val songs = tracks.map { it.artist to it.title }.groupBy { ClipRules.normalize(it.second) }
-        return videos.associate { it.id to (saved[it.id] ?: ClipParser.parse(it.name, index, songs)) }
+        val editor = cache.edit()
+        missing.forEach { video ->
+            checkActive()
+            val info = ClipParser.parse(video.name, index, songs)
+            done[video.id] = info
+            editor.putString(video.id.toString(), listOf(video.name, info.artist, info.title, info.version, info.review.toString()).joinToString(SEPARATOR))
+        }
+        editor.apply()
+        return done
     }
 
-    private companion object { const val SEPARATOR = "\u001F" }
+    private companion object {
+        const val SEPARATOR = "\u001F"
+        /** Raise when the reading rules change, to read every name again. */
+        const val RULES = 1
+    }
 }
