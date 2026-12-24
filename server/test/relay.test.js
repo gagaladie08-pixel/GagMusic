@@ -388,3 +388,86 @@ test('l\'historique est limité aux 30 derniers messages', async () => {
   assert.ok(lines.length <= 30);
   assert.ok(lines.length > 0);
 });
+
+// ---- Terrain d'Entente -----------------------------------------------------------
+
+/** Une session d'entente de `size` personnes : [créateur, ...autres] et leurs identifiants. */
+async function entente(size) {
+  const creator = await connect();
+  creator.send({ t: 'create', mode: 'entente', name: 'P0' });
+  const created = await creator.next('created');
+  const people = [creator];
+  const ids = [created.id];
+  for (let i = 1; i < size; i++) {
+    const guest = await connect();
+    guest.send({ t: 'join', mode: 'entente', code: created.code, name: `P${i}` });
+    ids.push((await guest.next('joined')).id);
+    people.push(guest);
+  }
+  await pause();
+  for (const p of people) p.texts.length = 0;
+  return { people, ids, code: created.code };
+}
+
+test('entente : une Listening Party simple ne peut pas la rejoindre', async () => {
+  const { code } = await entente(1);
+  const old = await connect();
+  old.send({ t: 'join', code, name: 'Ancien' });
+  assert.equal((await old.next('error')).reason, 'not_found');
+});
+
+test('entente : le diffuseur passe d\'un membre à l\'autre', async () => {
+  const { people: [a, b, c], ids } = await entente(3);
+  b.ws.send(Buffer.from([1]));
+  await pause();
+  assert.equal(a.binaries.length + c.binaries.length, 0);
+  a.send({ t: 'handoff', to: ids[1] });
+  assert.equal((await c.next('dj')).id, ids[1]);
+  b.ws.send(Buffer.from([2]));
+  b.send({ t: 'track', id: 'x', title: 'Halo' });
+  assert.equal((await a.next('track')).title, 'Halo');
+  await pause();
+  assert.equal(a.binaries.length, 1);
+  assert.equal(c.binaries.length, 1);
+  assert.equal(b.binaries.length, 0);
+});
+
+test('entente : les titres partagés ne vont qu\'au coordinateur, la liste va à tous', async () => {
+  const { people: [a, b, c], ids, code } = await entente(3);
+  b.send({ t: 'share', titles: [{ title: 'Halo', artist: 'Beyonce', plays: 4, path: '/secret' }] });
+  const share = await a.next('share');
+  assert.deepEqual(share.titles, [{ title: 'Halo', artist: 'Beyonce', plays: 4 }]);
+  assert.equal(share.from, ids[1]);
+  a.send({ t: 'list', entries: [{ key: 'k', title: 'Halo', artist: 'Beyonce', owners: [ids[1]], owner: ids[1], part: 'SIGNATURE' }] });
+  assert.equal((await c.next('list')).entries.length, 1);
+  assert.ok(!c.texts.some((m) => m.t === 'share'));
+  const late = await connect();
+  late.send({ t: 'join', mode: 'entente', code, name: 'Tard' });
+  assert.equal((await late.next('list')).entries[0].title, 'Halo');
+});
+
+test('entente : passer demande plus de la moitié des présents', async () => {
+  const { people: [a, b, c, d] } = await entente(4);
+  a.send({ t: 'skip' });
+  b.send({ t: 'skip' });
+  b.send({ t: 'skip' });
+  await pause();
+  assert.ok(!d.texts.some((m) => m.t === 'skipped'));
+  c.send({ t: 'skip' });
+  await d.next('skipped');
+});
+
+test('entente : la session continue sans le créateur tant qu\'il reste deux personnes', async () => {
+  const { people: [a, b, c], ids } = await entente(3);
+  a.ws.close();
+  const update = await c.next('members');
+  assert.deepEqual(update.members.map((m) => [m.id, m.isHost]), [[ids[1], true], [ids[2], false]]);
+  assert.equal((await c.next('dj')).id, ids[1]);
+  assert.ok(!c.texts.some((m) => m.t === 'ended'));
+  // Plus qu'une personne après ce départ : la session se termine.
+  b.ws.close();
+  await c.next('ended');
+  const fresh = await entente(2);
+  fresh.people[0].ws.close();
+  await fresh.people[1].next('ended');
+});
