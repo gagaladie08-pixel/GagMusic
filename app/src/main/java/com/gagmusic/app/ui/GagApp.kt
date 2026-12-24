@@ -94,6 +94,8 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
     )) { mutableStateOf(PlayerPresentation()) }
     val playerOpen = presentation.open
     var menuTrack by remember { mutableStateOf<Track?>(null) }
+    var playerMenu by remember { mutableStateOf(false) }
+    var syncing by remember { mutableStateOf(false) }
     var artistChoiceTrack by remember { mutableStateOf<Track?>(null) }
     var creditEditor by remember { mutableStateOf<Track?>(null) }
     var infoTrack by remember { mutableStateOf<Track?>(null) }
@@ -353,10 +355,10 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
             // Same activity window and real measured viewport as the application. A second
             // edge-to-edge Dialog can report a different height/inset set on some devices.
             if (playerOpen && current != null) ThemeFxHost(Modifier.fillMaxSize(), active = settings.effects && !com.gagmusic.app.ui.components.angelImmersive) { FullPlayer(current, data, playable, vm, lyricsFor(current.id), automatic,
-                onDismiss = { presentation = presentation.dismiss() }, onMenu = { menuTrack = current },
+                onDismiss = { presentation = presentation.dismiss() }, onMenu = { playerMenu = true },
                 onTranslateLyrics = { enrichment = EnrichmentRequest(EnrichmentMode.TRANSLATE, current) }, onAdd = { addTracks = listOf(current) },
                 onEditLyrics = { editingLyrics = current }, onLyricsInfo = { lyricsInfo = current },
-                blocked = menuTrack != null || addTracks != null || editingLyrics != null || infoTrack != null || lyricsInfo != null || deleteTracks != null || enrichment != null) }
+                blocked = playerMenu || syncing || menuTrack != null || addTracks != null || editingLyrics != null || infoTrack != null || lyricsInfo != null || deleteTracks != null || enrichment != null) }
         }
         // The queue, from the mini player: the same sheet the full player opens, so there is one
         // list of gestures to learn. A long press on the cover is the smallest possible door.
@@ -393,7 +395,24 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
             }
         }, confirmButton = { TextButton({ artistChoiceTrack = null }) { Text("Fermer") } }) }
         creditEditor?.let { track -> ArtistCreditsDialog(track, data.catalog, vm) { creditEditor = null } }
-        infoTrack?.let { TrackInfoDialog(it) { infoTrack = null } }
+        infoTrack?.let { TrackInfoDialog(it, lyricsFor(it.id).originalSource, { lyricsInfo = it; infoTrack = null }) { infoTrack = null } }
+        val now = current
+        if (playerMenu && now != null) {
+            val groups = artists.filter { group -> group.tracks.any { it.id == now.id } }
+            val words = lyricsFor(now.id)
+            com.gagmusic.app.ui.screens.PlayerSheet(
+                now, groups.map { it.name }, now.id in data.favorites, words.original.isNotBlank(),
+                com.gagmusic.app.data.LyricTiming.decode(words.original, words.originalTiming).isNotEmpty(),
+                onDismiss = { playerMenu = false }, onFavorite = { vm.favorite(now) }, onPlaylist = { addTracks = listOf(now) },
+                onArtist = { if (groups.size == 1) openArtist(groups.single().id) else artistChoiceTrack = now },
+                onAlbum = { openAlbum(albums.firstOrNull { it.containsTrack(now.id) }?.id ?: now.albumKey) },
+                onTranslate = { enrichment = EnrichmentRequest(EnrichmentMode.TRANSLATE, now) },
+                onSearch = { enrichment = EnrichmentRequest(EnrichmentMode.LYRICS, now) }, onSync = { syncing = true },
+                onEdit = { title, artist -> playerMenu = false; vm.rename(now, title, artist) },
+                onInfo = { infoTrack = now }, onMore = { menuTrack = now },
+            )
+        }
+        if (syncing && now != null) com.gagmusic.app.ui.screens.SyncScreen(now, lyricsFor(now.id), automatic, vm) { syncing = false }
         lyricsInfo?.let { LyricsDetailsDialog(it, lyricsFor(it.id), automatic) { lyricsInfo = null } }
         addTracks?.let { AddToPlaylistDialog(it, data.playlists, vm) { addTracks = null } }
         editingLyrics?.let { track -> LyricsEditor(track, lyricsFor(track.id), vm, onDismiss = { editingLyrics = null }, onSearch = { editingLyrics = null; enrichment = EnrichmentRequest(EnrichmentMode.LYRICS, track) }, onTranslate = { editingLyrics = null; enrichment = EnrichmentRequest(EnrichmentMode.TRANSLATE, track) }) }

@@ -70,6 +70,33 @@ class PlaybackService : MediaSessionService() {
     private var repeatTimes: Int = 3
     private val queueStore by lazy { QueueStore(this) }
     private var placeSavedAt = 0L
+    private val playerPrefs by lazy { PlayerPrefs(this) }
+    private var equalizer: android.media.audiofx.Equalizer? = null
+    private var equalizerSession = 0
+    private var equalizerPreset = -2
+
+    /** Sleep timer and equalizer chosen in the player. */
+    private fun applyPlayerChoices() {
+        val until = playerPrefs.sleepUntil
+        if (player.pauseAtEndOfMediaItems != (until == -1L)) player.pauseAtEndOfMediaItems = until == -1L
+        if (until > 0 && System.currentTimeMillis() >= until) { player.pause(); playerPrefs.sleepUntil = 0 }
+        val session = player.audioSessionId
+        val preset = playerPrefs.equalizer
+        if (session == 0 || (session == equalizerSession && preset == equalizerPreset)) return
+        // Some phones have no equalizer: the choice then simply does nothing.
+        runCatching {
+            if (session != equalizerSession) {
+                equalizer?.release()
+                equalizer = android.media.audiofx.Equalizer(0, session)
+                playerPrefs.equalizerNames = equalizer?.let { eq -> List(eq.numberOfPresets.toInt()) { eq.getPresetName(it.toShort()) } }.orEmpty()
+            }
+            equalizer?.let { eq ->
+                if (preset in 0 until eq.numberOfPresets.toInt()) { eq.usePreset(preset.toShort()); eq.enabled = true } else eq.enabled = false
+            }
+        }
+        equalizerSession = session
+        equalizerPreset = preset
+    }
     private var repeatCounter: RepeatTimesCounter? = null
     private var counterTrackId: String? = null
     private fun refreshRepeatSetting() {
@@ -81,6 +108,7 @@ class PlaybackService : MediaSessionService() {
     private val ticker = object : Runnable {
         override fun run() {
             sample()
+            applyPlayerChoices()
             publishAmbient()
             if (player.isPlaying && SystemClock.elapsedRealtime() - placeSavedAt >= 5_000L) {
                 placeSavedAt = SystemClock.elapsedRealtime()
@@ -113,7 +141,7 @@ class PlaybackService : MediaSessionService() {
                 artwork = known?.artwork ?: metadata.artworkUri?.toString(),
                 durationMs = metadata.extras?.getLong("duration_ms")?.takeIf { it > 0 }
                     ?: player.duration.takeIf { it > 0 } ?: known?.durationMs ?: 0L,
-                positionMs = player.currentPosition.coerceAtLeast(0),
+                positionMs = (player.currentPosition - playerPrefs.delay(item.mediaId)).coerceAtLeast(0),
                 playing = player.isPlaying,
                 lyrics = lyrics,
             ),
@@ -309,6 +337,9 @@ class PlaybackService : MediaSessionService() {
             setHandleAudioBecomingNoisy(true)
             setWakeMode(C.WAKE_MODE_LOCAL)
             addListener(object : Player.Listener {
+                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                    if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) playerPrefs.sleepUntil = 0
+                }
                 override fun onEvents(player: Player, events: Player.Events) {
                     publishLyricsRequest()
                     if (events.contains(Player.EVENT_TIMELINE_CHANGED)) queueStore.saveItems(player)

@@ -318,6 +318,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         updatePlayer(); message("${incoming.size} morceau(x) programmé(s) ensuite")
     }
+    /** New names for one track, shown everywhere in GagMusic; empty values restore the file's own. */
+    fun rename(track: Track, title: String, artist: String) {
+        com.gagmusic.app.playback.PlayerPrefs(getApplication<Application>()).rename(track.id, title, artist)
+        controller?.let { c ->
+            if (title.isNotBlank()) for (i in 0 until c.mediaItemCount) {
+                val old = c.getMediaItemAt(i)
+                if (old.mediaId == track.id) c.replaceMediaItem(i, old.buildUpon().setMediaMetadata(
+                    old.mediaMetadata.buildUpon().setTitle(title.trim()).setArtist(artist.trim().ifEmpty { track.artist }).build()).build())
+            }
+        }
+        repository.refresh()
+    }
     fun toggle() {
         if (sandboxMode.value) { sandbox.toggle(); return updateSandbox() }
         controller?.let { if (it.isPlaying) it.pause() else { if (it.playbackState == Player.STATE_ENDED) it.seekToDefaultPosition(); it.prepare(); it.play() } }; updatePlayer()

@@ -98,11 +98,16 @@ fun LyricsDetailsDialog(track: Track, lyrics: SavedLyrics, automatic: AutoLyricS
 }
 
 @Composable
-fun TrackInfoDialog(track: Track, onDismiss: () -> Unit) {
+fun TrackInfoDialog(track: Track, lyricsSource: String = "", onLyrics: (() -> Unit)? = null, onDismiss: () -> Unit) {
     AlertDialog(onDismissRequest = onDismiss, title = { Text("Informations du morceau") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             Artwork(track.artwork, track.title, Modifier.size(92.dp))
             Spacer(Modifier.height(16.dp))
+            if (onLyrics != null) {
+                Text("Source des paroles", style = MaterialTheme.typography.labelMedium)
+                Text(lyricsSource.lineSequence().firstOrNull().orEmpty().ifBlank { "Aucune" }, style = MaterialTheme.typography.bodyMedium)
+                TextButton(onLyrics) { Text("Détails et synchronisation") }
+            }
             listOf("Titre" to track.title, "Artiste" to track.artist, "Album" to track.shownAlbum.ifBlank { "Non renseigné" }, "Durée" to if (track.pending) "Durée inconnue · en attente" else durationLabel(track.durationMs), "Année musicale" to track.year.takeIf { it > 0 }?.toString().orEmpty().ifBlank { "Non renseignée" }, "Piste" to track.number.takeIf { it > 0 }?.toString().orEmpty().ifBlank { "Non renseignée" }, "Fichier" to track.fileName, "Format" to track.mimeType, "Taille" to "%.2f Mo".format(track.size / 1_000_000.0), "Ajout dans l’index Android" to java.time.Instant.ofEpochMilli(track.dateAdded).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString(), "URI locale" to track.id).forEach { (label, value) ->
                 Text(label, style = MaterialTheme.typography.labelMedium); Text(value, style = MaterialTheme.typography.bodyMedium); Spacer(Modifier.height(10.dp))
             }

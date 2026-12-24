@@ -109,7 +109,8 @@ class MusicRepository(private val context: Context, private val scope: Coroutine
             val (hidden, visible) = named.partition { it.id in data.hidden }
             named = FileNameParser.withoutDoubles(visible, keep) + hidden
         }
-        val result = named.map { it.copy(displayCover = _data.value.covers[it.albumKey]?.uri) }
+        val choices = com.gagmusic.app.playback.PlayerPrefs(context)
+        val result = named.map(choices::renamed).map { it.copy(displayCover = _data.value.covers[it.albumKey]?.uri) }
         _trackById.value = result.associateBy { it.id }
         return result
     }

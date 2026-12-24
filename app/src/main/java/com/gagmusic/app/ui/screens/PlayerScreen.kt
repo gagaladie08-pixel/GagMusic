@@ -248,7 +248,11 @@ fun FullPlayer(track: Track, data: LocalData, tracks: List<Track>, vm: MainViewM
         val showFrench = french && saved.french.isNotBlank()
         val text = if (showFrench) saved.french else saved.original
         val timed = remember(text, showFrench, saved.originalTiming) { if (showFrench) LrcParser.parse(text) else LyricTiming.decode(text, saved.originalTiming) }
-        val active = LrcParser.activeIndex(timed, playback.position)
+        val delayContext = androidx.compose.ui.platform.LocalContext.current
+        val delayStore = remember { com.gagmusic.app.playback.PlayerPrefs(delayContext) }
+        val delay = delayStore.delay(track.id)
+        val lyricPosition = playback.position - delay
+        val active = LrcParser.activeIndex(timed, lyricPosition)
         val immersive = !controls && !lyricsPage
         Box(Modifier.fillMaxSize().background(t.background).testTag("full_player").semantics { paneTitle = "Lecteur plein écran" }
             .pointerInput(Unit) {
@@ -313,7 +317,7 @@ fun FullPlayer(track: Track, data: LocalData, tracks: List<Track>, vm: MainViewM
                         Button(onClick = onTranslateLyrics, modifier = Modifier.testTag("player_create_translation")) { Text("Créer une traduction") }
                     }
                 } else if (lyricsPage) Column(Modifier.fillMaxSize().testTag("player_lyrics_page")) {
-                    LyricsBody(track.id, text, timed, active, playback.position, playback.playing, automatic, Modifier.weight(1f), vm::seek)
+                    LyricsBody(track.id, text, timed, active, lyricPosition, playback.playing, automatic, Modifier.weight(1f), { vm.seek(it + delay) })
                     val credit = if (showFrench) saved.frenchSource else saved.originalSource
                     if (credit.isNotBlank() || saved.french.isNotBlank()) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         if (credit.isNotBlank()) TextButton(onLyricsInfo, Modifier.weight(1f)) {
@@ -331,7 +335,7 @@ fun FullPlayer(track: Track, data: LocalData, tracks: List<Track>, vm: MainViewM
                     track.id in data.favorites, onReveal = { controls = true; lastTouch = System.currentTimeMillis() },
                     onFavorite = { vm.favorite(track) }, onAdd = onAdd, onLyrics = { lyricsPage = true }, onEditLyrics = onEditLyrics)
             }
-            if (immersive) ImmersiveLyrics(track.title, track.artist, timed, active, playback.position, playback.playing, track.artwork) {
+            if (immersive) ImmersiveLyrics(track.title, track.artist, timed, active, lyricPosition, playback.playing, track.artwork) {
                 controls = true; lastTouch = System.currentTimeMillis()
             }
         }
