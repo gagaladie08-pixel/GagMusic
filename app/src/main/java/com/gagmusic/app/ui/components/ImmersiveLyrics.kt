@@ -93,6 +93,10 @@ internal fun ImmersiveLyrics(title: String, artist: String, lines: List<LyricLin
         PinkScene(artwork, title, artist, lines, active, now, onReveal)
         return
     }
+    if (spec.id == "revolution") {
+        PopScene(artwork, title, artist, lines, active, now, onReveal)
+        return
+    }
     if (spec.id == "queen") {
         QueenScene(artwork, title, artist, lines, active, now, onReveal)
         return

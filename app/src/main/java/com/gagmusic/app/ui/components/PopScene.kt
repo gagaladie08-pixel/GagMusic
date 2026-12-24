@@ -1,0 +1,390 @@
+package com.gagmusic.app.ui.components
+
+import android.graphics.Paint
+import android.graphics.drawable.BitmapDrawable
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import coil.imageLoader
+import coil.request.ImageRequest
+import coil.request.SuccessResult
+import com.gagmusic.app.R
+import com.gagmusic.app.data.LyricLine
+import com.gagmusic.app.playback.AudioTap
+import com.gagmusic.app.ui.theme.LocalEffects
+import kotlin.math.*
+import kotlin.random.Random
+
+private const val JUKE = 0
+private const val PHOTO = 1
+private const val STAGE = 2
+private const val ROOF = 3
+private const val ARENA = 4
+private const val INK = 0xFF1D2B53.toInt()
+private const val RED = 0xFFFF1F3D.toInt()
+private const val BLUE = 0xFF2F7BFF.toInt()
+
+private fun ease(t: Float) = 1f - (1f - t).pow(3)
+private fun spring(t: Float) = 1f + 2.7f * (t - 1f).pow(3) + 1.7f * (t - 1f).pow(2)
+
+/** Verses alternate polaroid and rooftop, choruses stage and arena, silence goes to the jukebox. */
+private fun popWorlds(lines: List<LyricLine>): IntArray {
+    var verses = 0
+    var choruses = 0
+    var last: Boolean? = null
+    return IntArray(lines.size) { i ->
+        if (lines[i].text.isBlank()) JUKE else {
+            val chorus = isChorus(lines, i)
+            if (chorus != last) if (chorus) choruses++ else verses++
+            last = chorus
+            if (chorus) { if (choruses % 2 == 1) STAGE else ARENA } else { if (verses % 2 == 1) PHOTO else ROOF }
+        }
+    }
+}
+
+private fun DrawScope.put(image: ImageBitmap, centre: Offset, width: Float, alpha: Float = 1f) {
+    val height = width * image.height / image.width
+    drawImage(image, dstOffset = IntOffset((centre.x - width / 2).toInt(), (centre.y - height / 2).toInt()),
+        dstSize = IntSize(width.toInt().coerceAtLeast(1), height.toInt().coerceAtLeast(1)), alpha = alpha.coerceIn(0f, 1f))
+}
+
+private fun DrawScope.fill(image: ImageBitmap?, box: Rect, alpha: Float = 1f) {
+    if (image == null) return
+    val side = max(box.width, box.height)
+    clipRect(box.left, box.top, box.right, box.bottom) {
+        drawImage(image, dstOffset = IntOffset((box.center.x - side / 2).toInt(), (box.center.y - side / 2).toInt()),
+            dstSize = IntSize(side.toInt(), side.toInt()), alpha = alpha)
+    }
+}
+
+/** Centre-cropped backdrop; returns where the picture landed, to place things on its details. */
+private fun DrawScope.backdrop(image: ImageBitmap, zoom: Float): Rect {
+    val fit = max(size.width / image.width, size.height / image.height) * zoom
+    val box = Rect(Offset((size.width - image.width * fit) / 2, (size.height - image.height * fit) / 2), Size(image.width * fit, image.height * fit))
+    drawImage(image, dstOffset = IntOffset(box.left.toInt(), box.top.toInt()), dstSize = IntSize(box.width.toInt(), box.height.toInt()))
+    return box
+}
+
+/** A polaroid with the cover in its window; [developed] fades the photo in like real film. */
+private fun DrawScope.snapshot(paper: ImageBitmap, cover: ImageBitmap?, centre: Offset, width: Float, developed: Float) {
+    put(paper, centre, width)
+    val height = width * paper.height / paper.width
+    val left = centre.x - width / 2
+    val top = centre.y - height / 2
+    val window = Rect(left + width * .07f, top + height * .058f, left + width * .93f, top + height * .81f)
+    drawRect(Color(0xFF3B3440), window.topLeft, window.size)
+    fill(cover, window, developed)
+    drawRect(Color(0xFFB98A55), window.topLeft, window.size, alpha = (1f - developed) * developed)
+}
+
+/** Pop Revolution: a 1989 world and a BABYMONSTER world, taking turns. */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@Composable
+internal fun PopScene(artwork: String, title: String, artist: String, lines: List<LyricLine>, active: Int, now: Long, onReveal: () -> Unit) {
+    val wall = ImageBitmap.imageResource(R.drawable.pop_wall)
+    val paper = ImageBitmap.imageResource(R.drawable.pop_polaroid)
+    val camera = ImageBitmap.imageResource(R.drawable.pop_camera)
+    val stage = ImageBitmap.imageResource(R.drawable.pop_stage)
+    val speakers = ImageBitmap.imageResource(R.drawable.pop_speakers)
+    val mic = ImageBitmap.imageResource(R.drawable.pop_mic)
+    val roof = ImageBitmap.imageResource(R.drawable.pop_roof)
+    val gull = ImageBitmap.imageResource(R.drawable.pop_gull)
+    val arena = ImageBitmap.imageResource(R.drawable.pop_arena)
+    val claws = ImageBitmap.imageResource(R.drawable.pop_claws)
+    val juke = ImageBitmap.imageResource(R.drawable.pop_jukebox)
+    val vinyl = ImageBitmap.imageResource(R.drawable.pop_vinyl)
+    val context = LocalContext.current
+    val cover by produceState<ImageBitmap?>(null, artwork) {
+        value = null
+        if (artwork.isNotEmpty()) {
+            val result = context.imageLoader.execute(ImageRequest.Builder(context).data(artwork).size(700).allowHardware(false).build())
+            value = ((result as? SuccessResult)?.drawable as? BitmapDrawable)?.bitmap?.asImageBitmap()
+        }
+    }
+    val marker = remember { android.graphics.Typeface.createFromAsset(context.assets, "scene-fonts/pacifico.ttf") }
+    DisposableEffect(Unit) { angelImmersive = true; onDispose { angelImmersive = false } }
+    val effects = LocalEffects.current
+    val world = remember(lines) { popWorlds(lines) }
+    val scene = world.getOrNull(active) ?: JUKE
+    var first = active
+    while (first > 0 && world[first - 1] == scene) first--
+    val previous = world.getOrNull(first - 1) ?: JUKE
+    val began = lines.getOrNull(first)?.timeMs ?: 0L
+    val coming = world.getOrNull(active + 1) ?: scene
+    val changeAt = lines.getOrNull(active + 1)?.timeMs ?: Long.MAX_VALUE
+    fun chorus(w: Int) = w == STAGE || w == ARENA
+    fun swap(a: Int, b: Int) = a != b && a != JUKE && b != JUKE
+    // The old world is covered just before the change, and the new one uncovered just after.
+    val closing = if (effects && swap(scene, coming) && changeAt - now < 500) 1f - (changeAt - now) / 500f else 0f
+    val opening = if (effects && first > 0 && swap(previous, scene)) ((now - began) / 700f).coerceIn(0f, 1f) else 1f
+    val bloom = if (effects && previous != scene && !swap(previous, scene)) 1f - ((now - began) / 600f).coerceIn(0f, 1f) else 0f
+    val energy = if (effects) AudioTap.energy else 0f
+    val time = if (effects) now / 1000f else 0f
+    val line = lines.getOrNull(active)
+    val text = line?.text.orEmpty()
+    val words = Regex("\\S+").findAll(text).toList()
+    val next = lines.getOrNull(active + 1)?.timeMs ?: line?.endMs ?: ((line?.timeMs ?: 0L) + 4000L)
+    val span = ((next - (line?.timeMs ?: 0L)) * .7f).coerceIn(300f, 4000f)
+    val starts = words.map { word ->
+        val l = line ?: return@map 0L
+        val real = l.words.firstOrNull { word.range.first < it.endChar && word.range.last >= it.startChar }
+        (real?.startMs ?: (l.timeMs + (span * word.range.first / text.length).toLong())).coerceIn(l.timeMs, l.timeMs + span.toLong())
+    }
+    val since = if (effects && line != null) (now - line.timeMs).toFloat() else 5000f
+    fun age(i: Int) = if (effects) (now - starts[i]).toFloat() else 5000f
+    Box(Modifier.fillMaxSize().testTag("immersive_lyrics").clickable(onClick = onReveal)) {
+        Canvas(Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val random = Random(21)
+            val zoom = 1.02f + .02f * sin(time * .4f) + energy * .02f + bloom * .08f
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                textAlign = Paint.Align.CENTER
+                typeface = if (scene == PHOTO) marker else android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.BOLD)
+            }
+            fun word(value: String, p: Offset, px: Float, colour: Int, edge: Int, alpha: Float = 1f) {
+                drawIntoCanvas {
+                    paint.textSize = px
+                    paint.textSize = px * min(1f, w * .9f / max(paint.measureText(value), 1f))
+                    paint.alpha = 255
+                    if (edge != 0) {
+                        paint.style = Paint.Style.STROKE
+                        paint.strokeWidth = px * .16f
+                        paint.strokeJoin = Paint.Join.ROUND
+                        paint.color = edge
+                        paint.alpha = (alpha.coerceIn(0f, 1f) * 255).toInt()
+                        it.nativeCanvas.drawText(value, p.x, p.y, paint)
+                    }
+                    paint.style = Paint.Style.FILL
+                    paint.color = colour
+                    paint.alpha = (alpha.coerceIn(0f, 1f) * 255).toInt()
+                    it.nativeCanvas.drawText(value, p.x, p.y, paint)
+                }
+            }
+            /* Centred rows with one size for the whole line: the position of each word. */
+            fun rows(px: Float, centreY: Float, room: Float): List<Offset> {
+                paint.textSize = px
+                val gap = px * .3f
+                val all = mutableListOf(mutableListOf<Float>())
+                var used = 0f
+                words.forEach {
+                    val width = min(paint.measureText(if (scene == PHOTO) it.value else it.value.uppercase()), room)
+                    if (used + width > room && all.last().isNotEmpty()) { all.add(mutableListOf()); used = 0f }
+                    all.last().add(width)
+                    used += width + gap
+                }
+                return all.flatMapIndexed { r, row ->
+                    var x = (w - row.sum() - gap * (row.size - 1)) / 2
+                    row.map { width -> Offset(x + width / 2, centreY + (r - (all.size - 1) / 2f) * px * 1.25f).also { x += width + gap } }
+                }
+            }
+            val px = w * when { text.length <= 20 -> .13f; text.length <= 40 -> .105f; else -> .082f }
+            when (scene) {
+                PHOTO -> {
+                    backdrop(wall, zoom)
+                    // Earlier lines stay pinned to the wall.
+                    (1..4).forEach { n ->
+                        if (active - n >= first) {
+                            val at = Offset(if (n % 2 == 0) w * .14f else w * .86f, h * (.3f + .16f * n))
+                            rotate(if (n % 2 == 0) -13f else 11f, at) { snapshot(paper, cover, at, w * .3f, 1f) }
+                        }
+                    }
+                    val lens = Offset(w / 2, h * .22f)
+                    val eject = ease((since / 550f).coerceIn(0f, 1f))
+                    val width = w * (.42f + .42f * eject)
+                    val centre = Offset(w / 2, h * (.24f + .34f * eject))
+                    rotate(sin(since / 130f) * 7f * (1f - (since / 1400f).coerceIn(0f, 1f)) - 2f, centre) {
+                        snapshot(paper, cover, centre, width, ((since - 300f) / 1300f).coerceIn(0f, 1f))
+                        val strip = centre.y + width * paper.height / paper.width * .425f
+                        var size = w * .068f
+                        var places = rows(size, strip, width * .86f)
+                        while (size > w * .035f && places.map { it.y }.distinct().size > 2) { size *= .9f; places = rows(size, strip, width * .86f) }
+                        if (eject > .95f) words.forEachIndexed { i, it ->
+                            // Marker writing: each word is uncovered from left to right.
+                            val t = (age(i) / 320f).coerceIn(0f, 1f)
+                            paint.textSize = size
+                            val half = paint.measureText(it.value) / 2 + size * .2f
+                            if (t > 0f) clipRect(places[i].x - half, places[i].y - size * 1.2f, places[i].x - half + half * 2 * t, places[i].y + size * .6f) {
+                                word(it.value, places[i], size, INK, 0)
+                            }
+                        }
+                    }
+                    put(camera, lens - Offset(0f, sin((since / 260f).coerceIn(0f, 1f) * PI.toFloat()) * h * .012f), w * .42f)
+                    if (since < 220f) drawCircle(Brush.radialGradient(listOf(Color.White, Color.Transparent), lens, w * .9f), w * .9f, lens, alpha = 1f - since / 220f)
+                }
+                ROOF -> {
+                    backdrop(roof, zoom + .05f * ((time * .05f) % 1f))
+                    drawRect(Color(0x66101030))
+                    val screen = Offset(w / 2, h * .27f)
+                    rotate(sin(time * .9f) * 2f, screen) { snapshot(paper, cover, screen, w * .48f * (1f + energy * .03f), 1f) }
+                    repeat(3) {
+                        val p = (time * (.07f + .02f * it) + it * .37f) % 1f
+                        val body = Offset(w * (-.2f + 1.4f * if (it == 1) 1f - p else p), h * (.14f + .2f * it) + sin(time * 2f + it) * h * .02f)
+                        val width = w * (.2f + .07f * it)
+                        val flap = sin(time * (7f - it) + it) * 17f
+                        for (side in 0..1) rotate(if (side == 0) flap else -flap, body) {
+                            clipRect(left = if (side == 0) body.x - width else body.x, right = if (side == 0) body.x else body.x + width) { put(gull, body, width) }
+                        }
+                    }
+                    val places = rows(px, h * .6f, w * .86f)
+                    words.forEachIndexed { i, it ->
+                        val t = (age(i) / 520f).coerceIn(0f, 1f)
+                        val to = places[i]
+                        if (t > 0f && t < .7f) {
+                            // A paper plane swoops in, then unfolds into its word.
+                            val q = ease(t / .7f)
+                            val plane = Offset(-w * .15f + (to.x + w * .15f) * q, to.y - sin(q * PI.toFloat()) * h * .14f)
+                            val s = w * .09f
+                            rotate(-35f * (1f - q) + 20f * q, plane) {
+                                drawPath(Path().apply { moveTo(plane.x + s, plane.y); lineTo(plane.x - s, plane.y - s * .6f); lineTo(plane.x - s * .4f, plane.y); close() }, Color.White)
+                                drawPath(Path().apply { moveTo(plane.x + s, plane.y); lineTo(plane.x - s * .4f, plane.y); lineTo(plane.x - s * .8f, plane.y + s * .45f); close() }, Color(0xFFC9D6F2))
+                            }
+                        } else if (t >= .7f) {
+                            val q = (t - .7f) / .3f
+                            word(it.value.uppercase(), to + Offset(0f, sin(time * 2f + i) * px * .06f), px * (.5f + .5f * spring(q)), -1, INK)
+                        }
+                    }
+                }
+                STAGE -> {
+                    val landed = words.indices.map { age(it) }.filter { it in 120f..320f }.minOrNull()
+                    val shake = if (landed == null) 0f else sin(landed / 12f) * w * .015f * (1f - (landed - 120f) / 200f)
+                    translate(shake, -shake * .5f) {
+                        val box = backdrop(stage, zoom + .02f)
+                        val screen = Rect(box.left + box.width * .115f, box.top + box.height * .342f, box.left + box.width * .887f, box.top + box.height * .606f)
+                        fill(cover, screen)
+                        drawRect(Color(if (((now / 450) % 2) == 0L) RED else BLUE), screen.topLeft, screen.size, alpha = .12f + energy * .2f)
+                        repeat(6) {
+                            val from = Offset(if (it % 2 == 0) 0f else w, h * (.16f + .03f * it))
+                            val to = Offset(w * (.5f + .55f * sin(time * (1.1f + .15f * it) + it)), h * .82f)
+                            val colour = Color(if (it % 2 == 0) RED else BLUE)
+                            drawLine(colour, from, to, w * .03f, alpha = .12f + energy * .25f, blendMode = BlendMode.Screen)
+                            drawLine(Color.White, from, to, 3f, alpha = .5f, blendMode = BlendMode.Screen)
+                        }
+                        for (side in 0..1) put(speakers, Offset(w * if (side == 0) .1f else .9f, h * .86f), w * .24f * (1f + energy * .12f))
+                        val places = rows(px * 1.05f, h * .7f, w * .9f)
+                        words.forEachIndexed { i, it ->
+                            val t = (age(i) / 170f).coerceIn(0f, 1f)
+                            if (t > 0f) {
+                                val size = px * 1.05f * (1f + 2.2f * (1f - ease(t)))
+                                val split = px * .09f * (1f - (age(i) / 500f).coerceIn(0f, 1f)) + energy * px * .05f
+                                word(it.value.uppercase(), places[i] - Offset(split, 0f), size, RED, 0, .8f * t)
+                                word(it.value.uppercase(), places[i] + Offset(split, 0f), size, BLUE, 0, .8f * t)
+                                word(it.value.uppercase(), places[i], size, -1, 0xFF12000A.toInt(), t)
+                            }
+                        }
+                        val bottom = Offset(w / 2, h * .93f - energy * h * .02f)
+                        rotate(sin(time * 3f) * 9f, bottom + Offset(0f, h * .06f)) { put(mic, bottom, w * .12f) }
+                    }
+                }
+                ARENA -> {
+                    val slash = (since / 260f).coerceIn(0f, 1f)
+                    val shake = if (since < 420f) sin(since / 14f) * w * .025f * (1f - since / 420f) else 0f
+                    translate(shake, shake) {
+                        backdrop(arena, zoom + .03f)
+                        val eye = Offset(w / 2, h * .28f)
+                        drawCircle(Color(RED), w * .25f * (1f + energy * .12f), eye, alpha = .5f)
+                        val face = Path().apply { addOval(Rect(eye, w * .22f)) }
+                        clipPath(face) { fill(cover, Rect(eye, w * .22f)) }
+                        drawCircle(Color.White, w * .22f, eye, style = Stroke(w * .012f))
+                        // The claws tear across the screen from the top right.
+                        clipRect(top = 0f, bottom = h * .2f + h * .75f * ease(slash)) {
+                            put(claws, Offset(w / 2 + if (active % 2 == 0) w * .04f else -w * .04f, h * .59f), w * .98f, .92f)
+                        }
+                        repeat(34) {
+                            val p = (random.nextFloat() + time * (.08f + random.nextFloat() * .14f)) % 1f
+                            val at = Offset(random.nextFloat() * w + sin(time * 2f + it) * w * .03f, h * (1f - p))
+                            drawCircle(Color(if (it % 3 == 0) 0xFFFFD36B.toInt() else RED), w * .007f * (1f - p) * (1f + energy), at)
+                        }
+                        val places = rows(px * 1.1f, h * .6f, w * .9f)
+                        words.forEachIndexed { i, it ->
+                            val t = (age(i) / 260f).coerceIn(0f, 1f)
+                            if (t > 0f) {
+                                val from = Offset(w / 2, h * .6f)
+                                word(it.value.uppercase(), from + (places[i] - from) * spring(t), px * 1.1f * (.2f + .8f * spring(t)), -1, RED)
+                            }
+                        }
+                    }
+                }
+                else -> {
+                    val box = backdrop(juke, 1f + energy * .015f)
+                    val eye = Offset(box.left + box.width * .5f, box.top + box.height * .269f)
+                    val radius = box.width * .262f
+                    rotate(time * 200f, eye) {
+                        put(vinyl, eye, radius * 2f)
+                        clipPath(Path().apply { addOval(Rect(eye, radius * .42f)) }) { fill(cover, Rect(eye, radius * .42f)) }
+                    }
+                    repeat(9) {
+                        val p = (time * .16f + it / 9f) % 1f
+                        val at = Offset(w * (if (it % 2 == 0) .1f else .9f) + sin(p * 9f + it) * w * .06f, h * (.95f - .8f * p))
+                        word(if (it % 3 == 0) "♫" else "♪", at, w * (.07f + .02f * (it % 3)), if (it % 2 == 0) RED else BLUE, -1, sin(p * PI.toFloat()))
+                    }
+                }
+            }
+            if (bloom > 0f) drawRect(Color.White, alpha = bloom * .85f)
+            /* Towards a chorus: white paper closes in, then claws rip it in two. */
+            val toChorus = if (closing > 0f) chorus(coming) else chorus(scene)
+            if (closing > 0f && toChorus) {
+                val edge = ease(closing)
+                drawRect(Color(0xFFF6F3EC), size = Size(w, h * .5f * edge))
+                drawRect(Color(0xFFF6F3EC), Offset(0f, h - h * .5f * edge), Size(w, h * .5f * edge + 2f))
+                drawRect(Color(0xFFF6F3EC), size = Size(w * .5f * edge, h))
+                drawRect(Color(0xFFF6F3EC), Offset(w - w * .5f * edge, 0f), Size(w * .5f * edge + 2f, h))
+            } else if (opening < 1f && toChorus) {
+                val apart = ((opening - .25f) / .75f).coerceIn(0f, 1f).pow(2)
+                for (side in listOf(-1f, 1f)) translate(side * apart * w * 1.1f, side * apart * h * .12f) {
+                    val half = Path().apply {
+                        val corner = if (side < 0) 0f else w
+                        moveTo(corner, 0f)
+                        for (i in 0..14) lineTo(w * (1f - i / 14f) + if (i % 2 == 0) w * .045f else -w * .045f, h * i / 14f)
+                        lineTo(corner, h)
+                        close()
+                    }
+                    drawPath(half, Color(0xFFF6F3EC))
+                }
+                clipRect(bottom = h * (opening * 4f).coerceAtMost(1f)) { put(claws, center, w * 1.35f, 1f - apart) }
+            }
+            /* Back to a verse: polaroids rain until the screen is hidden, then fly away. */
+            if ((closing > 0f && !toChorus) || (opening < 1f && !toChorus)) {
+                val scatter = Random(5)
+                repeat(24) {
+                    val home = Offset(w * (.17f + .33f * (it % 3)), h * (.04f + .133f * (it / 3)))
+                    val delay = scatter.nextFloat() * .35f
+                    val tilt = scatter.nextFloat() * 36f - 18f
+                    val p = if (closing > 0f) {
+                        val t = ((closing - delay) / .65f).coerceIn(0f, 1f)
+                        home - Offset(0f, (h * 1.1f) * (1f - ease(t)))
+                    } else {
+                        val t = ((opening - delay) / .65f).coerceIn(0f, 1f).pow(2)
+                        home + (home - center) * (t * 2.2f)
+                    }
+                    rotate(tilt + if (closing > 0f) 0f else opening * tilt * 8f, p) { snapshot(paper, cover, p, w * .52f, 1f) }
+                }
+            }
+        }
+        Column(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 6.dp, start = 24.dp, end = 24.dp)
+            .background(Color.White.copy(alpha = .92f), RoundedCornerShape(6.dp)).padding(horizontal = 18.dp, vertical = 5.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = Color(INK), maxLines = 1,
+                modifier = Modifier.titleMarquee().testTag("immersive_title"))
+            Text(artist, style = MaterialTheme.typography.bodySmall, color = Color(0xFFC4001D), maxLines = 1)
+        }
+    }
+}
