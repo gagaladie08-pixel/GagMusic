@@ -1,5 +1,6 @@
 package com.gagmusic.app.ui.screens
 
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -126,7 +127,10 @@ private fun TrackCarousel(tracks: List<Track>, vm: MainViewModel) {
                 Artwork(track.artwork, track.title, Modifier.fillMaxWidth().aspectRatio(1f))
                 Spacer(Modifier.height(9.dp))
                 Text(track.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                Text(track.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    LyricBadge(track.id)
+                    Text(track.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
             }
         }
     }

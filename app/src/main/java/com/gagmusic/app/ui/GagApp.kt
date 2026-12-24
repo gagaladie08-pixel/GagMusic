@@ -184,7 +184,11 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
     }
     val insights by (LocalContext.current.applicationContext as com.gagmusic.app.GagApplication).insights.collectAsStateWithLifecycle()
     GagTheme(settings.universe, settings.effects) {
-        androidx.compose.runtime.CompositionLocalProvider(com.gagmusic.app.ui.components.LocalStatsInsights provides insights) {
+        val badges by androidx.compose.runtime.produceState(emptyMap<String, Boolean>(), library.tracks, data.lyrics, data.automaticLyrics) {
+            value = withContext(Dispatchers.Default) { com.gagmusic.app.ui.components.lyricBadges(library.tracks, data) }
+        }
+        androidx.compose.runtime.CompositionLocalProvider(com.gagmusic.app.ui.components.LocalStatsInsights provides insights,
+            com.gagmusic.app.ui.components.LocalLyricBadges provides badges) {
         Box(Modifier.fillMaxSize().testTag("app_window")) {
             UniverseBackdrop(novaAmbience = true)
             Scaffold(modifier = if (playerOpen && current != null) Modifier.clearAndSetSemantics {} else Modifier,

@@ -2,6 +2,8 @@
 
 package com.gagmusic.app.ui.screens
 
+import androidx.compose.foundation.layout.Row
+import com.gagmusic.app.ui.components.LyricBadge
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode as AnimationRepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -513,6 +515,7 @@ private fun QueueRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    track?.let { LyricBadge(it.id) }
                     Text(
                         highlight(track?.artist.orEmpty(), query),
                         style = MaterialTheme.typography.bodySmall,
