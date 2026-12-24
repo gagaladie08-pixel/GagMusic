@@ -442,12 +442,12 @@ class SmartPlaylistsTest {
     @Test
     fun `live ne compte que comme mention de version`() {
         val songs = listOf(
-            track("1").copy(title = "Live and Let Die"),
-            track("2").copy(title = "Long Live"),
-            track("3").copy(title = "Halo (Live)"),
-            track("4").copy(title = "Halo - Live"),
-            track("5").copy(title = "Halo Live at Wembley"),
-            track("6").copy(title = "Halo (Unplugged)"),
+            track("1", artist = "Voix 1").copy(title = "Live and Let Die"),
+            track("2", artist = "Voix 2").copy(title = "Long Live"),
+            track("3", artist = "Voix 3").copy(title = "Halo (Live)"),
+            track("4", artist = "Voix 4").copy(title = "Halo - Live"),
+            track("5", artist = "Voix 5").copy(title = "Halo Live at Wembley"),
+            track("6", artist = "Voix 6").copy(title = "Halo (Unplugged)"),
         )
         assertEquals(listOf("3", "4", "5", "6"), stage(songs).sorted())
     }
