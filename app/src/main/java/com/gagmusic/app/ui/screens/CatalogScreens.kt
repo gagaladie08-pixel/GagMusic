@@ -117,7 +117,7 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
             tracks.firstOrNull { it.artist.equals(name, ignoreCase = true) }?.artwork
         }
         if (weekImage != null) {
-            PuzzleBackdrop(weekImage, playing = true, modifier = Modifier.matchParentSize())
+            PuzzleBackdrop(weekImage, playing = true, modifier = Modifier.matchParentSize(), calm = true)
             Box(Modifier.matchParentSize().background(LocalUniverse.current.background.copy(alpha = .65f)))
         }
     }
@@ -435,7 +435,7 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
     Box(Modifier.fillMaxSize()) {
         if (!backdrop.isNullOrBlank()) {
             // Paused while the Top 10 covers the page, so only one puzzle runs at a time.
-            PuzzleBackdrop(backdrop, playing = !topOpen, modifier = Modifier.matchParentSize())
+            PuzzleBackdrop(backdrop, playing = !topOpen, modifier = Modifier.matchParentSize(), calm = true)
             Box(Modifier.matchParentSize().background(universe.background.copy(alpha = .65f)))
         }
         LazyColumn(
@@ -775,7 +775,7 @@ private fun ArtistTopDialog(
                 .border(1.dp, Brush.linearGradient(listOf(universe.primary, universe.accent)), shape),
         ) {
             if (!artwork.isNullOrBlank()) {
-                PuzzleBackdrop(artwork, playing = true, modifier = Modifier.matchParentSize())
+                PuzzleBackdrop(artwork, playing = true, modifier = Modifier.matchParentSize(), calm = true)
                 Box(Modifier.matchParentSize().background(universe.background.copy(alpha = .7f)))
             }
             Column(Modifier.fillMaxSize().padding(16.dp)) {

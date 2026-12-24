@@ -48,7 +48,7 @@ private fun cutFor(id: String) = when (id) {
 
 @Composable
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-internal fun PuzzleBackdrop(artwork: String, playing: Boolean, modifier: Modifier = Modifier, medley: Boolean = false) {
+internal fun PuzzleBackdrop(artwork: String, playing: Boolean, modifier: Modifier = Modifier, medley: Boolean = false, calm: Boolean = false) {
     val context = LocalContext.current
     val spec = LocalUniverse.current
     val effects = LocalEffects.current
@@ -75,7 +75,9 @@ internal fun PuzzleBackdrop(artwork: String, playing: Boolean, modifier: Modifie
             if (medley) pulse = AudioTap.rhythm.pulse(android.os.SystemClock.elapsedRealtime())
             // The great heart lingers so that several beats can be seen.
             val beating = medley && show == "survivor" && AudioTap.rhythm.tempo.confidence >= .35f && phase > .50f && phase < .63f
-            val following = (phase + dt * (.07f + energy * .55f) * (if (beating) .3f else 1f)) % 1f
+            // [calm] pages turn at one slow pace, music or not: a cycle lasts eighteen seconds.
+            val speed = if (calm) 1f / 18f else .07f + energy * .55f
+            val following = (phase + dt * speed * (if (beating) .3f else 1f)) % 1f
             // A cycle ends on the whole picture: changing show there leaves no visible cut.
             if (medley && following < phase) show = sequence.next(AudioTap.rhythm.tempo)
             phase = following
