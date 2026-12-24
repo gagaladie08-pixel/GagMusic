@@ -59,6 +59,22 @@ private fun rows(words: List<MatchResult>): List<List<MatchResult>> {
     }
 }
 
+private val fillers = setOf("the", "this", "that", "and", "but", "you", "your", "are", "with", "for", "what", "how",
+    "whoa", "yeah", "les", "des", "une", "est", "que", "qui", "pas", "sur", "dans", "pour", "avec", "mais", "moi", "toi")
+
+private fun bare(word: String) = word.lowercase().filter { it.isLetterOrDigit() }
+
+/** The word to celebrate: one from the title, else one repeated in the line, else the longest meaningful one. */
+private fun star(words: List<MatchResult>, title: String): MatchResult {
+    val named = Regex("\\S+").findAll(title).map { bare(it.value) }.filter { it.length >= 3 && it !in fillers }.toSet()
+    val counts = words.groupingBy { bare(it.value) }.eachCount()
+    val useful = words.filter { bare(it.value).length >= 3 && bare(it.value) !in fillers }
+    return useful.firstOrNull { bare(it.value) in named }
+        ?: useful.filter { counts.getValue(bare(it.value)) > 1 }.maxByOrNull { it.value.length }
+        ?: useful.maxByOrNull { it.value.length }
+        ?: words.maxBy { it.value.length }
+}
+
 /** Solara: huge golden-hour words, a sun that swallows the screen between verses, a name necklace for the chorus. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
@@ -105,7 +121,7 @@ internal fun SolaraScene(title: String, artist: String, lines: List<LyricLine>, 
                 val start = real?.startMs ?: (line.timeMs + (span * word.range.first / line.text.length).toLong())
                 return ((now - start) / 260f).coerceIn(0f, 1f)
             }
-            val strong = words.maxBy { it.value.length }
+            val strong = star(words, title)
 
             fun style(px: Float, color: Color) = TextStyle(fontFamily = family, fontSize = (px / density / fontScale).sp, color = color)
             /** A size at which the text is exactly this wide, within the height limit. */
