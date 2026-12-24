@@ -31,4 +31,8 @@ class PuzzleShowsTest {
             }
         }
     }
+
+    @Test fun allFifteenThemesHaveTheirOwnShow() {
+        assertEquals(15, showThemes.size)
+    }
 }

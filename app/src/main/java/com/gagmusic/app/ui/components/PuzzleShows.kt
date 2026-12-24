@@ -12,7 +12,7 @@ import kotlin.random.Random
  * Themes with a show of their own: pieces, way of breaking and way of rebuilding.
  * A cycle: assembled, break apart (.22-.48), change course (.50-.62), rebuild (.63-.93), assembled.
  */
-internal val showThemes = setOf("survivor", "villain", "queen", "angel", "cyber", "disco", "y2k", "velvet", "venom", "cloud")
+internal val showThemes = setOf("survivor", "villain", "queen", "angel", "cyber", "disco", "y2k", "velvet", "venom", "cloud", "solara", "chaos", "rainbow", "revolution", "african")
 
 private const val TAU = (2 * PI).toFloat()
 private const val POINTS = 48
@@ -77,6 +77,69 @@ internal fun showPieces(id: String, w: Float, h: Float): List<Piece> {
                 pieces += piece(c, listOf(Offset(c * sw, 0f), Offset((c + 1) * sw + 1, 0f), Offset((c + 1) * sw + 1, h), Offset(c * sw, h)))
             }
         }
+        // Sun rays (from the middle) and rainbow arcs (from low in the picture): slices of rings.
+        "solara", "rainbow" -> {
+            val c = Offset(w / 2, if (id == "solara") h / 2 else h * .66f)
+            val reach = listOf(Offset.Zero, Offset(w, 0f), Offset(0f, h), Offset(w, h)).maxOf { (it - c).getDistance() }
+            val rings = if (id == "solara") 4 else 9
+            val slices = if (id == "solara") 16 else 7
+            for (r in 0 until rings) for (n in 0 until slices) {
+                val inner = reach * r / rings
+                val outer = reach * (r + 1) / rings + 1.2f
+                val start = n * TAU / slices + if (id == "rainbow") r * .37f else 0f
+                fun at(radius: Float, step: Int) = (start + step * (TAU / slices + .006f) / 6).let { c + Offset(cos(it), sin(it)) * radius }
+                pieces += piece(pieces.size, List(7) { at(outer, it) } + List(7) { at(inner, 6 - it) })
+            }
+        }
+        // Woven cloth: every square is two triangles, alternating like a weave.
+        "african" -> {
+            val cols = 6
+            val cw = w / cols
+            val rows = ceil(h / cw).toInt().coerceAtLeast(1)
+            val ch = h / rows
+            for (r in 0 until rows) for (c in 0 until cols) {
+                val a = Offset(c * cw, r * ch); val b = Offset((c + 1) * cw + 1, r * ch)
+                val d = Offset((c + 1) * cw + 1, (r + 1) * ch + 1); val e = Offset(c * cw, (r + 1) * ch + 1)
+                val halves = if ((c + r) % 2 == 0) listOf(listOf(a, b, d), listOf(a, d, e)) else listOf(listOf(a, b, e), listOf(b, d, e))
+                halves.forEach { pieces += piece(pieces.size, it) }
+            }
+        }
+        // Posters: wide sheets whose torn edges still fit each other.
+        "revolution" -> {
+            val cols = 2
+            val rows = 7
+            val cw = w / cols
+            val ch = h / rows
+            val teeth = 8
+            val edges = List(rows + 1) { r ->
+                List(cols * teeth + 1) { i ->
+                    val jag = if (r == 0 || r == rows) 0f else (random.nextFloat() - .5f) * ch * .35f
+                    Offset(i * cw / teeth, r * ch + jag)
+                }
+            }
+            for (r in 0 until rows) for (c in 0 until cols) {
+                val top = edges[r].subList(c * teeth, (c + 1) * teeth + 1)
+                val bottom = edges[r + 1].subList(c * teeth, (c + 1) * teeth + 1)
+                pieces += piece(pieces.size, top + bottom.reversed().map { it + Offset(0f, 1f) })
+            }
+        }
+        // Rubble: uneven blocks.
+        "chaos" -> {
+            val cols = 5
+            val cw = w / cols
+            val rows = ceil(h / cw).toInt().coerceAtLeast(1)
+            val ch = h / rows
+            val grid = List(rows + 1) { r ->
+                List(cols + 1) { c ->
+                    val jx = if (c == 0 || c == cols) 0f else (random.nextFloat() - .5f) * .6f
+                    val jy = if (r == 0 || r == rows) 0f else (random.nextFloat() - .5f) * .6f
+                    Offset((c + jx) * cw, (r + jy) * ch)
+                }
+            }
+            for (r in 0 until rows) for (c in 0 until cols) {
+                pieces += piece(pieces.size, listOf(grid[r][c], grid[r][c + 1], grid[r + 1][c + 1], grid[r + 1][c]))
+            }
+        }
         "villain" -> {
             val cols = 4
             val cw = w / cols
@@ -123,18 +186,24 @@ internal fun showPose(id: String, phase: Float, piece: Piece, count: Int, w: Flo
         "velvet" -> 1f - abs(away.x) / centre.x
         "venom" -> 1f - home.y / h
         "cloud" -> 1f - home.x / w
+        "solara" -> far
+        "african" -> home.y / h
         else -> piece.a
     }.coerceIn(0f, 1f)
     val come = when (id) {
         "villain", "queen" -> far
         "cyber", "venom" -> home.y / h
         "disco" -> far
-        "velvet" -> home.x / w
+        "velvet", "african" -> home.x / w
+        "solara" -> 1f - home.y / h
+        "rainbow" -> far
         "angel" -> 1f - home.y / h
         else -> piece.b
     }.coerceIn(0f, 1f)
     val out = ease((phase - .22f - leave * .10f) / .16f)
-    val back = ease((phase - .63f - come * .12f) / .18f)
+    // Rubble and posters do not glide home: they slam into place.
+    val back = if (id == "chaos" || id == "revolution") ((phase - .66f - come * .19f) / .07f).coerceIn(0f, 1f).let { it * it }
+    else ease((phase - .63f - come * .12f) / .18f)
     val k = out * (1f - back)
     if (k <= 0f) return Pose()
     val w2 = ease((phase - .50f) / .12f) // from the breaking path to the rebuilding one
@@ -204,6 +273,44 @@ internal fun showPose(id: String, phase: Float, piece: Piece, count: Int, w: Flo
             val mist = away * .55f + Offset(sway * w * .05f, sin(phase * TAU * 3 + piece.b * TAU) * h * .03f)
             Pose(mix(wind, mist, w2) * k, 0f, 1f + .7f * k, 1f - .92f * k, morph)
         }
+        // Solar burst: rays are blown outwards, then rise again from below the horizon.
+        "solara" -> {
+            val burst = away * 1.5f
+            val dawn = Offset(away.x * .25f, h * 1.05f - home.y * .35f)
+            Pose(mix(burst, dawn, w2) * k, 0f, 1f + .35f * k * (1 - w2), 1f - .3f * k)
+        }
+        // Tornado: everything circles and climbs, then drops like stones.
+        "chaos" -> {
+            val angle = piece.a * TAU + phase * TAU * 5
+            val radius = w * (.12f + .42f * piece.b)
+            val twister = centre + Offset(cos(angle) * radius, (piece.a - .5f) * h * .75f + sin(angle) * radius * .28f) - home
+            val sky = Offset(0f, -h * (.75f + .35f * piece.b))
+            Pose(mix(twister, sky, w2) * k, (piece.b - .5f) * 540f * k * (1 - w2), 1f - .3f * k * (1 - w2))
+        }
+        // Arcs slide around their common centre, then close back from the other side.
+        "rainbow" -> {
+            val pivot = Offset(w / 2, h * .66f)
+            val arm = home - pivot
+            val ring = (arm.getDistance() / (h / 9f)).toInt()
+            val way = if (ring % 2 == 0) 1f else -1f
+            val angle = way * (2.2f + (-3f - 2.2f) * w2) * k
+            val turned = Offset(arm.x * cos(angle) - arm.y * sin(angle), arm.x * sin(angle) + arm.y * cos(angle))
+            Pose(turned - arm, angle * 360f / TAU, 1f, 1f - .75f * k)
+        }
+        // Posters are ripped off, then new pasting blows slap them back one by one.
+        "revolution" -> {
+            val side = if (piece.index % 2 == 0) -1f else 1f
+            val ripped = Offset(side * w * .95f, h * (.12f + .2f * piece.a))
+            Pose(ripped * (k * (1 - w2)), side * 55f * k * (1 - w2), 1f + 1.3f * k * w2, 1f - k * (.15f + .85f * w2))
+        }
+        // Unweaving thread by thread, then weaving again: warp and weft cross.
+        "african" -> {
+            val column = (home.x / (w / 6f)).toInt()
+            val row = (home.y / (w / 6f)).toInt()
+            val thread = Offset(if (row % 2 == 0) -w * 1.05f else w * 1.05f, 0f)
+            val loom = Offset(0f, if (column % 2 == 0) -h * .85f else h * .85f)
+            Pose(mix(thread, loom, w2) * k)
+        }
         // Digital fault: strips jump by steps, then a scan line prints them back from top to bottom.
         else -> {
             val step = floor(phase * 90f).toInt()
@@ -245,6 +352,27 @@ private fun DrawScope.decorate(id: String, phase: Float, piece: Piece, pose: Pos
             drawPath(path, accent.copy(alpha = .22f * flying))
             drawLine(accent.copy(alpha = .7f * edge), piece.home, piece.home + Offset(0f, -half * 2.4f), strokeWidth = half * .22f, cap = StrokeCap.Round)
             outline(accent)
+        }
+        "solara" -> {
+            drawPath(path, Color(0xFFFFC23D).copy(alpha = .28f * flying))
+            outline(Color(0xFFFFE9A8), 1.5f)
+        }
+        "rainbow" -> {
+            val colour = Color.hsv((piece.index / 7 % 7) * 48f, .8f, 1f)
+            drawPath(path, colour.copy(alpha = .4f * flying))
+            outline(colour)
+        }
+        "revolution" -> outline(Color(0xFFF2E8D5), 3f)
+        "african" -> {
+            // The thread that pulls the piece.
+            val colour = listOf(Color(0xFFE8A317), Color(0xFFB7410E), Color(0xFF2E7D32))[piece.index % 3]
+            val pull = pose.move / pose.move.getDistance().coerceAtLeast(1f)
+            drawLine(colour.copy(alpha = .85f * edge), piece.home, piece.home - pull * (half * 2.5f), strokeWidth = 3f * density, cap = StrokeCap.Round)
+            outline(colour)
+        }
+        "chaos" -> {
+            drawPath(path, Color.Black.copy(alpha = .2f * flying))
+            outline(accent, 1.5f)
         }
         "cloud" -> drawPath(path, Color.White.copy(alpha = .3f * flying * (.3f + .7f * pose.alpha)))
         else -> outline(accent, if (id == "villain") 1f else 2f)
@@ -317,6 +445,17 @@ internal fun DrawScope.drawShow(
                 val reach = size.width / 12 * (.7f + pop)
                 drawLine(Color.White.copy(alpha = 1f - pop), piece.home + dir * reach, piece.home + dir * (reach * 1.3f), strokeWidth = 2f * density)
             }
+        }
+    }
+    if (id == "solara") {
+        // The sun flares at the burst, then dawns on the horizon during the return.
+        val flare = sin(((phase - .22f) / .30f).coerceIn(0f, 1f) * TAU / 2)
+        val dawn = sin(((phase - .55f) / .38f).coerceIn(0f, 1f) * TAU / 2)
+        listOf(Offset(size.width / 2, size.height / 2) to flare, Offset(size.width / 2, size.height) to dawn).forEach { (at, glow) ->
+            if (glow > .01f) drawCircle(
+                Brush.radialGradient(listOf(Color(0xFFFFF1B8).copy(alpha = .7f * glow), Color(0xFFFF9A1F).copy(alpha = .3f * glow), Color.Transparent), at, size.width * .8f),
+                size.width * .8f, at,
+            )
         }
     }
     if (id == "queen" && phase > .80f && phase < .98f) {
