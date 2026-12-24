@@ -103,16 +103,22 @@ internal fun SolaraScene(title: String, artist: String, lines: List<LyricLine>, 
             val radius = hypot(w / 2, h * 1.05f) * eased
             drawCircle(tone.back, radius, origin)
             if (arrival < 1f) drawCircle(Gold.copy(alpha = 1f - arrival), radius, origin, style = Stroke(10.dp.toPx()))
-            // Low sun breathing with the music.
-            val sun = Offset(w / 2, h * .88f)
-            val glow = w * (.62f + .05f * sin(time * 1.6f) + .12f * energy)
-            drawCircle(Brush.radialGradient(listOf(Gold.copy(alpha = .35f), Color.Transparent), sun, glow), glow, sun)
+            // A real sun disc that climbs as the track goes on.
+            val journey = if (effects) (now.toFloat() / (lines.lastOrNull()?.timeMs ?: 1L).coerceAtLeast(1L)).coerceIn(0f, 1f) else .5f
+            val sun = Offset(w / 2, h * (1.02f - .2f * journey))
+            val disc = w * (.2f + .008f * sin(time * 1.6f) + .03f * energy)
+            val heart = if (tone.back == Orange) Cream else Gold
+            drawCircle(Brush.radialGradient(listOf(heart.copy(alpha = .4f), Color.Transparent), sun, disc * 2.2f), disc * 2.2f, sun)
+            repeat(16) { i ->
+                val angle = i * PI.toFloat() / 8 + time * .12f
+                val ray = Offset(cos(angle), sin(angle))
+                drawLine(heart.copy(alpha = .55f), sun + ray * (disc * 1.15f), sun + ray * (disc * (1.4f + .25f * energy)),
+                    4.dp.toPx(), StrokeCap.Round)
+            }
+            drawCircle(Brush.verticalGradient(listOf(heart, Orange), sun.y - disc, sun.y + disc), disc, sun)
 
             val words = line?.text?.let { Regex("\\S+").findAll(it).toList() }.orEmpty()
-            if (line == null || words.isEmpty()) {
-                drawCircle(Brush.verticalGradient(listOf(Gold, Orange), sun.y - w * .3f, sun.y + w * .3f), w * .22f, sun)
-                return@Canvas
-            }
+            if (line == null || words.isEmpty()) return@Canvas
             val next = lines.getOrNull(active + 1)?.timeMs ?: line.endMs ?: (line.timeMs + 4_000L)
             val span = ((next - line.timeMs) * .7f).coerceIn(300f, 4_000f)
             fun appeared(word: MatchResult): Float {
