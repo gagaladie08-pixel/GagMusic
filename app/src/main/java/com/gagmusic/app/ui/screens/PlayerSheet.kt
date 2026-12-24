@@ -33,6 +33,7 @@ import com.gagmusic.app.ui.theme.LocalUniverse
 
 /** The full player's actions: eight tiles, then two rows. Rarer actions stay one tap further. */
 @Composable
+@OptIn(ExperimentalMaterial3Api::class)
 fun PlayerSheet(
     track: Track, artists: List<String>, favorite: Boolean, hasLyrics: Boolean, canSync: Boolean,
     onDismiss: () -> Unit, onFavorite: () -> Unit, onPlaylist: () -> Unit, onArtist: () -> Unit, onAlbum: () -> Unit,
