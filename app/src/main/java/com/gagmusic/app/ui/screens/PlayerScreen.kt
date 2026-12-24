@@ -287,7 +287,7 @@ fun FullPlayer(track: Track, data: LocalData, tracks: List<Track>, vm: MainViewM
                 AsyncImage(track.artwork, null, Modifier.fillMaxSize().alpha(.55f), contentScale = ContentScale.Crop)
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(t.background.copy(alpha = .5f), Color.Transparent, t.background.copy(alpha = .92f)))))
             } else {
-                PuzzleBackdrop(track.artwork, playback.playing)
+                PuzzleBackdrop(track.artwork, playback.playing, medley = true)
                 // Dark (or light) veil so the lyrics stay readable over the cover.
                 Box(Modifier.fillMaxSize().background(t.background.copy(alpha = .65f)))
             }

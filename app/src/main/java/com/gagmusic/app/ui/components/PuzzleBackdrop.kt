@@ -48,7 +48,7 @@ private fun cutFor(id: String) = when (id) {
 
 @Composable
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-internal fun PuzzleBackdrop(artwork: String, playing: Boolean, modifier: Modifier = Modifier) {
+internal fun PuzzleBackdrop(artwork: String, playing: Boolean, modifier: Modifier = Modifier, medley: Boolean = false) {
     val context = LocalContext.current
     val spec = LocalUniverse.current
     val effects = LocalEffects.current
@@ -60,25 +60,33 @@ internal fun PuzzleBackdrop(artwork: String, playing: Boolean, modifier: Modifie
         }
     }
     var phase by remember(artwork) { mutableFloatStateOf(0f) }
-    LaunchedEffect(playing, effects) {
+    // With [medley] each song opens on the theme's show, then the shows follow the music.
+    val sequence = remember(artwork, spec.id, medley) { ShowSequencer(spec.id) }
+    var show by remember(sequence) { mutableStateOf(sequence.current) }
+    val cache = remember { HashMap<Pair<String, androidx.compose.ui.geometry.Size>, List<Piece>>() }
+    LaunchedEffect(playing, effects, sequence) {
         var last = 0L
         var energy = 0f
         while (playing && effects) withFrameNanos { now ->
             val dt = if (last == 0L) 0f else ((now - last) / 1e9f).coerceAtMost(.05f)
             last = now
             energy += (AudioTap.energy - energy) * .08f
-            phase = (phase + dt * (.07f + energy * .55f)) % 1f
+            val following = (phase + dt * (.07f + energy * .55f)) % 1f
+            // A cycle ends on the whole picture: changing show there leaves no visible cut.
+            if (medley && following < phase) show = sequence.next(AudioTap.rhythm.tempo)
+            phase = following
         }
     }
     val cut = cutFor(spec.id)
     // Some themes have their own pieces and choreography; the others keep the jigsaw below.
-    if (spec.id in showThemes) {
+    if (show in showThemes) {
         Canvas(modifier.fillMaxSize().clipToBounds()) {
             val bitmap = image ?: return@Canvas
             val scale = max(size.width / bitmap.width, size.height / bitmap.height)
             val dst = IntSize((bitmap.width * scale).toInt(), (bitmap.height * scale).toInt())
             val at = IntOffset(((size.width - dst.width) / 2).toInt(), ((size.height - dst.height) / 2).toInt())
-            drawShow(spec.id, phase, showPieces(spec.id, size.width, size.height), bitmap, at, dst, spec.accent)
+            val pieces = cache.getOrPut(show to size) { showPieces(show, size.width, size.height) }
+            drawShow(show, phase, pieces, bitmap, at, dst, spec.accent)
         }
         return
     }
