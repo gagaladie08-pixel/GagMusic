@@ -409,8 +409,8 @@ private fun QueueRow(
             .fillMaxWidth()
             .then(if (picked) Modifier.shadow(10.dp, RoundedCornerShape(10.dp)) else Modifier)
             .graphicsLayer { translationX = offset; translationY = dragTranslation }
-            .pointerInput(token, isPicked) {
-                if (isPicked) return@pointerInput
+            // Keyed by token only: a key that changes on pick-up would cancel the drag it just started.
+            .pointerInput(token) {
                 // Reorder owns the vertical axis after a long press; a plain scroll is not
                 // consumed here, so the list keeps scrolling normally.
                 detectDragGesturesAfterLongPress(
@@ -420,8 +420,7 @@ private fun QueueRow(
                     onDragCancel = { cancel() },
                 )
             }
-            .pointerInput(token, isPicked) {
-                if (isPicked) return@pointerInput
+            .pointerInput(token) {
                 detectHorizontalDragGestures(
                     onDragStart = { if (revealed != 0) { offset = 0f; revealed = 0 } },
                     onDragEnd = {

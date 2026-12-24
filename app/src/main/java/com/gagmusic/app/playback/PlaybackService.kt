@@ -68,6 +68,8 @@ class PlaybackService : MediaSessionService() {
     private val preferences: SharedPreferences by lazy { getSharedPreferences("gagmusic_playback", 0) }
     private var repeatMode: RepeatMode = RepeatMode.OFF
     private var repeatTimes: Int = 3
+    private val queueStore by lazy { QueueStore(this) }
+    private var placeSavedAt = 0L
     private var repeatCounter: RepeatTimesCounter? = null
     private var counterTrackId: String? = null
     private fun refreshRepeatSetting() {
@@ -80,6 +82,10 @@ class PlaybackService : MediaSessionService() {
         override fun run() {
             sample()
             publishAmbient()
+            if (player.isPlaying && SystemClock.elapsedRealtime() - placeSavedAt >= 5_000L) {
+                placeSavedAt = SystemClock.elapsedRealtime()
+                queueStore.savePlace(player)
+            }
             handler.postDelayed(this, 200)
         }
     }
@@ -284,7 +290,12 @@ class PlaybackService : MediaSessionService() {
             setHandleAudioBecomingNoisy(true)
             setWakeMode(C.WAKE_MODE_LOCAL)
             addListener(object : Player.Listener {
-                override fun onEvents(player: Player, events: Player.Events) { publishLyricsRequest() }
+                override fun onEvents(player: Player, events: Player.Events) {
+                    publishLyricsRequest()
+                    if (events.contains(Player.EVENT_TIMELINE_CHANGED)) queueStore.saveItems(player)
+                    else if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_IS_PLAYING_CHANGED,
+                            Player.EVENT_POSITION_DISCONTINUITY)) queueStore.savePlace(player)
+                }
                 override fun onIsPlayingChanged(isPlaying: Boolean) { sample(playing = isPlaying) }
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     if (playbackState == Player.STATE_ENDED) sample(playing = false)
@@ -316,6 +327,7 @@ class PlaybackService : MediaSessionService() {
                 }
             })
         }
+        queueStore.restore(player)
         val intent = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         // The custom command below needs its action name known to the session before it is used.
         session = MediaSession.Builder(this, player).setSessionActivity(intent)

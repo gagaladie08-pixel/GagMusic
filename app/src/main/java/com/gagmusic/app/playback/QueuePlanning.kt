@@ -63,3 +63,15 @@ fun queueDuplicateIndices(ids: List<String>, currentIndex: Int): List<Int> {
     ids.forEachIndexed { index, id -> if (id !in keep) keep[id] = index }
     return ids.indices.filter { keep[ids[it]] != it }
 }
+
+/** Shuffle as a real order: the current row first, every other row mixed behind it. */
+fun queueShuffledOrder(size: Int, currentIndex: Int, random: kotlin.random.Random = kotlin.random.Random): List<Int> =
+    if (currentIndex !in 0 until size) (0 until size).shuffled(random)
+    else listOf(currentIndex) + (0 until size).filter { it != currentIndex }.shuffled(random)
+
+/** Back to the order before shuffle; rows added since then stay at the end. */
+fun queueRestoredOrder(ids: List<String>, original: List<String>): List<Int> {
+    val rank = HashMap<String, Int>()
+    original.forEachIndexed { index, id -> rank.putIfAbsent(id, index) }
+    return ids.indices.sortedBy { rank[ids[it]] ?: Int.MAX_VALUE }
+}
