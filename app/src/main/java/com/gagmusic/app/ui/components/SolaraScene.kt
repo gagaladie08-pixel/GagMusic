@@ -130,14 +130,24 @@ internal fun SolaraScene(title: String, artist: String, lines: List<LyricLine>, 
                     drawText(small, topLeft = Offset(w * .08f, top + look.size.height + h * .04f))
                 }
                 rotate(sin(time * 2.2f) * 2.5f, Offset(w / 2, 0f)) {
-                    val hang = top + look.size.height * .5f
-                    listOf(-.05f * w to left, 1.05f * w to left + look.size.width).forEach { (from, to) ->
-                        repeat(25) { i ->
-                            val t = i / 24f
-                            val x = from + (to - from) * t
-                            val y = h * .14f + (hang - h * .14f) * t * t
-                            drawCircle(Gold, 5.dp.toPx(), Offset(x, y), style = Stroke(2.dp.toPx()))
+                    val hang = top + look.size.height * .52f
+                    val gap = 7.dp.toPx()
+                    // Two sagging runs of interlocked links, each ending on a ring at the edge of the name.
+                    listOf(-.04f * w to left - gap, 1.04f * w to left + look.size.width + gap).forEach { (from, to) ->
+                        val start = Offset(from, h * .2f)
+                        val end = Offset(to, hang)
+                        val bend = Offset(from + (to - from) * .35f, hang + h * .055f)
+                        fun at(t: Float) = start * ((1 - t) * (1 - t)) + bend * (2 * (1 - t) * t) + end * (t * t)
+                        repeat(32) { i ->
+                            val point = at((i + .5f) / 33f)
+                            val ahead = at((i + 1f) / 33f) - point
+                            val angle = atan2(ahead.y, ahead.x) * 180f / PI.toFloat()
+                            val link = androidx.compose.ui.geometry.Size(13.dp.toPx(), if (i % 2 == 0) 8.dp.toPx() else 3.dp.toPx())
+                            rotate(angle, point) {
+                                drawOval(if (i % 2 == 0) Gold else DeepGold, point - Offset(link.width / 2, link.height / 2), link, style = Stroke(2.5.dp.toPx()))
+                            }
                         }
+                        drawCircle(Gold, gap, end, style = Stroke(3.dp.toPx()))
                     }
                     val pop = 1f + .35f * (1f - appeared(strong)) + .04f * energy
                     scale(pop, pop, Offset(w / 2, hang)) {
