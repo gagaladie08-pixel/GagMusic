@@ -103,7 +103,7 @@ private fun signatures(known: List<Known>, person: String) =
 
 /** What only [person] owns, first by artists the others know too. */
 private fun discoveries(known: List<Known>, person: String): List<Known> {
-    val shared = known.filter { item -> item.plays.keys.any { it != person } }.map { clean(item.artist) }.toSet()
+    val shared = known.filter { item -> item.plays.keys.any { it != person } }.map { clean(it.artist) }.toSet()
     return known.filter { it.plays.keys.size == 1 && person in it.plays }
         .sortedWith(
             compareByDescending<Known> { clean(it.artist) in shared }
