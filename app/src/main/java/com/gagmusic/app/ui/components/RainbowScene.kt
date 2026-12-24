@@ -4,10 +4,6 @@ import android.graphics.drawable.BitmapDrawable
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
-import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -22,11 +18,11 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.text.*
 import androidx.compose.ui.unit.IntOffset
@@ -134,27 +130,27 @@ internal fun RainbowScene(artwork: String, title: String, artist: String, lines:
     val spin = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val map = remember(title) { mutableMapOf<String, List<List<Offset>>>() }
-    Box(Modifier.fillMaxSize().testTag("immersive_lyrics").clickable(onClick = onReveal).pointerInput(Unit) {
-        awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false)
-            val radius = size.width * .21f
-            if ((down.position - Offset(size.width / 2f, size.height * .29f)).getDistance() > radius * 1.8f) return@awaitEachGesture
-            val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() } ?: return@awaitEachGesture
-            val speed = VelocityTracker()
-            var turned = spin.value + (drag.position.x - down.position.x) / radius
-            scope.launch { spin.stop(); spin.snapTo(turned) }
-            horizontalDrag(drag.id) { change ->
-                turned += change.positionChange().x / radius
+    var turned by remember { mutableStateOf(0f) }
+    var reach by remember { mutableStateOf(1f) }
+    val speed = remember { VelocityTracker() }
+    Box(Modifier.fillMaxSize().testTag("immersive_lyrics").clickable(onClick = onReveal)
+        .onSizeChanged { reach = (it.width * .21f).coerceAtLeast(1f) }
+        // Hold the planet, then drag: it turns under the finger.
+        .holdThenDrag(
+            accepts = { at, area -> (at - Offset(area.width / 2f, area.height * .29f)).getDistance() <= area.width * .38f },
+            onStart = { turned = spin.value; speed.resetTracking(); scope.launch { spin.stop() } },
+            onDrag = { change ->
+                turned += change.positionChange().x / reach
                 speed.addPosition(change.uptimeMillis, change.position)
                 val target = turned
                 scope.launch { spin.snapTo(target) }
-                change.consume()
-            }
+            },
             // The planet keeps its momentum, then goes back to its slow turn.
-            val velocity = (speed.calculateVelocity().x / radius).coerceIn(-18f, 18f)
-            scope.launch { spin.animateDecay(velocity, exponentialDecay(frictionMultiplier = .55f)) }
-        }
-    }) {
+            onEnd = {
+                val velocity = (speed.calculateVelocity().x / reach).coerceIn(-18f, 18f)
+                scope.launch { spin.animateDecay(velocity, exponentialDecay(frictionMultiplier = .55f)) }
+            },
+        )) {
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height

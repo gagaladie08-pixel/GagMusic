@@ -6,10 +6,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
-import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -23,10 +19,9 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontFamily
@@ -86,8 +81,8 @@ private fun frame(world: Int, w: Float, h: Float): Frame = when (world) {
     // The window of the front page picture (page 86 % of the screen, centred at 42 % of its height).
     FRONT -> Frame(w * .509f, h * .42f - w * .86f * 1.44f * .0365f, w * .86f * .626f, w * .86f * 1.44f * .486f, 0f, 0f)
     WALL -> Frame(w * .5f, h * .27f, w * .56f, w * .56f, 0f, 4f)
-    SILENCE -> Frame(w * .5f, h * .43f, w * .56f, w * .56f, 1f, 0f)
-    else -> Frame(w * .5f, h * .27f, w * .52f, w * .52f, 0f, -3f)
+    SILENCE -> Frame(w * .5f, h * .45f, w * .56f, w * .56f, 0f, 0f)
+    else -> Frame(w * .5f, h * .27f, w * .52f, w * .52f, 0f, 0f)
 }
 
 private fun DrawScope.picture(image: ImageBitmap, centre: Offset, width: Float, height: Float, alpha: Float = 1f, tint: Color? = null) {
@@ -98,15 +93,40 @@ private fun DrawScope.picture(image: ImageBitmap, centre: Offset, width: Float, 
 }
 
 /** The cover cropped to a rectangle whose corners can round all the way into a disc. */
-private fun DrawScope.photo(cover: ImageBitmap?, f: Frame, alpha: Float = 1f) {
+private fun DrawScope.photo(cover: ImageBitmap?, haze: ImageBitmap?, f: Frame, alpha: Float = 1f) {
     val box = Rect(Offset(f.x - f.wide / 2, f.y - f.tall / 2), Size(f.wide, f.tall))
     val shape = Path().apply { addRoundRect(RoundRect(box, CornerRadius(f.wide / 2 * f.round, f.tall / 2 * f.round))) }
     clipPath(shape) {
         drawRect(Color(0xFF241013), box.topLeft, box.size, alpha = alpha)
         if (cover != null) {
-            val side = max(f.wide, f.tall)
-            picture(cover, Offset(f.x, f.y), side, side, alpha)
+            // Nothing of the cover is cut off: a taller or wider window is filled with its blur.
+            val large = max(f.wide, f.tall)
+            val small = min(f.wide, f.tall)
+            if (haze != null && large > small * 1.01f) {
+                picture(haze, Offset(f.x, f.y), large, large, alpha)
+                drawRect(Color.Black, box.topLeft, box.size, alpha = .3f * alpha)
+            }
+            picture(cover, Offset(f.x, f.y), small, small, alpha)
         }
+    }
+}
+
+/** The song's headline: initials beyond three words, without brackets or featured artists. */
+private fun headlineOf(title: String): String {
+    val plain = title.replace(Regex("\\([^)]*\\)|\\[[^\\]]*\\]"), " ")
+        .replace(Regex("(?i)\\b(feat|ft)\\.?\\s.*$"), " ").trim().ifEmpty { title }
+    val words = plain.split(Regex("\\s+")).filter { word -> word.any { it.isLetterOrDigit() } }
+    return (if (words.size > 3) words.joinToString("") { word -> word.first { it.isLetterOrDigit() }.toString() } else words.joinToString(" ").ifEmpty { plain }).uppercase()
+}
+
+/** One artist per bottom column (a lone one takes the middle); beyond three, the rest share the last. */
+private fun columnsOf(artist: String): List<Pair<Int, String>> {
+    val names = artist.split(Regex("(?i)\\s*(?:,|;|&|\\bfeat\\.?|\\bft\\.)\\s*")).map { it.trim() }.filter { it.isNotEmpty() }
+    return when (names.size) {
+        0 -> emptyList()
+        1 -> listOf(1 to names[0])
+        2 -> listOf(0 to names[0], 2 to names[1])
+        else -> listOf(0 to names[0], 1 to names[1], 2 to names.drop(2).joinToString(", "))
     }
 }
 
@@ -126,7 +146,9 @@ internal fun VillainScene(artwork: String, title: String, artist: String, lines:
     val page = ImageBitmap.imageResource(R.drawable.villain_front)
     val strip = ImageBitmap.imageResource(R.drawable.villain_strip)
     val tape = ImageBitmap.imageResource(R.drawable.villain_tape)
-    val snake = ImageBitmap.imageResource(R.drawable.villain_snake)
+    val snake = SnakeSkin(ImageBitmap.imageResource(R.drawable.villain_body), ImageBitmap.imageResource(R.drawable.villain_head_top),
+        ImageBitmap.imageResource(R.drawable.villain_head_closed), ImageBitmap.imageResource(R.drawable.villain_head_half),
+        ImageBitmap.imageResource(R.drawable.villain_head_open))
     val context = LocalContext.current
     val cover by produceState<ImageBitmap?>(null, artwork) {
         value = null
@@ -135,6 +157,7 @@ internal fun VillainScene(artwork: String, title: String, artist: String, lines:
             value = ((result as? SuccessResult)?.drawable as? BitmapDrawable)?.bitmap?.asImageBitmap()
         }
     }
+    val haze = remember(cover) { cover?.let { android.graphics.Bitmap.createScaledBitmap(it.asAndroidBitmap(), 18, 18, true).asImageBitmap() } }
     DisposableEffect(Unit) { angelImmersive = true; onDispose { angelImmersive = false } }
     val effects = LocalEffects.current
     val worlds = remember(lines) { villainWorlds(lines) }
@@ -142,21 +165,19 @@ internal fun VillainScene(artwork: String, title: String, artist: String, lines:
     val headline = MaterialTheme.typography.titleLarge.fontFamily
     val rip = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
-    Box(Modifier.fillMaxSize().testTag("immersive_lyrics").clickable(onClick = onReveal).pointerInput(Unit) {
-        // Drag sideways to tear the page open on the cover; it glues itself back.
-        awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false)
-            val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() } ?: return@awaitEachGesture
-            var pulled = abs(drag.position.x - down.position.x) / size.width
-            horizontalDrag(drag.id) { change ->
-                pulled = (abs(change.position.x - down.position.x) / size.width * 1.5f).coerceAtMost(1f)
-                val target = pulled
-                scope.launch { rip.snapTo(target) }
-                change.consume()
-            }
-            scope.launch { rip.animateTo(0f, spring(dampingRatio = .8f, stiffness = 120f)) }
-        }
-    }) {
+    var pressedAt by remember { mutableStateOf(0f) }
+    var width by remember { mutableStateOf(1f) }
+    Box(Modifier.fillMaxSize().testTag("immersive_lyrics").clickable(onClick = onReveal)
+        .onSizeChanged { width = it.width.toFloat().coerceAtLeast(1f) }
+        // Hold, then drag sideways to tear the page open on the cover; it glues itself back.
+        .holdThenDrag(
+            onStart = { pressedAt = it.x },
+            onDrag = { change ->
+                val pulled = (abs(change.position.x - pressedAt) / width * 1.5f).coerceAtMost(1f)
+                scope.launch { rip.snapTo(pulled) }
+            },
+            onEnd = { scope.launch { rip.animateTo(0f, spring(dampingRatio = .8f, stiffness = 120f)) } },
+        )) {
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
@@ -175,13 +196,16 @@ internal fun VillainScene(artwork: String, title: String, artist: String, lines:
             val following = lines.getOrNull(active + 1)
             val next = following?.timeMs ?: finish
             val coming = worlds.getOrNull(active + 1) ?: SILENCE
-            val step = if (effects && !intro) ease((now - began) / 800f) else 1f
+            val surging = chorusLook(world) && !chorusLook(previous)
+            val step = if (effects && !intro) ease((now - began) / if (surging) 320f else 800f) else 1f
             val leaving = if (effects && !intro && next - now < 420L) ease(1f - (next - now) / 420f) else 0f
 
             // Newsprint, breathing slowly.
             val zoom = max(w / paperBack.width, h / paperBack.height) * (1.05f + .025f * sin(time * .3f) + .015f * energy)
             drawRect(Black)
-            picture(paperBack, Offset(w / 2 + sin(time * .17f) * w * .012f, h / 2), paperBack.width * zoom, paperBack.height * zoom)
+            // The wall really moves, and whatever is taped to it moves along.
+            val drift = Offset(sin(time * .55f) * w * .02f, sin(time * .4f) * h * .007f)
+            picture(paperBack, Offset(w / 2, h / 2) + drift, paperBack.width * zoom * 1.04f, paperBack.height * zoom * 1.04f)
 
             // The press: rollers push the front page up before the first line.
             val printed = if (intro && effects) ease(now / min(2_200f, lines.first().timeMs * .8f).coerceAtLeast(1f)) else 1f
@@ -206,40 +230,83 @@ internal fun VillainScene(artwork: String, title: String, artist: String, lines:
                     val width = w * .46f * (1.5f - .5f * slam)
                     rotate((noise(i) - .5f) * 24f, at) {
                         picture(page, at, width, width * 1.44f, wall * slam * .5f)
-                        photo(cover, Frame(at.x + width * .011f, at.y - width * .053f, width * .626f, width * .7f, 0f, 0f), wall * slam * .5f)
+                        photo(cover, haze, Frame(at.x + width * .011f, at.y - width * .053f, width * .626f, width * .7f, 0f, 0f), wall * slam * .5f)
                     }
                 }
             }
 
-            rotate(here.tilt, centre) {
-                if (paged > 0f) {
-                    val width = here.wide / .626f * (.92f + .08f * paged)
-                    val height = width * 1.44f
-                    val middle = Offset(here.x - width * .011f, here.y + height * .0365f)
-                    picture(page, middle, width, height, paged)
-                }
-                photo(cover, here)
-                // Two pieces of tape hold the loose photo.
-                val loose = (1f - paged) * (1f - coiled)
-                if (loose > 0f) for (side in listOf(-1f, 1f)) {
-                    val corner = centre + Offset(side * here.wide * .47f, -here.tall * .47f)
-                    rotate(side * 42f, corner) { picture(tape, corner, w * .2f, w * .046f, loose) }
-                }
-            }
+            // Taped to the wall: one of the four tapes gives way every four seconds, down to a single one.
+            fun verse(it: Int) = it <= CENSOR
+            val taped = (if (verse(previous) && !intro) 1f - step else 0f) + (if (verse(world)) step else 0f)
+            var run = if (verse(world)) active.coerceAtLeast(0) else (first - 1).coerceAtLeast(0)
+            while (run > 0 && verse(worlds.getOrNull(run - 1) ?: SILENCE)) run--
+            val hung = if (!effects) 0f else ((if (verse(world)) now else began) - (lines.getOrNull(run)?.timeMs ?: 0L)).coerceAtLeast(0L).toFloat()
+            val released = (hung / 4_000f).toInt().coerceIn(0, 3)
+            val after = (hung - released * 4_000f) / 1_000f
+            val leans = floatArrayOf(0f, 2.5f, 8f, 25f)
+            val settle = if (released == 0) 1f else 1f - exp(-4f * after) * cos(10f * after)
+            val lean = if (released == 0) 0f else leans[released - 1] + (leans[released] - leans[released - 1]) * settle
+            val sway = sin(time * 2.1f - .6f) * floatArrayOf(.3f, .8f, 1.8f, 3.5f)[released] + energy * released * 1.2f
+            // On the last tape it slips down by jerks.
+            val slips = if (released == 3) ((hung - 12_000f) / 2_500f).coerceAtLeast(0f) else 0f
+            val slipped = min(4f, floor(slips) + ease((slips - floor(slips)) * 6f))
+            val hang = (sway - lean) * taped
+            val pivot = centre + Offset(here.wide * .46f, -here.tall * .46f)
+            val ride = drift * taped + Offset(0f, slipped * h * .006f * taped)
 
-            // In a silence the ink snake uncoils around the cover and sways.
-            if (coiled > 0f) {
-                val width = here.wide * 1.5f * (1f + .03f * energy)
-                val height = width * snake.height / snake.width
-                val unroll = if (effects && world == SILENCE) ease((now - began) / 1_400f) else 1f
-                val hole = centre + Offset(-width * .011f, -height * .001f)
-                val wedge = Path().apply {
-                    moveTo(hole.x, hole.y)
-                    arcTo(Rect(hole, width), -60f, 359.9f * unroll, false)
-                    close()
+            // The chorus is announced by four seconds of fire on the cover.
+            var chorusAt = active + 1
+            while (chorusAt < lines.size && !chorusLook(worlds[chorusAt])) chorusAt++
+            val heat = if (!effects || intro || !verse(world) || chorusAt >= lines.size) 0f
+                else ((now - (lines[chorusAt].timeMs - 4_000L)) / 4_000f).coerceIn(0f, 1f)
+
+            translate(ride.x, ride.y) {
+                rotate(here.tilt, centre) {
+                    rotate(hang, pivot) {
+                        if (paged > 0f) {
+                            val bounce = if (surging && world == FRONT) 1f + .1f * sin(step * PI.toFloat()) else 1f
+                            val pageWidth = here.wide / .626f * (.92f + .08f * paged) * bounce
+                            val pageHeight = pageWidth * 1.44f
+                            val middle = Offset(here.x - pageWidth * .011f, here.y + pageHeight * .0365f)
+                            picture(page, middle, pageWidth, pageHeight, paged)
+                            // The artists, printed in the three black boxes at the foot of the page.
+                            val boxes = floatArrayOf(.192f, .507f, .818f)
+                            columnsOf(artist).forEach { (column, name) ->
+                                var look = measurer.measure(name.uppercase(), TextStyle(fontFamily = headline, fontSize = (pageHeight * .027f / density / fontScale).sp), maxLines = 1, softWrap = false)
+                                if (look.size.width > pageWidth * .245f) look = measurer.measure(name.uppercase(),
+                                    TextStyle(fontFamily = headline, fontSize = (pageHeight * .027f * pageWidth * .245f / look.size.width / density / fontScale).sp), maxLines = 1, softWrap = false)
+                                val spot = Offset(middle.x + (boxes[column] - .5f) * pageWidth, middle.y + (.7575f - .5f) * pageHeight)
+                                drawText(look, Paper, spot - Offset(look.size.width / 2f, look.size.height / 2f), alpha = paged)
+                            }
+                        }
+                        photo(cover, haze, here)
+                        blaze(centre, here.wide, here.tall, heat, time)
+                        // A corner comes unstuck and lifts with the beat.
+                        if (taped > 0f && heat == 0f) {
+                            val fold = here.wide * (.06f + .05f * energy + (if (released > 0) .05f else 0f) + .012f * sin(time * 4f))
+                            val corner = centre + Offset(here.wide / 2, here.tall / 2)
+                            drawPath(Path().apply { moveTo(corner.x, corner.y); lineTo(corner.x - fold, corner.y); lineTo(corner.x, corner.y - fold); close() },
+                                Black, alpha = .85f * taped)
+                            drawPath(Path().apply { moveTo(corner.x - fold, corner.y); lineTo(corner.x - fold * .85f, corner.y - fold * .85f); lineTo(corner.x, corner.y - fold); close() },
+                                Paper, alpha = taped)
+                        }
+                        // Tapes still holding: the top right one never lets go.
+                        val corners = listOf(Offset(1f, 1f), Offset(-1f, 1f), Offset(-1f, -1f), Offset(1f, -1f))
+                        corners.forEachIndexed { rank, side ->
+                            val strength = if (rank >= released) taped else 0f
+                            val posters = if (side.y < 0f) (1f - paged) * (1f - coiled) * (1f - taped) else 0f
+                            val spot = centre + Offset(side.x * here.wide * .47f, side.y * here.tall * .47f)
+                            val stretch = if (rank == 3 && released == 3) 1f + .15f * slipped / 4f else 1f
+                            rotate(side.x * side.y * -42f, spot) { picture(tape, spot, w * .2f * stretch, w * .046f, max(strength, posters)) }
+                        }
+                    }
                 }
-                rotate(sin(time * .9f) * 7f, centre) {
-                    clipPath(wedge) { picture(snake, centre, width, height, coiled) }
+                // The tape that has just let go drops away.
+                if (verse(world) && released > 0 && after < 1.1f) {
+                    val rank = released - 1
+                    val side = listOf(Offset(1f, 1f), Offset(-1f, 1f), Offset(-1f, -1f))[rank]
+                    val spot = centre + Offset(side.x * here.wide * .47f + side.x * w * .07f * after, side.y * here.tall * .47f + h * .45f * after * after)
+                    rotate(side.x * side.y * -42f + 220f * after, spot) { picture(tape, spot, w * .2f, w * .046f, 1f - after / 1.1f) }
                 }
             }
 
@@ -289,12 +356,11 @@ internal fun VillainScene(artwork: String, title: String, artist: String, lines:
 
             // Headline on the front page: the star word of the chorus, or the song while printing.
             if (paged > 0f && !(world != FRONT && step > .5f)) {
-                val words = line?.text?.let { Regex("\\S+").findAll(it).toList() }.orEmpty()
-                val text = if (world == FRONT && !intro && words.isNotEmpty()) star(words, title).value.trim(',', '.', '!', '?') else title
+                val text = headlineOf(title)
                 val pageWidth = here.wide / .626f
                 val top = here.y + pageWidth * 1.44f * .0365f - pageWidth * .72f
-                var look = measure(text.uppercase(), pageWidth * .13f)
-                if (look.size.width > pageWidth * .72f) look = measure(text.uppercase(), pageWidth * .13f * pageWidth * .72f / look.size.width)
+                var look = measure(text, pageWidth * .13f)
+                if (look.size.width > pageWidth * .72f) look = measure(text, pageWidth * .13f * pageWidth * .72f / look.size.width)
                 val slam = if (effects && !intro && world == FRONT) ease((now - (line?.timeMs ?: 0L)) / 220f) else 1f
                 val at = Offset(w / 2, top + pageWidth * 1.44f * .15f)
                 scale(1.5f - .5f * slam, 1.5f - .5f * slam, at) { write(look, at, Black, paged * slam) }
@@ -394,26 +460,11 @@ internal fun VillainScene(artwork: String, title: String, artist: String, lines:
                 }
             }
 
-            // Red embers always drift up; many more when the cover catches fire before a chorus.
-            val burning = if (effects && !chorusLook(world) && chorusLook(coming)) leaving
-                else if (effects && chorusLook(world) && !chorusLook(previous)) 1f - ease((now - began) / 900f) else 0f
+            // Red embers always drift up.
             repeat(22) { i ->
                 val p = (noise(i) + time * (.035f + .05f * noise(i + 9))) % 1f
-                drawCircle(if (i % 3 == 0) Ember else Red, w * .005f * (1f + energy),
-                    Offset(w * noise(i * 4 + 3) + sin(time * 1.4f + i) * w * .03f, h * (1f - p)), alpha = .75f * (1f - p))
-            }
-            if (burning > 0f) {
-                val reach = max(here.wide, here.tall) * .62f
-                // A charred, glowing edge eats into the picture.
-                drawCircle(Brush.radialGradient(0f to Color.Transparent, .55f to Color.Transparent, .72f to Black.copy(alpha = .9f * burning),
-                    .84f to Ember.copy(alpha = burning), .92f to Red.copy(alpha = .6f * burning), 1f to Color.Transparent,
-                    center = centre, radius = reach * (1.45f - .45f * burning)), reach * (1.45f - .45f * burning), centre)
-                repeat(70) { i ->
-                    val angle = noise(i) * 2 * PI.toFloat()
-                    val p = (noise(i + 31) + time * .9f) % 1f
-                    drawCircle(if (i % 2 == 0) Ember else Color(0xFFFFD27A), w * .009f * (1f - p),
-                        centre + Offset(cos(angle) * reach * (.8f + p * .7f), sin(angle) * reach * (.8f + p * .7f) - p * h * .06f), alpha = burning * (1f - p))
-                }
+                val at = Offset(w * noise(i * 4 + 3) + sin(time * 1.4f + i) * w * .03f, h * (1f - p))
+                drawLine(if (i % 3 == 0) Ember else Red, at, at + Offset(sin(time * 2f + i) * w * .006f, w * .016f), w * .0045f * (1f + energy), StrokeCap.Round, alpha = .75f * (1f - p))
             }
 
             // Between verses and after a chorus: a sheet rises, then is torn in two.
@@ -439,6 +490,11 @@ internal fun VillainScene(artwork: String, title: String, artist: String, lines:
                 }
             }
 
+            if (world == SILENCE && effects) {
+                val duration = if (ended) 7_000f else (next - began).toFloat()
+                snakeAct(snake, centre, here.wide, (now - began).toFloat(), duration, time, energy, leaps = !ended)
+            }
+
             // The tear opened by the finger, with the whole cover underneath.
             val open = rip.value
             if (open > .01f) {
@@ -451,7 +507,7 @@ internal fun VillainScene(artwork: String, title: String, artist: String, lines:
                 }
                 clipPath(hole) {
                     drawRect(Black)
-                    photo(cover, Frame(w / 2, h / 2, w, w, 0f, 0f))
+                    photo(cover, haze, Frame(w / 2, h / 2, w, w, 0f, 0f))
                 }
                 drawPath(hole, Paper, style = Stroke(w * .025f))
             }
