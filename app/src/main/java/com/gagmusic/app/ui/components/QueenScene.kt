@@ -20,7 +20,6 @@ import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.imageResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -418,7 +417,7 @@ internal fun QueenScene(artwork: String, title: String, artist: String, lines: L
             .background(Night.copy(alpha = .88f), RoundedCornerShape(12.dp)).border(2.dp, Gold, RoundedCornerShape(12.dp))
             .padding(horizontal = 18.dp, vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1,
-                overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("immersive_title"))
+                modifier = Modifier.titleMarquee().testTag("immersive_title"))
             Text(artist, style = MaterialTheme.typography.bodySmall, color = Gold, maxLines = 1)
         }
     }
