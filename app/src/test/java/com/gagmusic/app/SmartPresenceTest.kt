@@ -30,6 +30,7 @@ class SmartPresenceTest {
         flamesOpen = true,
         meetings = 8,
         forgotten = 3, feats = 6, voyage = 8,
+        versions = 8,
     )
 
     @Test

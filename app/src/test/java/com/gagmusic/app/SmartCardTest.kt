@@ -37,7 +37,7 @@ class SmartCardTest {
         // title claims a live or acoustic version: the card must not be drawn at all.
         val songs = listOf(track("1", "A"), track("2", "B"))
         val books = library(songs)
-        assertTrue("la recette a bien de quoi travailler", recipeAvailable(SmartRecipe.BACKSTAGE_PASS, readinessOf(songs)))
+        assertTrue("la recette a bien de quoi travailler", recipeAvailable(SmartRecipe.BACKSTAGE_PASS, readinessOf(songs).copy(versions = 8)))
         assertEquals("mais elle ne rend aucun titre", 0, holdCount(SmartRecipe.BACKSTAGE_PASS, books))
     }
 

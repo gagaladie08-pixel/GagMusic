@@ -43,6 +43,8 @@ data class SmartReadiness(
     val forgotten: Int = 0,
     /** Titles of the current Constellation voyage. */
     val voyage: Int = 0,
+    /** Titles Backstage Pass can serve today. */
+    val versions: Int = 0,
     /** Titles credited to two people or more: what a constellation travels on. */
     val feats: Int = 0,
 )
@@ -93,7 +95,7 @@ fun recipeAvailable(recipe: SmartRecipe, readiness: SmartReadiness): Boolean = w
         readiness.meetings >= readiness.meetingsNeeded
     SmartRecipe.HORS_DES_RADARS -> readiness.daysOfData >= HORS_DES_RADARS_DAYS && readiness.forgotten >= RADAR_OPENING
     SmartRecipe.CONSTELLATION -> readiness.voyage >= VOYAGE_OPENING
-    SmartRecipe.BACKSTAGE_PASS -> readiness.playable > 0
+    SmartRecipe.BACKSTAGE_PASS -> readiness.versions >= BACKSTAGE_OPENING
     // Two references must be chosen: it cannot appear on its own, only once its settings exist.
     SmartRecipe.TERRAIN_D_ENTENTE -> false
     SmartRecipe.TRIPTYQUE -> readiness.artists > 0 && readiness.listens > 0
@@ -155,6 +157,9 @@ private fun pendingReasonOf(recipe: SmartRecipe, readiness: SmartReadiness): Sma
     )
     SmartRecipe.RETOUR_DE_FLAMME -> SmartPending.Waiting(
         "${readiness.flames} titre(s) sur $FLAME_OPENING : $FLAME_PASSION écoutes en $FLAME_DAYS jours, puis $FLAME_DAYS jours sans l’écouter.",
+    )
+    SmartRecipe.BACKSTAGE_PASS -> SmartPending.Waiting(
+        "${readiness.versions} autre(s) version(s) sur $BACKSTAGE_OPENING : live, acoustique, remix ou démo.",
     )
     SmartRecipe.CONSTELLATION -> SmartPending.Waiting(
         if (readiness.feats == 0 && readiness.playable > 0)

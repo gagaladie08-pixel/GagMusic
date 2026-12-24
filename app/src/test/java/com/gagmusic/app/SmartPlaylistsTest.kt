@@ -433,4 +433,41 @@ class SmartPlaylistsTest {
         assertEquals(17, SmartRecipe.entries.size)
         assertEquals(SmartRecipe.PANORAMA, SmartRecipe.fromName("PANORAMA"))
     }
+
+    // ---- Backstage Pass ------------------------------------------------------------
+
+    private fun stage(songs: List<com.gagmusic.app.data.Track>, events: List<ListenEvent> = emptyList()) =
+        SmartPlaylists.compute(SmartSpec(SmartRecipe.BACKSTAGE_PASS), library(songs, events)).tracks.map { it.id }
+
+    @Test
+    fun `live ne compte que comme mention de version`() {
+        val songs = listOf(
+            track("1").copy(title = "Live and Let Die"),
+            track("2").copy(title = "Long Live"),
+            track("3").copy(title = "Halo (Live)"),
+            track("4").copy(title = "Halo - Live"),
+            track("5").copy(title = "Halo Live at Wembley"),
+            track("6").copy(title = "Halo (Unplugged)"),
+        )
+        assertEquals(listOf("3", "4", "5", "6"), stage(songs).sorted())
+    }
+
+    @Test
+    fun `backstage garde trois titres par artiste et trente au plus`() {
+        val songs = (1..80).map { track("$it", artist = "Voix ${it % 16}").copy(title = "Titre $it (Remix)") }
+        val result = stage(songs)
+        assertEquals(30, result.size)
+        val artists = songs.associate { it.id to it.artist }
+        assertTrue(result.groupBy { artists[it] }.values.all { it.size <= 3 })
+    }
+
+    @Test
+    fun `backstage met l artiste ecoute en tete`() {
+        val songs = listOf(
+            track("1", artist = "Alpha").copy(title = "Un (Live)"),
+            track("2", artist = "Zulu").copy(title = "Deux (Live)"),
+        )
+        assertEquals("2", stage(songs, listOf(event("2", 1))).first())
+    }
+
 }

@@ -66,7 +66,7 @@ enum class SmartRecipe(val title: String, val summary: String, val implemented: 
     ),
     BACKSTAGE_PASS(
         "Backstage Pass",
-        "Les versions live, acoustiques et remixes que les métadonnées déclarent.",
+        "Les versions live, acoustiques, remixes et démos, d’abord celles des artistes que vous écoutez. 30 au maximum, 3 par artiste.",
         true,
     ),
     TERRAIN_D_ENTENTE(
@@ -104,6 +104,64 @@ enum class SmartRecipe(val title: String, val summary: String, val implemented: 
         val available: List<SmartRecipe> get() = entries.filter { it.implemented }
         val later: List<SmartRecipe> get() = entries.filterNot { it.implemented }
     }
+}
+
+/** Backstage Pass: its opening, its size, its artist cap and its calendar. */
+const val BACKSTAGE_OPENING = 8
+const val BACKSTAGE_SIZE = 30
+const val BACKSTAGE_PER_ARTIST = 3
+const val BACKSTAGE_PERIOD = 10L
+
+/** "live" only counts where it names a version: "Live and Let Die" is not a concert. */
+private val VERSION_MARK = Regex(
+    "(?i)([(\\[][^)\\]]*\\blive\\b|\\s[-–—]\\s*live\\b|\\blive (at|from|in|au|à)\\b|" +
+        "\\bacoustic\\b|\\bacoustique\\b|\\bunplugged\\b|remix|\\bdemo\\b|\\bin concert\\b)",
+)
+private val VERSION_SUFFIX = Regex("\\s*([(\\[].*|\\s[-–—]\\s.*)$")
+
+fun isOtherVersion(track: Track): Boolean =
+    VERSION_MARK.containsMatchIn(track.title) || VERSION_MARK.containsMatchIn(track.album)
+
+/** The other versions, favourite artists first, rotating from one 10-day period to the next. */
+fun backstage(
+    tracks: List<Track>,
+    events: List<ListenEvent>,
+    today: LocalDate,
+    zone: ZoneId,
+    choices: CatalogChoices,
+): List<Track> {
+    val versions = tracks.filter { isOtherVersion(it) }
+    if (versions.isEmpty()) return emptyList()
+    fun ago(event: ListenEvent) =
+        ChronoUnit.DAYS.between(Instant.ofEpochMilli(event.at).atZone(zone).toLocalDate(), today)
+    val oldest = events.maxOfOrNull { ago(it) } ?: 0L
+    val offset = if (oldest < BACKSTAGE_PERIOD) -1L else oldest % BACKSTAGE_PERIOD
+    val plays = events.filter { ago(it) > offset }.groupingBy { it.trackId }.eachCount()
+
+    fun artist(track: Track) =
+        Constellation.peopleOf(track, choices).firstOrNull()?.artistNameKey() ?: track.artistKey
+    fun song(track: Track) = artist(track) + "|" + track.title.replace(VERSION_SUFFIX, "").normalized()
+    val byArtist = mutableMapOf<String, Int>()
+    val bySong = mutableMapOf<String, Int>()
+    for (track in tracks) {
+        val count = plays[track.id] ?: 0
+        byArtist[artist(track)] = (byArtist[artist(track)] ?: 0) + count
+        bySong[song(track)] = (bySong[song(track)] ?: 0) + count
+    }
+    val period = oldest / BACKSTAGE_PERIOD
+    val queues = versions.groupBy { artist(it) }.entries
+        .sortedWith(compareByDescending<Map.Entry<String, List<Track>>> { byArtist[it.key] ?: 0 }.thenBy { it.key })
+        .map { entry ->
+            val sorted = entry.value.sortedWith(
+                compareByDescending<Track> { bySong[song(it)] ?: 0 }.thenBy { it.title.normalized() }.thenBy { it.id },
+            )
+            val shift = ((period * BACKSTAGE_PER_ARTIST) % sorted.size).toInt()
+            (sorted.drop(shift) + sorted.take(shift)).take(BACKSTAGE_PER_ARTIST)
+        }
+    // One title of each artist, then the second ones, then the third.
+    return (0 until BACKSTAGE_PER_ARTIST)
+        .flatMap { round -> queues.mapNotNull { it.getOrNull(round) } }
+        .take(BACKSTAGE_SIZE)
 }
 
 /** Constellation: the titles that open its card, its size, its departures and its calendar. */
@@ -857,11 +915,8 @@ object SmartPlaylists {
             }
 
             SmartRecipe.BACKSTAGE_PASS -> {
-                // "Identified reliably" means the tags say so. Nothing is guessed from audio, and
-                // no file is merged or renamed.
-                val marker = Regex("(?i)(\\blive\\b|\\bacoustic\\b|\\bacoustique\\b|remix|\\bdemo\\b|in concert)")
-                val result = all.filter { marker.containsMatchIn(it.title) || marker.containsMatchIn(it.album) }
-                SmartResult(spec.recipe, result.cap(), "${result.size} version(s) déclarée(s) par les métadonnées.")
+                val result = backstage(all, library.events, library.today, library.zone, library.choices)
+                SmartResult(spec.recipe, result.cap(), "Les autres versions de vos morceaux.")
             }
 
             SmartRecipe.TERRAIN_D_ENTENTE -> {

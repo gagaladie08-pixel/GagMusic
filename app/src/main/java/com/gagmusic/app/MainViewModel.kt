@@ -836,6 +836,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val meetings = rendezVous(playable, listenEvents(), today, moment, local.catalog).size
         val forgotten = forgottenArtists(playable, listenEvents(), today, java.time.ZoneId.systemDefault(), local.catalog).size
         val voyage = constellationVoyage(playable, listenEvents(), today, java.time.ZoneId.systemDefault(), local.catalog).size
+        val versions = backstage(playable, listenEvents(), today, java.time.ZoneId.systemDefault(), local.catalog).size
         return SmartReadiness(
             playable = playable.size,
             listened = played.size,
@@ -851,6 +852,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             meetingsNeeded = moment.opening,
             forgotten = forgotten,
             voyage = voyage,
+            versions = versions,
             feats = feats,
         )
     }
