@@ -29,7 +29,7 @@ internal fun AmbientScreen(now: AmbientNow, effects: Boolean, onClose: () -> Uni
             UniverseBackdrop(novaAmbience = true)
             PlayerArtworkBackdrop(now.artwork, immersive = true)
             ImmersiveLyrics(now.title, now.artist, lines, LrcParser.activeIndex(lines, now.positionMs),
-                now.positionMs, now.playing, onReveal = {})
+                now.positionMs, now.playing, artwork = now.artwork.orEmpty(), onReveal = {})
             // Covers the scene: no touch reaches it, and a long press leaves the screen.
             Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onLongPress = { onClose() }) })
         }
