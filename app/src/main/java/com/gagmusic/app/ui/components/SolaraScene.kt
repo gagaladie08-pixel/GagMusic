@@ -194,7 +194,9 @@ internal fun SolaraScene(title: String, artist: String, lines: List<LyricLine>, 
                 val texts = lined.map { row -> row.joinToString(" ") { it.value }.uppercase() }
                 val sizes = texts.map { fit(it, w * .88f, if (flush) h * .2f else h * .15f) }
                 val shrink = (h * .6f / sizes.sumOf { (it * 1.2f).toDouble() }.toFloat()).coerceAtMost(1f)
-                var y = h * .5f - sizes.sum() * 1.2f * shrink / 2
+                // Centre what is already visible, so the block glides up as words arrive.
+                val shown = lined.indices.sumOf { (sizes[it] * shrink * 1.2f * appeared(lined[it].first())).toDouble() }.toFloat()
+                var y = h * .45f - shown / 2
                 lined.forEachIndexed { index, row ->
                     val px = sizes[index] * shrink
                     val t = appeared(row.first())
