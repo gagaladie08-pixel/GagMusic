@@ -1,7 +1,13 @@
 package com.gagmusic.app.ui.components
 
 import android.graphics.drawable.BitmapDrawable
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -16,6 +22,9 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.imageResource
@@ -32,6 +41,7 @@ import com.gagmusic.app.data.LyricLine
 import com.gagmusic.app.playback.AudioTap
 import com.gagmusic.app.ui.theme.LocalEffects
 import kotlin.math.*
+import kotlinx.coroutines.launch
 
 private val Pink = Color(0xFFFF4DA6)
 private val Blue = Color(0xFF4D79FF)
@@ -98,67 +108,21 @@ private fun DrawScope.sparkle(centre: Offset, radius: Float, colour: Color, alph
     drawPath(path, colour, alpha = alpha.coerceAtMost(1f))
 }
 
-/** Draws a group as one picture, so that fading it never shows the layers underneath. */
-private inline fun DrawScope.layer(alpha: Float, draw: DrawScope.() -> Unit) {
-    drawContext.canvas.saveLayer(Rect(Offset.Zero, size), Paint().apply { this.alpha = alpha.coerceIn(0f, 1f) })
-    draw()
-    drawContext.canvas.restore()
-}
+/** The ring picture is drawn so that its empty globe matches the sphere (radius 0.205 of the screen). */
+private fun ringWidth(screen: Float) = screen * .205f / .2656f
 
-/**
- * A planet whose globe is the cover: still, shaded like a sphere, with [ring] passing in front.
- * [globeX], [globeY] and 0.2656 (the radius) are fractions of the square source picture.
- */
-private fun DrawScope.coverPlanet(image: ImageBitmap, cover: ImageBitmap?, centre: Offset, width: Float, alpha: Float,
-    globeX: Float, globeY: Float, ring: ImageBitmap? = null, veil: Float = 0f) {
-    if (alpha <= 0f || width < 1f) return
-    layer(alpha) {
-        sprite(image, centre, width)
-        if (cover == null) return@layer
-        val globe = centre + Offset((globeX - .5f) * width, (globeY - .5f) * width)
-        val radius = width * .2656f
-        clipPath(Path().apply { addOval(Rect(globe, radius)) }) {
-            drawImage(cover, dstOffset = IntOffset((globe.x - radius).toInt(), (globe.y - radius).toInt()),
-                dstSize = IntSize((radius * 2).toInt(), (radius * 2).toInt()))
-            if (veil > 0f) sprite(image, centre, width, veil)
-            // Light from the top left, darker edge: a ball rather than a disc.
-            val light = globe + Offset(-radius * .35f, -radius * .4f)
-            drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = .28f), Color.Transparent), light, radius * .9f), radius, globe)
-            drawCircle(Brush.radialGradient(.62f to Color.Transparent, 1f to Dusk.copy(alpha = .6f), center = globe, radius = radius), radius, globe)
-        }
-        if (ring != null) sprite(ring, centre, width)
-    }
-}
-
-/** The cover cut to the exact shape of the diamond, with its facets laid over it. */
-private fun DrawScope.coverGem(crystal: ImageBitmap, cover: ImageBitmap?, centre: Offset, width: Float, alpha: Float) {
-    if (alpha <= 0f || width < 1f) return
-    layer(alpha) {
-        sprite(crystal, centre, width)
-        if (cover == null) return@layer
-        val side = width * .88f
-        val middle = centre + Offset(0f, width * .064f)
-        drawImage(cover, dstOffset = IntOffset((middle.x - side / 2).toInt(), (middle.y - side / 2).toInt()),
-            dstSize = IntSize(side.toInt(), side.toInt()), blendMode = BlendMode.SrcIn)
-        sprite(crystal, centre, width, .38f)
-    }
-}
-
-/** Rainbow Pop: a candy planet for the verses, a great crystal for the choruses, one continuous flight between them. */
+/** Rainbow Pop: a candy planet for the verses, a puzzle diamond for the choruses, one continuous flight between them. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 internal fun RainbowScene(artwork: String, title: String, artist: String, lines: List<LyricLine>, active: Int, now: Long, onReveal: () -> Unit) {
     val sky = ImageBitmap.imageResource(R.drawable.rainbow_sky)
-    val crystal = ImageBitmap.imageResource(R.drawable.rainbow_crystal)
-    val planet = ImageBitmap.imageResource(R.drawable.rainbow_planet)
-    val sugar = ImageBitmap.imageResource(R.drawable.rainbow_planet_sugar)
     val rocket = ImageBitmap.imageResource(R.drawable.rainbow_rocket)
     val ring = ImageBitmap.imageResource(R.drawable.rainbow_ring)
     val context = LocalContext.current
     val cover by produceState<ImageBitmap?>(null, artwork) {
         value = null
         if (artwork.isNotEmpty()) {
-            val result = context.imageLoader.execute(ImageRequest.Builder(context).data(artwork).size(600).allowHardware(false).build())
+            val result = context.imageLoader.execute(ImageRequest.Builder(context).data(artwork).size(720).allowHardware(false).build())
             value = ((result as? SuccessResult)?.drawable as? BitmapDrawable)?.bitmap?.asImageBitmap()
         }
     }
@@ -167,7 +131,30 @@ internal fun RainbowScene(artwork: String, title: String, artist: String, lines:
     val worlds = remember(lines) { rainbowWorlds(lines) }
     val measurer = rememberTextMeasurer()
     val family = MaterialTheme.typography.titleLarge.fontFamily
-    Box(Modifier.fillMaxSize().testTag("immersive_lyrics").clickable(onClick = onReveal)) {
+    val spin = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val map = remember(title) { mutableMapOf<String, List<List<Offset>>>() }
+    Box(Modifier.fillMaxSize().testTag("immersive_lyrics").clickable(onClick = onReveal).pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val radius = size.width * .21f
+            if ((down.position - Offset(size.width / 2f, size.height * .29f)).getDistance() > radius * 1.8f) return@awaitEachGesture
+            val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() } ?: return@awaitEachGesture
+            val speed = VelocityTracker()
+            var turned = spin.value + (drag.position.x - down.position.x) / radius
+            scope.launch { spin.stop(); spin.snapTo(turned) }
+            horizontalDrag(drag.id) { change ->
+                turned += change.positionChange().x / radius
+                speed.addPosition(change.uptimeMillis, change.position)
+                val target = turned
+                scope.launch { spin.snapTo(target) }
+                change.consume()
+            }
+            // The planet keeps its momentum, then goes back to its slow turn.
+            val velocity = (speed.calculateVelocity().x / radius).coerceIn(-18f, 18f)
+            scope.launch { spin.animateDecay(velocity, exponentialDecay(frictionMultiplier = .55f)) }
+        }
+    }) {
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
@@ -189,97 +176,19 @@ internal fun RainbowScene(artwork: String, title: String, artist: String, lines:
             val arrived = if (effects) ((now - began) / 700f).coerceIn(0f, 1f) else 1f
             val leaving = if (effects && next - now < 450L) smooth(1f - (next - now) / 450f) else 0f
 
-            // Sky: a slow breathing zoom, never a cut.
-            val zoom = max(w / sky.width, h / sky.height) * (1.08f + .03f * sin(time * .23f) + .02f * energy)
-            drawRect(Dusk)
-            drawImage(sky, dstOffset = IntOffset(((w - sky.width * zoom) / 2 + sin(time * .11f) * w * .02f).toInt(), ((h - sky.height * zoom) / 2).toInt()),
-                dstSize = IntSize((sky.width * zoom).toInt(), (sky.height * zoom).toInt()))
-            repeat(28) { i ->
-                val at = Offset(w * ((i * .618f) % 1f), h * ((i * .371f + time * .006f) % 1f))
-                val twinkle = .5f + .5f * sin(time * (1.1f + i % 5 * .23f) + i)
-                sparkle(at, w * (.008f + .006f * (i % 3)) * (1f + energy * .5f), if (i % 3 == 0) Sun else Color.White, .2f + .5f * twinkle)
-            }
-
-            // How much of the chorus crystal and of the pause is on screen: both glide from one world to the next.
-            fun blend(test: (Int) -> Boolean): Float {
-                val from = if (test(previous)) 1f else 0f
-                val to = if (test(world)) 1f else 0f
-                return from + (to - from) * smooth(arrived)
-            }
-            val prism = blend(::chorusWorld)
-            val rest = if (intro) 1f else blend { it == PAUSE }
-
-            // Sugar planet: small in a corner, dancing to the centre of the stage during silences.
-            val dance = Offset(sin(time * 1.3f) * w * .09f, cos(time * 1.7f) * h * .025f) * rest
-            coverPlanet(sugar, cover, Offset(w * (.83f - .23f * rest), h * (.17f + .48f * rest)) + dance + Offset(0f, sin(time * .8f) * h * .008f),
-                w * (.28f + .2f * rest) * (1f + energy * .08f), 1f, .53f, .479f, veil = .3f)
-
-            val hero = Offset(w / 2, h * (.29f + .02f * rest) + sin(time * .9f) * h * .008f)
-            val beat = 1f + energy * .06f
-            // Rainbow rays open behind the crystal.
-            if (prism > 0f) {
-                val colours = listOf(Color(0xFFFF4D6D), Color(0xFFFF9F43), Sun, Color(0xFF4DE38A), Blue, Violet, Pink)
-                repeat(14) { i ->
-                    val angle = i * PI.toFloat() * 2 / 14 + time * .18f
-                    val reach = max(w, h) * prism
-                    val ray = Path().apply {
-                        moveTo(hero.x, hero.y)
-                        lineTo(hero.x + cos(angle - .09f) * reach, hero.y + sin(angle - .09f) * reach)
-                        lineTo(hero.x + cos(angle + .09f) * reach, hero.y + sin(angle + .09f) * reach)
-                        close()
-                    }
-                    drawPath(ray, colours[i % colours.size], alpha = (.1f + .12f * energy) * prism)
-                }
-            }
-            // The planet grows and dissolves into the crystal, which unfolds from the same spot.
-            val swell = if (effects && !chorusWorld(world) && chorusWorld(coming)) leaving else 0f
-            val planetWidth = w * .78f * beat * (1f + if (chorusWorld(world)) .35f + 1.25f * prism else max(.35f * swell, 1.6f * prism))
-            coverPlanet(planet, cover, hero, planetWidth, 1f - smooth(prism * 1.4f), .497f, .459f, ring = ring)
-            if (prism > 0f) coverGem(crystal, cover, hero, w * .82f * beat * (.35f + .65f * spring(prism)), smooth(prism * 1.5f))
-
-            // Intro: the rocket flies in with the cover in its porthole, then leaves as the song starts.
-            if (intro) {
-                val start = lines.first().timeMs.toFloat()
-                val enter = if (effects) smooth(now / min(1600f, start * .6f).coerceAtLeast(1f)) else 1f
-                val exit = if (effects) smooth(1f - (start - now) / min(900f, start * .4f).coerceAtLeast(1f)) else 0f
-                val at = Offset(w * (-.45f + .95f * enter + .95f * exit), h * (.92f - .5f * enter - .5f * exit) + sin(time * 3f) * h * .007f)
-                val width = w * .78f
-                repeat(16) { i ->
-                    val p = (time * 1.2f + i / 16f) % 1f
-                    sparkle(at + Offset(-width * (.22f + .5f * p), width * (.2f + .45f * p) + sin(i * 2.4f) * width * .06f * p),
-                        w * .035f * (1f - p), candies[i % 4], if (effects) 1f - p else 0f)
-                }
-                sprite(rocket, at, width)
-                medallion(cover, at + Offset(width * .129f, -width * .136f), width * .092f)
-            }
-
-            // Words of the current line, timed on the singing and fading upwards before the next line.
-            val words = line?.text?.let { Regex("\\S+").findAll(it).toList() }.orEmpty()
-            if (line != null && words.isNotEmpty() && !ended) {
-                val exit = if (effects && following != null) ((next - now) / 260f).coerceIn(0f, 1f) else 1f
-                val span = ((next.coerceAtMost(line.timeMs + 8_000L) - line.timeMs) * .7f).coerceIn(300f, 4_000f)
-                fun age(word: MatchResult): Float {
-                    if (!effects) return 1f
-                    val real = line.words.firstOrNull { word.range.first < it.endChar && word.range.last >= it.startChar }
-                    val start = real?.startMs ?: (line.timeMs + (span * word.range.first / line.text.length).toLong())
-                    return ((now - start) / 420f).coerceIn(0f, 1f)
-                }
-                val strong = star(words, title)
+            // Text tools.
                 fun style(px: Float) = TextStyle(fontFamily = family, fontSize = (px / density / fontScale).sp)
                 fun measure(text: String, px: Float) = measurer.measure(text, style(px), maxLines = 1, softWrap = false)
                 /** A word centred on [at]: dark rim, candy fill. */
-                fun candy(look: TextLayoutResult, at: Offset, colour: Color, alpha: Float) {
+                fun candy(look: TextLayoutResult, at: Offset, colour: Color, alpha: Float, fade: Float = 1f) {
                     val corner = at - Offset(look.size.width / 2f, look.size.height / 2f)
-                    val a = (alpha * exit).coerceIn(0f, 1f)
+                    val a = (alpha * fade).coerceIn(0f, 1f)
                     if (a <= 0f) return
                     drawText(look, Dusk, corner, alpha = a, drawStyle = Stroke(look.size.height * .14f, join = StrokeJoin.Round))
                     drawText(look, colour, corner, alpha = a, drawStyle = Fill)
                 }
-                val ink = listOf(Color.White, Color(0xFFFF8CC6), Color(0xFF9DB6FF), Sun)
-                fun colourOf(i: Int) = if (words[i] === strong) Sun else ink[(i + active) % 3]
-
+            class Slot(val look: TextLayoutResult, val at: Offset, val row: Int)
                 /* Words laid out in centred rows, shrunk until they fit the lower part of the screen. */
-                class Slot(val look: TextLayoutResult, val at: Offset, val row: Int)
                 fun layout(shown: List<MatchResult>, centreY: Float, start: Float, room: Float): List<Slot> {
                     var px = start
                     while (true) {
@@ -311,6 +220,162 @@ internal fun RainbowScene(artwork: String, title: String, artist: String, lines:
                         px *= .9f
                     }
                 }
+            fun wordsOf(index: Int) = lines.getOrNull(index)?.text?.let { Regex("\\S+").findAll(it).toList() }.orEmpty()
+            fun startOf(index: Int, word: MatchResult): Long {
+                val sung = lines[index]
+                val after = lines.getOrNull(index + 1)?.timeMs ?: sung.endMs ?: (sung.timeMs + 4_000L)
+                val span = ((after.coerceAtMost(sung.timeMs + 8_000L) - sung.timeMs) * .7f).coerceIn(300f, 4_000f)
+                val real = sung.words.firstOrNull { word.range.first < it.endChar && word.range.last >= it.startChar }
+                return real?.startMs ?: (sung.timeMs + (span * word.range.first / sung.text.length).toLong())
+            }
+
+            // Sky: a slow breathing zoom, never a cut.
+            val zoom = max(w / sky.width, h / sky.height) * (1.08f + .03f * sin(time * .23f) + .02f * energy)
+            drawRect(Dusk)
+            drawImage(sky, dstOffset = IntOffset(((w - sky.width * zoom) / 2 + sin(time * .11f) * w * .02f).toInt(), ((h - sky.height * zoom) / 2).toInt()),
+                dstSize = IntSize((sky.width * zoom).toInt(), (sky.height * zoom).toInt()))
+            repeat(28) { i ->
+                val at = Offset(w * ((i * .618f) % 1f), h * ((i * .371f + time * .006f) % 1f))
+                val twinkle = .5f + .5f * sin(time * (1.1f + i % 5 * .23f) + i)
+                sparkle(at, w * (.008f + .006f * (i % 3)) * (1f + energy * .5f), if (i % 3 == 0) Sun else Color.White, .2f + .5f * twinkle)
+            }
+
+            // How much of the chorus crystal and of the pause is on screen: both glide from one world to the next.
+            fun blend(test: (Int) -> Boolean): Float {
+                val from = if (test(previous)) 1f else 0f
+                val to = if (test(world)) 1f else 0f
+                return from + (to - from) * smooth(arrived)
+            }
+            val prism = blend(::chorusWorld)
+            val rest = if (intro) 1f else blend { it == PAUSE }
+
+            // Sugar planet: small in a corner, dancing low on the stage during silences.
+            val turn = time * .35f - spin.value
+            val dance = Offset(sin(time * 1.3f) * w * .09f, cos(time * 1.7f) * h * .012f) * rest
+            coverSphere(cover, Offset(w * (.83f - .33f * rest), h * (.17f + .66f * rest)) + dance + Offset(0f, sin(time * .8f) * h * .008f),
+                w * (.075f + .03f * rest) * (1f + energy * .08f), turn * 1.7f, Violet)
+
+            val hero = Offset(w / 2, h * .29f + sin(time * .9f) * h * .008f)
+            val beat = 1f + energy * .06f
+            // 0 is the planet, 1 is the diamond. The change takes 900 ms in both directions.
+            val morph = if (effects) smooth((now - began) / 900f) else 1f
+            val was = if (chorusWorld(previous)) 1f else 0f
+            val stone = was + ((if (chorusWorld(world)) 1f else 0f) - was) * morph
+            // Rainbow rays open behind the diamond.
+            if (stone > 0f) {
+                val colours = listOf(Color(0xFFFF4D6D), Color(0xFFFF9F43), Sun, Color(0xFF4DE38A), Blue, Violet, Pink)
+                repeat(14) { i ->
+                    val angle = i * PI.toFloat() * 2 / 14 + time * .18f
+                    val reach = max(w, h) * stone
+                    val ray = Path().apply {
+                        moveTo(hero.x, hero.y)
+                        lineTo(hero.x + cos(angle - .09f) * reach, hero.y + sin(angle - .09f) * reach)
+                        lineTo(hero.x + cos(angle + .09f) * reach, hero.y + sin(angle + .09f) * reach)
+                        close()
+                    }
+                    drawPath(ray, colours[i % colours.size], alpha = (.1f + .12f * energy) * stone)
+                }
+            }
+
+            // The star word of a verse circles the planet, then dives into its place as it is sung.
+            class Moon(val look: TextLayoutResult, val at: Offset, val size: Float, val alpha: Float, val behind: Boolean)
+            val moons = if (!effects) emptyList() else listOf(active, active + 1).mapNotNull { index ->
+                val words = wordsOf(index)
+                if (words.isEmpty() || (worlds.getOrNull(index) ?: PAUSE) > RIBBONS) return@mapNotNull null
+                val chosen = star(words, title)
+                val start = startOf(index, chosen)
+                if (now < start - 1_800L || now >= start) return@mapNotNull null
+                val slot = layout(words, h * .67f, w * .105f, h * .34f)[words.indexOf(chosen)]
+                val landing = smooth((now - (start - 550L)) / 550f)
+                val angle = time * 3.4f + index
+                val orbit = hero + Offset(cos(angle) * w * .4f, sin(angle) * h * .065f + cos(angle) * h * .022f)
+                Moon(slot.look, orbit + (slot.at - orbit) * landing, .55f + .45f * landing + .08f * sin(angle) * (1f - landing),
+                    smooth((now - (start - 1_800L)) / 300f), sin(angle) < 0f && landing < .25f)
+            }
+            fun moon(it: Moon) = scale(it.size, it.size, it.at) { candy(it.look, it.at, Sun, it.alpha) }
+            moons.filter { it.behind }.forEach { moon(it) }
+
+            // The planet trembles just before it bursts.
+            val tremble = if (effects && !chorusWorld(world) && chorusWorld(coming)) leaving else 0f
+            val globe = hero + Offset(sin(now * .09f) * w * .012f * tremble, cos(now * .11f) * w * .008f * tremble)
+            val radius = w * .205f * beat * (1f + .07f * tremble)
+            val body = 1f - smooth(stone / .2f)
+            val band = ringWidth(w) * beat * (1f + .07f * tremble)
+            if (body > 0f) {
+                if (body < 1f) drawContext.canvas.saveLayer(Rect(Offset.Zero, size), Paint().apply { alpha = body })
+                coverSphere(cover, globe, radius, turn, Pink)
+                // The ring picture passes in front of the globe.
+                drawImage(ring, dstOffset = IntOffset((globe.x - .497f * band).toInt(), (globe.y - .459f * band).toInt()),
+                    dstSize = IntSize(band.toInt(), band.toInt()))
+                if (body < 1f) drawContext.canvas.restore()
+            }
+            val gemWidth = w * .82f * beat
+            val whole = smooth((stone - .8f) / .2f)
+            if (stone > 0f && stone < 1f) shards(cover, globe, radius, hero, gemWidth, stone, smooth(stone / .15f) * (1f - whole))
+            // The puzzle starts once the pieces have gathered, and stays still while the stone breaks up.
+            var chorusStart = when { chorusWorld(world) -> first; ended -> lines.lastIndex; else -> first - 1 }
+            while (chorusStart > 0 && chorusWorld(worlds.getOrNull(chorusStart - 1) ?: PAUSE)) chorusStart--
+            val puzzle = if (!effects) 3_500L
+                else (if (chorusWorld(world)) now else began) - (lines.getOrNull(chorusStart)?.timeMs ?: 0L) - 900L
+            puzzleDiamond(cover, hero, gemWidth, puzzle, whole)
+            moons.filter { !it.behind }.forEach { moon(it) }
+
+            // In a silence the stars link up and write the title.
+            if (world == PAUSE && !intro) {
+                val since = if (effects) (now - began).toFloat() else 5_000f
+                val until = if (ended) Long.MAX_VALUE else next
+                val length = if (ended) 6_000f else (next - began).toFloat()
+                val fade = if (effects && until != Long.MAX_VALUE) ((until - now) / 400f).coerceIn(0f, 1f) else 1f
+                if (length >= 2_000f) {
+                    val letters = map.getOrPut("${w.toInt()}x${h.toInt()}") { constellation(title, w, h * .62f) }
+                    val total = letters.sumOf { it.size }
+                    val drawn = (total * smooth(since / min(2_600f, length * .65f))).toInt()
+                    var index = 0
+                    letters.forEach { contour ->
+                        contour.forEachIndexed { i, point ->
+                            if (index < drawn) {
+                                if (i > 0) drawLine(Color(0xFFB8C8FF), contour[i - 1], point, 1.5.dp.toPx(), alpha = .7f * fade)
+                                val twinkle = .75f + .25f * sin(time * 3f + index)
+                                sparkle(point, w * .012f * twinkle * (1f + .8f * max(0f, 1f - (drawn - index) / 8f)), if (index % 7 == 0) Sun else Color.White, fade)
+                            }
+                            index++
+                        }
+                    }
+                }
+            }
+
+            // Intro: the rocket flies in with the cover in its porthole, then leaves as the song starts.
+            if (intro) {
+                val start = lines.first().timeMs.toFloat()
+                val enter = if (effects) smooth(now / min(1600f, start * .6f).coerceAtLeast(1f)) else 1f
+                val exit = if (effects) smooth(1f - (start - now) / min(900f, start * .4f).coerceAtLeast(1f)) else 0f
+                val at = Offset(w * (-.45f + .95f * enter + .95f * exit), h * (.92f - .5f * enter - .5f * exit) + sin(time * 3f) * h * .007f)
+                val width = w * .78f
+                repeat(16) { i ->
+                    val p = (time * 1.2f + i / 16f) % 1f
+                    sparkle(at + Offset(-width * (.22f + .5f * p), width * (.2f + .45f * p) + sin(i * 2.4f) * width * .06f * p),
+                        w * .035f * (1f - p), candies[i % 4], if (effects) 1f - p else 0f)
+                }
+                sprite(rocket, at, width)
+                medallion(cover, at + Offset(width * .129f, -width * .136f), width * .092f)
+            }
+
+            // Words of the current line, timed on the singing and fading upwards before the next line.
+            val words = line?.text?.let { Regex("\\S+").findAll(it).toList() }.orEmpty()
+            if (line != null && words.isNotEmpty() && !ended) {
+                val exit = if (effects && following != null) ((next - now) / 260f).coerceIn(0f, 1f) else 1f
+                val moonWord = if (effects && world <= RIBBONS) star(words, title) else null
+                fun age(word: MatchResult): Float {
+                    if (!effects) return 1f
+                    val start = startOf(active, word)
+                    // The orbiting word has already landed at full size.
+                    if (word === moonWord && word.range == moonWord.range && now >= start) return 1f
+                    return ((now - start) / 420f).coerceIn(0f, 1f)
+                }
+                val strong = star(words, title)
+                val ink = listOf(Color.White, Color(0xFFFF8CC6), Color(0xFF9DB6FF), Sun)
+                fun colourOf(i: Int) = if (words[i] === strong) Sun else ink[(i + active) % 3]
+
                 val lift = Offset(0f, -(1f - exit) * h * .035f)
                 val centre = h * .67f
                 when (world) {
@@ -334,7 +399,7 @@ internal fun RainbowScene(artwork: String, title: String, artist: String, lines:
                                     val pop = .25f + .75f * spring(t)
                                     val at = slot.at + float + lift + Offset(0f, (1f - smooth(t)) * h * .05f)
                                     rotate((1f - smooth(t)) * if (i % 2 == 0) -14f else 14f, at) {
-                                        scale(pop, pop, at) { candy(slot.look, at, colourOf(i), t * 3f) }
+                                        scale(pop, pop, at) { candy(slot.look, at, colourOf(i), t * 3f, exit) }
                                     }
                                     if (t < 1f) repeat(5) { s ->
                                         val angle = s * 1.257f + i
@@ -346,7 +411,7 @@ internal fun RainbowScene(artwork: String, title: String, artist: String, lines:
                                     val left = 1f - smooth(t)
                                     val angle = i * .9f + left * 4f
                                     val at = slot.at + Offset(cos(angle) * w * .55f, sin(angle) * h * .16f) * left + float + lift
-                                    scale(.4f + .6f * smooth(t), .4f + .6f * smooth(t), at) { candy(slot.look, at, colourOf(i), t * 2.5f) }
+                                    scale(.4f + .6f * smooth(t), .4f + .6f * smooth(t), at) { candy(slot.look, at, colourOf(i), t * 2.5f, exit) }
                                 }
                                 FACETS -> {
                                     val at = slot.at + float + lift
@@ -361,12 +426,12 @@ internal fun RainbowScene(artwork: String, title: String, artist: String, lines:
                                     scale(flip, 1f, at) {
                                         drawPath(gem, candies[i % 3], alpha = .55f * smooth(t) * exit)
                                         drawPath(gem, Color.White, alpha = .8f * smooth(t) * exit, style = Stroke(1.5.dp.toPx()))
-                                        candy(slot.look, at, if (words[i] === strong) Sun else Color.White, t * 2f)
+                                        candy(slot.look, at, if (words[i] === strong) Sun else Color.White, t * 2f, exit)
                                     }
                                 }
                                 else -> {
                                     val from = if (slot.row % 2 == 0) -w else w
-                                    candy(slot.look, slot.at + lift + Offset(from * (1f - smooth(t * 1.2f)), 0f), if (words[i] === strong) Sun else Color.White, t * 2f)
+                                    candy(slot.look, slot.at + lift + Offset(from * (1f - smooth(t * 1.2f)), 0f), if (words[i] === strong) Sun else Color.White, t * 2f, exit)
                                 }
                             }
                         }
@@ -376,7 +441,7 @@ internal fun RainbowScene(artwork: String, title: String, artist: String, lines:
                             val t = age(words[i])
                             val at = hero + (slot.at - hero) * smooth(t) + lift
                             val pop = (.2f + .8f * spring(t)) * if (words[i] === strong) 1f + .08f * energy else 1f
-                            if (t > 0f) scale(pop, pop, at) { candy(slot.look, at, colourOf(i), t * 2f) }
+                            if (t > 0f) scale(pop, pop, at) { candy(slot.look, at, colourOf(i), t * 2f, exit) }
                         }
                     }
                     GIANT -> {
@@ -387,7 +452,7 @@ internal fun RainbowScene(artwork: String, title: String, artist: String, lines:
                         val at = Offset(w / 2, h * .61f) + lift
                         val pop = 1f + 1.1f * (1f - smooth(t)) + .05f * energy
                         if (t > 0f) {
-                            scale(pop, pop, at) { candy(look, at, Sun, t * 2f) }
+                            scale(pop, pop, at) { candy(look, at, Sun, t * 2f, exit) }
                             repeat(12) { s ->
                                 val spot = at + Offset(look.size.width * (((s * .618f) % 1f) - .5f), look.size.height * (((s * .371f) % 1f) - .5f))
                                 sparkle(spot, w * .028f, Color.White, max(0f, sin(time * 2.4f + s)) * t * exit)
@@ -396,7 +461,7 @@ internal fun RainbowScene(artwork: String, title: String, artist: String, lines:
                         val others = words.filter { it !== strong }
                         if (others.isNotEmpty()) layout(others, h * .76f, w * .07f, h * .18f).forEachIndexed { i, slot ->
                             val a = age(others[i])
-                            candy(slot.look, slot.at + lift + Offset(0f, (1f - smooth(a)) * h * .03f), Color.White, a)
+                            candy(slot.look, slot.at + lift + Offset(0f, (1f - smooth(a)) * h * .03f), Color.White, a, exit)
                         }
                     }
                     else -> {
@@ -421,7 +486,7 @@ internal fun RainbowScene(artwork: String, title: String, artist: String, lines:
                         layout(words, h * .66f, w * .095f, h * .2f).forEachIndexed { i, slot ->
                             val t = age(words[i])
                             val pop = .3f + .7f * spring(t)
-                            if (t > 0f) scale(pop, pop, slot.at + lift) { candy(slot.look, slot.at + lift, colourOf(i), t * 2f) }
+                            if (t > 0f) scale(pop, pop, slot.at + lift) { candy(slot.look, slot.at + lift, colourOf(i), t * 2f, exit) }
                         }
                     }
                 }
