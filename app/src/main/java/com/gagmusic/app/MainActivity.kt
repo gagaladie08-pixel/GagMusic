@@ -1,7 +1,11 @@
 package com.gagmusic.app
 
 import android.Manifest
+import android.app.PictureInPictureParams
 import android.app.RecoverableSecurityException
+import android.content.res.Configuration
+import android.util.Rational
+import com.gagmusic.app.clips.ClipSession
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -91,6 +95,30 @@ class MainActivity : ComponentActivity() {
                 { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }, ::requestDeletion,
                 { kind, id -> imageKind = kind; imageId = id; imagePicker.launch(arrayOf("image/*")) })
         }
+    }
+    /** Leaving the app while a clip plays keeps it in a small floating window. */
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT >= 26 && ClipSession.playing) {
+            ClipSession.inPictureInPicture = true
+            val entered = runCatching {
+                enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build())
+            }.getOrDefault(false)
+            if (!entered) ClipSession.inPictureInPicture = false
+        }
+    }
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        ClipSession.inPictureInPicture = isInPictureInPictureMode
+    }
+    override fun onStop() {
+        // A clip is for watching: it stops once nothing shows it.
+        if (!isChangingConfigurations) ClipSession.pause()
+        super.onStop()
+    }
+    override fun onDestroy() {
+        if (isFinishing) ClipSession.close()
+        super.onDestroy()
     }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)

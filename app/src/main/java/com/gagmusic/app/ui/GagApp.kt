@@ -202,7 +202,9 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
             }, bottomBar = {
                 Column(Modifier.background(Nova.theme.surface).navigationBarsPadding()) {
                     val current = playable.firstOrNull { it.id == playback.currentId }
-                    if (current != null && !playerOpen) MiniPlayer(
+                    // While a clip is open, its mini player takes the place of the music one.
+                    if (com.gagmusic.app.clips.ClipSession.current != null) com.gagmusic.app.clips.ClipMiniPlayer()
+                    else if (current != null && !playerOpen) MiniPlayer(
                         track = current, vm = vm,
                         onOpen = { presentation = presentation.openManually() },
                         onQueue = { miniQueue = true },
@@ -316,7 +318,11 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                                     }
                                     5 -> PartyScreen(partyVm, HostPlayer(playback, current, partyLyrics, vm::toggle, vm::previous, vm::forward, vm::seek), Modifier.fillMaxSize())
                                     7 -> NovaStatsTheme(theme = if (settings.selected == "custom") com.gagmusic.app.ui.theme.ThemeLink.novaTheme(settings.universe) else NovaThemes.byId(statsThemeId)) { NovaApp() }
-                                    else -> com.gagmusic.app.ui.screens.GagTubeScreen(library.tracks, tubeSearch, onBeforePlay = { if (playback.playing) vm.toggle() })
+                                    else -> com.gagmusic.app.ui.screens.GagTubeScreen(library.tracks, tubeSearch, playback.playing,
+                                        portrait = { name -> vm.artistNoteFor(com.gagmusic.app.data.ArtistCredit(name).id).portrait },
+                                        onToggleMusic = { vm.toggle() },
+                                        onAudio = { id -> library.tracks.firstOrNull { it.id == id }?.let { vm.play(listOf(it), it) } },
+                                        onBeforePlay = { if (playback.playing) vm.toggle() })
                                 }
                                 }
                             }
@@ -332,6 +338,11 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                 onTranslateLyrics = { enrichment = EnrichmentRequest(EnrichmentMode.TRANSLATE, current) }, onAdd = { addTracks = listOf(current) },
                 onEditLyrics = { editingLyrics = current }, onLyricsInfo = { lyricsInfo = current },
                 blocked = menuTrack != null || addTracks != null || editingLyrics != null || infoTrack != null || lyricsInfo != null || deleteTracks != null || enrichment != null) }
+            // Music started again while the clip was stopped: the clip gives way.
+            LaunchedEffect(playback.playing) { if (playback.playing && !com.gagmusic.app.clips.ClipSession.playing) com.gagmusic.app.clips.ClipSession.close() }
+            if (com.gagmusic.app.clips.ClipSession.inPictureInPicture) com.gagmusic.app.clips.ClipSurface(com.gagmusic.app.clips.ClipSession.player, Modifier.fillMaxSize())
+            else if (com.gagmusic.app.clips.ClipSession.expanded) com.gagmusic.app.clips.ClipPage(
+                onAudio = { id -> library.tracks.firstOrNull { it.id == id }?.let { vm.play(listOf(it), it) } })
         }
         // The queue, from the mini player: the same sheet the full player opens, so there is one
         // list of gestures to learn. A long press on the cover is the smallest possible door.
