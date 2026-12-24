@@ -66,7 +66,7 @@ class ClipNames(private val context: Context) {
                 }
             }
         }
-        ClipParser.repeatedArtists(videos.map { it.name }).forEach { index.add(it) }
+        ClipParser.repeatedArtists(videos.map { it.name }, index).forEach { index.add(it) }
         val songs = tracks.map { it.artist to it.title }.groupBy { ClipRules.normalize(it.second) }
         return videos.associate { it.id to (saved[it.id] ?: ClipParser.parse(it.name, index, songs)) }
     }

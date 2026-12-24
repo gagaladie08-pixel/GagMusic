@@ -42,6 +42,30 @@ class ClipParserTest {
         assertEquals("Video Games", parse("aespa - Video Games.mp4").title)
     }
 
+    @Test fun `artists joined without a dash are all read`() {
+        val clip = parse("Clean Bandit and Zara Larsson Symphony.mp4")
+        assertEquals("Clean Bandit, Zara Larsson", clip.artist)
+        assertEquals("Symphony", clip.title)
+    }
+
+    @Test fun `a repeated title written first is not taken for an artist`() {
+        val names = listOf("1 Only - XLOV KBS WORLD TV.mp4", "1 Only - XLOV.mp4")
+        assertTrue(ClipParser.repeatedArtists(names, index).isEmpty())
+        assertEquals("XLOV", parse(names[0]).artist)
+        assertEquals("1 Only", parse(names[0]).title)
+    }
+
+    @Test fun `guests, shows and versions`() {
+        assertEquals("aespa, Zara Larsson", parse("aespa - Stateside + Zara Larsson.mp4").artist)
+        assertEquals("Hush", parse("XLOV - Hush Show! MusicCore.mp4").title)
+        assertEquals("WE GO UP", parse("BABYMONSTER - WE GO UP PSYCHO ver.mp4").statsTitle)
+        assertEquals("Symphony (A Cappella)", parse("Clean Bandit - Symphony A Cappella.mp4").statsTitle)
+    }
+
+    @Test fun `an unrecognised name among several is left to the user`() {
+        assertTrue(parse("aespa, Unknown Sound - Goals.mp4").review)
+    }
+
     @Test fun `an unknown artist is left to the user`() {
         assertTrue(parse("Somebody - Something.mp4").review)
     }
