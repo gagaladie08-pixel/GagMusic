@@ -39,15 +39,6 @@ import kotlin.random.Random
 private val Ink = Color(0xFF17081F)
 private val Spray = listOf(Color(0xFFFF4DA6), Color(0xFFFFD800), Color(0xFF5BCEFA), Color(0xFF3BE06B), Color(0xFFC46BE0))
 
-private fun flagOf(vararg hex: Long) = hex.map { Color(0xFF000000 or it) }
-
-/** The letter written on each placard of the chorus, from left to right. */
-internal val prideLetters = listOf("L", "G", "B", "T", "Q", "+")
-private val placardFlags = listOf(
-    flagOf(0xD52D00, 0xFF9A56, 0xFFFFFF, 0xD362A4, 0xA30262), flagOf(0x078D70, 0x98E8C1, 0xFFFFFF, 0x7BADE2, 0x3D1A78),
-    flagOf(0xD60270, 0xD60270, 0x9B4F96, 0x0038A8, 0x0038A8), flagOf(0x5BCEFA, 0xF5A9B8, 0xFFFFFF, 0xF5A9B8, 0x5BCEFA),
-    flagOf(0xB57EDC, 0xFFFFFF, 0x4A8123), flagOf(0xE40303, 0xFF8C00, 0xFFED00, 0x008026, 0x004DFF, 0x750787))
-
 /** How the screen goes from the previous line's world to the current one. */
 internal enum class ZineCut { NONE, TEAR, SHEET, CRUMPLE }
 
@@ -319,65 +310,18 @@ private class Zine(
         val beat = if (moving) abs(sin(now / 159f)) * (.25f + energy) else 0f
         wallpaper(art.party, 1.03f + beat * .025f)
         drawRect(Ink.copy(alpha = .28f))
-        if (variant == 1) {
-            // The party: stickers fall around the words, never over them.
-            clipRect(left = w * .05f, top = h * .2f, right = w * .95f, bottom = h * .54f, clipOp = ClipOp.Difference) {
-                val random = Random(77)
-                repeat(14) {
-                    val fall = if (moving) (random.nextFloat() + now / 1000f * (.07f + random.nextFloat() * .09f)) % 1f else random.nextFloat()
-                    val x = random.nextFloat() * w
-                    val spin = random.nextFloat() * 360f + if (moving) now / 14f * (if (it % 2 == 0) 1 else -1) else 0f
-                    piece(art.stickers[it % art.stickers.size], Offset(x, fall * h * 1.2f - h * .1f), w * (.1f + random.nextFloat() * .07f), spin,
-                        alpha = progress(since, 500f))
-                }
+        // Stickers fall around the words, never over them: more of them for the party.
+        clipRect(left = w * .05f, top = h * .3f, right = w * .95f, bottom = h * .68f, clipOp = ClipOp.Difference) {
+            val random = Random(77)
+            repeat(if (variant == 1) 18 else 10) {
+                val fall = if (moving) (random.nextFloat() + now / 1000f * (.07f + random.nextFloat() * .09f)) % 1f else random.nextFloat()
+                val x = random.nextFloat() * w
+                val spin = random.nextFloat() * 360f + if (moving) now / 14f * (if (it % 2 == 0) 1 else -1) else 0f
+                piece(art.stickers[it % art.stickers.size], Offset(x, fall * h * 1.2f - h * .1f), w * (.1f + random.nextFloat() * .07f), spin,
+                    alpha = progress(since, 500f))
             }
         }
-        // The people jump in turn, rising from below when the chorus starts.
-        art.people.forEachIndexed { i, person ->
-            val rise = overshoot(progress(since + 120L + i * 90L, 500f))
-            val tall = h * (if (variant == 1) .34f else .25f)
-            val wide = tall * person.width / person.height
-            val x = w * (.14f + i * .24f)
-            val jump = if (moving) abs(sin(now / 159f + i * 1.6f)) * h * .022f * (.35f + energy) else 0f
-            val y = h - tall * .93f + (1f - rise) * tall * 1.1f - jump
-            rotate(if (moving) sin(now / 318f + i * 2f) * 3f else 0f, Offset(x, h)) { picture(person, x - wide / 2, y, wide, tall) }
-        }
-        placards(since, variant)
         chorusWords(index, variant, 1f, 0f)
-    }
-
-    /** Six placards, raised one after the other: L, G, B, T, Q, +. */
-    private fun DrawScope.placards(since: Long, variant: Int) {
-        val w = size.width
-        val h = size.height
-        val cell = w / prideLetters.size
-        prideLetters.forEachIndexed { i, letter ->
-            val rise = progress(since + 250L + i * 130L, 450f)
-            if (rise <= 0f) return@forEachIndexed
-            val board = Size(cell * .9f, cell * .9f)
-            val cx = cell * i + cell / 2
-            val wave = if (moving) sin(now / 318f + i * 1.3f) else 0f
-            val low = if (i % 2 == 0) 0f else cell * .34f
-            val cy = h * (if (variant == 1) .6f else .66f) + low + (1f - overshoot(rise)) * h * .45f - abs(wave) * h * .01f * (.4f + energy)
-            rotate(wave * 6f + (i - 2.5f) * 1.2f, Offset(cx, cy + cell * 2f)) {
-                drawRect(Color(0xFF8A5A33), Offset(cx - cell * .05f, cy), Size(cell * .1f, h - cy))
-                val left = cx - board.width / 2
-                val top = cy - board.height / 2
-                drawRect(Color.Black, Offset(left + cell * .06f, top + cell * .07f), board, alpha = .35f)
-                drawRect(Color.White, Offset(left - cell * .04f, top - cell * .04f), Size(board.width + cell * .08f, board.height + cell * .08f))
-                val stripes = placardFlags[i]
-                val band = board.height / stripes.size
-                stripes.forEachIndexed { j, color -> drawRect(color, Offset(left, top + j * band), Size(board.width, band + 1f)) }
-                if (letter == "+") flagOf(0x000000, 0x613915, 0x5BCEFA, 0xF5A9B8, 0xFFFFFF).forEachIndexed { j, color ->
-                    val reach = board.width * (.44f - j * .08f)
-                    drawPath(Path().apply { moveTo(left, top); lineTo(left + reach, cy); lineTo(left, top + board.height); close() }, color)
-                }
-                paint.typeface = art.face
-                paint.textAlign = Paint.Align.CENTER
-                paint.textSize = cell * .66f
-                write(letter, cx, cy + cell * .23f, paint, Color.White, outline = cell * .12f, edge = Ink)
-            }
-        }
     }
 
     private fun DrawScope.chorusWords(index: Int, variant: Int, alpha: Float, tilt: Float) {
@@ -387,7 +331,7 @@ private class Zine(
         paint.textAlign = Paint.Align.LEFT
         val page = page(lines, index, paint, w * .82f, w * .13f, .42f)
         val step = page.size * 1.45f
-        val top = h * .37f - (page.rows - 1) * step / 2
+        val top = h * .49f - (page.rows - 1) * step / 2
         page.words.forEachIndexed { i, word ->
             if (moving && now < word.start) return@forEachIndexed
             val t = progress(word.start, 240f)
