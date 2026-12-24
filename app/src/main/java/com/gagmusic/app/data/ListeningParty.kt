@@ -83,6 +83,8 @@ sealed interface PartyEvent {
     data class TrackChanged(val serverTimeMs: Long, val info: TrackInfo) : PartyEvent
     data class PlaybackChanged(val serverTimeMs: Long, val info: PlaybackInfo) : PartyEvent
     data class ChatReceived(val line: PartyChatLine) : PartyEvent
+    /** Only a Terrain d'Entente receives these. */
+    data class Entente(val message: EntenteMessage) : PartyEvent
 }
 
 /** How phones reach each other. One transport serves one session: it is closed when the session ends. */
@@ -96,6 +98,8 @@ interface PartyTransport {
     fun publishPlayback(info: PlaybackInfo)
     /** Any member: a written message for everyone, the sender included. */
     fun sendChat(text: String)
+    /** A Terrain d'Entente message, already written as JSON. */
+    fun sendRaw(json: String) = Unit
     fun setAudioListener(listener: ((AudioPacket) -> Unit)?)
     /** The relay's date expressed on this phone's clock, or null until it is known. */
     fun toLocalTime(serverTimeMs: Long): Long?

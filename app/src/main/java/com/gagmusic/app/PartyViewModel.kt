@@ -201,6 +201,7 @@ class PartyViewModel(
                 // A line the relay replays to a late joiner must not appear twice.
                 if (lines.any { it.number == event.line.number }) lines else (lines + event.line).takeLast(PARTY_CHAT_KEPT)
             }
+            is PartyEvent.Entente -> Unit
             PartyEvent.Ended -> closeSession(PartyMessage.ENDED)
             PartyEvent.Lost -> closeSession(PartyMessage.CONNECTION_LOST)
         }

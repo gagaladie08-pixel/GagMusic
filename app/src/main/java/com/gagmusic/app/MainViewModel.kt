@@ -619,6 +619,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
 
     /** The history the recipes read: the Stats tab's, or GagMusic's own until Stats has been read once. */
+    /** What this phone declares to a Terrain d'Entente: titles, artists and listens of the last 30 days. */
+    fun ententeTitles(): List<com.gagmusic.app.data.EntenteTitle> {
+        val since = System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
+        val plays = listenEvents().filter { it.at >= since }.groupingBy { it.trackId }.eachCount()
+        return ententeTracks().map { com.gagmusic.app.data.EntenteTitle(it.title, it.artist, plays[it.id] ?: 0) }
+            .sortedByDescending { it.plays }.take(500)
+    }
+
+    fun ententeTracks() = playableTracks(repository.library.value.tracks, repository.data.value.hidden)
+
     private fun listenEvents(): List<ListenEvent> = app.insights.value?.events ?: repository.data.value.events
 
     /** The current moment of the day, read once a minute. */

@@ -60,6 +60,16 @@ class EntenteTest {
     }
 
     @Test
+    fun `le titre suivant saute les absents et finit avec la liste`() {
+        val list = composeEntente(listOf(alice, bob))
+        val both = setOf("Alice", "Bob")
+        assertEquals(list[0], nextEntente(list, null, both))
+        assertEquals(list[1].key, nextEntente(list, ententeId(list[0].key), both)?.key)
+        assertEquals(null, nextEntente(list, ententeId(list.last().key), both))
+        assertEquals("Alice", nextEntente(list, null, setOf("Alice"))?.owner)
+    }
+
+    @Test
     fun `passer demande plus de la moitie`() {
         assertTrue(!skipPasses(setOf("a"), setOf("a", "b")))
         assertTrue(skipPasses(setOf("a", "b"), setOf("a", "b", "c")))

@@ -198,3 +198,12 @@ fun ententeQueue(list: List<EntenteEntry>, present: Set<String>): List<EntenteEn
 /** A skip needs more than half of the people present. */
 fun skipPasses(votes: Set<String>, present: Set<String>): Boolean =
     votes.count { it in present } * 2 > present.size
+
+/** The relay cuts a track id at this length. */
+fun ententeId(key: String): String = key.take(200)
+
+/** The next title that can play after [afterId] (from the start when null). */
+fun nextEntente(list: List<EntenteEntry>, afterId: String?, present: Set<String>): EntenteEntry? {
+    val done = if (afterId == null) -1 else list.indexOfFirst { ententeId(it.key) == afterId }
+    return ententeQueue(list.drop(done + 1), present).firstOrNull()
+}
