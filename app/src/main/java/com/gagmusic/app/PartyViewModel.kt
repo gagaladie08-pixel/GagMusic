@@ -80,7 +80,7 @@ class PartyViewModel(
     fun saveRelayUrl(input: String): Boolean {
         if (input.isBlank()) {
             settings.relayUrl = null
-            mutableRelayUrl.value = null
+            mutableRelayUrl.value = settings.relayUrl
             return true
         }
         val url = RelayUrl.normalize(input)
