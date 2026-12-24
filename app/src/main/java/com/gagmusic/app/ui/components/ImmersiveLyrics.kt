@@ -94,7 +94,7 @@ internal fun ImmersiveLyrics(title: String, artist: String, lines: List<LyricLin
         return
     }
     if (spec.id == "queen") {
-        QueenScene(title, artist, lines, active, now, onReveal)
+        QueenScene(artwork, title, artist, lines, active, now, onReveal)
         return
     }
     val words = remember(line) { line?.text?.let { Regex("\\S+").findAll(it).toList() }.orEmpty() }
