@@ -83,12 +83,12 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
     var route by rememberSaveable { mutableStateOf("") }
     var routeParent by rememberSaveable { mutableStateOf("") }
     val artistIdText = rememberKeptText("ui_artist")
-    var artistId by remember { optional(artistIdText) }
+    var artistId by optional(artistIdText)
     var artistLibrary by rememberKeptFlag("ui_artist_library")
     val albumIdText = rememberKeptText("ui_album")
-    var albumId by remember { optional(albumIdText) }
+    var albumId by optional(albumIdText)
     val playlistIdText = rememberKeptText("ui_playlist")
-    var playlistId by remember { optional(playlistIdText) }
+    var playlistId by optional(playlistIdText)
     var presentation by rememberSaveable(stateSaver = listSaver<PlayerPresentation, Any>(
         save = { listOf(it.open, it.consumedToken) }, restore = { PlayerPresentation(it[0] as Boolean, it[1] as String) }
     )) { mutableStateOf(PlayerPresentation()) }
