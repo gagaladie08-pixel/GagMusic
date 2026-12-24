@@ -155,9 +155,14 @@ class PlaybackService : MediaSessionService() {
 
     /** The night screen tells the service it exists, so it is never opened twice. */
     private var ambientVisible = false
+    /** When the user last switched the screen off on the night screen: it must then stay off. */
+    private var ambientDismissedAt: Long? = null
     private val ambientVisibility = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
             ambientVisible = intent.getBooleanExtra(AmbientActivity.EXTRA_VISIBLE, false)
+            if (intent.getBooleanExtra(AmbientActivity.EXTRA_SCREEN_OFF, false)) ambientDismissedAt = SystemClock.elapsedRealtime()
+            // The wake request has done its job once the screen is up.
+            if (ambientVisible) cancelAmbientNotification()
         }
     }
     private val screenReceiver = object : android.content.BroadcastReceiver() {
@@ -178,6 +183,9 @@ class PlaybackService : MediaSessionService() {
      * single place that decision is taken, and it is unit-tested case by case.
      */
     private fun maybeOpenAmbient() {
+        // Without this, the power button would reopen the screen it has just closed.
+        val dismissed = ambientDismissedAt
+        if (dismissed != null && SystemClock.elapsedRealtime() - dismissed < SCREEN_OFF_DELAY_MS * 3) return
         val settings = app.ambientSettings.state.value
         val now = AmbientSession.now.value
         val scene = ambientScene(now.lyrics, now.durationMs)
@@ -200,6 +208,9 @@ class PlaybackService : MediaSessionService() {
             .setContentText(now.artist)
             .setOngoing(true)
             .setCategory(android.app.Notification.CATEGORY_SERVICE)
+            // A tap still opens the screen when the manufacturer only shows the notification.
+            .setContentIntent(pending)
+            .setVisibility(android.app.Notification.VISIBILITY_PUBLIC)
             .setFullScreenIntent(pending, true)
         notifyAmbient(builder)
     }
@@ -211,7 +222,15 @@ class PlaybackService : MediaSessionService() {
                 setSound(null, null); enableVibration(false); setShowBadge(false)
             },
         )
-        runCatching { manager.notify(AMBIENT_NOTIFICATION, builder.build()) }
+        // Re-posting the same id is a mere update and does not fire the full-screen intent again.
+        runCatching {
+            manager.cancel(AMBIENT_NOTIFICATION)
+            manager.notify(AMBIENT_NOTIFICATION, builder.build())
+        }
+    }
+
+    private fun cancelAmbientNotification() {
+        getSystemService(android.app.NotificationManager::class.java)?.cancel(AMBIENT_NOTIFICATION)
     }
 
     override fun onCreate() {
@@ -366,6 +385,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         runCatching { unregisterReceiver(ambientVisibility) }
+        cancelAmbientNotification()
         runCatching { unregisterReceiver(screenReceiver) }
         handler.removeCallbacksAndMessages(null)
         scope.cancel()

@@ -286,8 +286,7 @@ fun FullPlayer(track: Track, data: LocalData, tracks: List<Track>, vm: MainViewM
             UniverseBackdrop(novaAmbience = true)
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 96.dp))
             if (!lyricsPage) {
-                AsyncImage(track.artwork, null, Modifier.fillMaxSize().alpha(if (immersive) .95f else .55f), contentScale = ContentScale.Crop)
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(t.background.copy(alpha = if (immersive) .2f else .5f), Color.Transparent, t.background.copy(alpha = if (immersive) .35f else .92f)))))
+                PlayerArtworkBackdrop(track.artwork, immersive)
             } else {
                 PuzzleBackdrop(track.artwork, playback.playing)
                 // Dark (or light) veil so the lyrics stay readable over the cover.
@@ -374,6 +373,14 @@ fun FullPlayer(track: Track, data: LocalData, tracks: List<Track>, vm: MainViewM
             )
         }
     }
+}
+
+/** The cover behind the player; the night screen draws exactly the same one. */
+@Composable
+internal fun PlayerArtworkBackdrop(artwork: Any?, immersive: Boolean) {
+    val t = LocalUniverse.current
+    AsyncImage(artwork, null, Modifier.fillMaxSize().alpha(if (immersive) .95f else .55f), contentScale = ContentScale.Crop)
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(t.background.copy(alpha = if (immersive) .2f else .5f), Color.Transparent, t.background.copy(alpha = if (immersive) .35f else .92f)))))
 }
 
 @Composable

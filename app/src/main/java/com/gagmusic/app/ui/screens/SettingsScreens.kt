@@ -214,15 +214,9 @@ fun HistoryScreen(tracks: List<Track>, data: LocalData, onBack: () -> Unit, onPl
  */
 @Composable
 fun AmbientSettingsScreen(settings: com.gagmusic.app.ambient.AmbientSettings, onBack: () -> Unit, onPreview: () -> Unit, tileAvailable: Boolean) {
-    val now by com.gagmusic.app.ambient.AmbientSession.now.collectAsStateWithLifecycle()
     val preferences by settings.state.collectAsStateWithLifecycle()
     LazyColumn(Modifier.fillMaxSize(), state = rememberKeptListState("ambient"), contentPadding = PaddingValues(bottom = 24.dp)) {
         item { PageTitle("Paroles en veille", "Sur l’écran verrouillé · jusqu’à ce que vous arrêtiez") { IconButton(onBack) { Icon(Icons.Outlined.ArrowBack, "Retour") } } }
-        item {
-            Box(Modifier.fillMaxWidth().height(210.dp).padding(horizontal = 16.dp, vertical = 8.dp).clip(RoundedCornerShape(16.dp)).background(Color.Black)) {
-                com.gagmusic.app.ambient.AmbientPreview(now, preferences, LocalUniverse.current.accent)
-            }
-        }
         item { OutlinedButton(onPreview, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) { Text("Ouvrir l’écran de veille maintenant") } }
         item { SectionHeader("Quand il s’ouvre tout seul") }
         item {
@@ -243,33 +237,6 @@ fun AmbientSettingsScreen(settings: com.gagmusic.app.ambient.AmbientSettings, on
             ) { Text("Autoriser Android à ouvrir l’écran") }
             if (preferences.autoOpen && allowed) Notice("Android accepte l’ouverture. Sur certains téléphones, le constructeur peut encore refuser : si rien ne s’allume, le bouton ci-dessus reste la voie sûre.")
         }
-        item { SectionHeader("Rendu") }
-        item {
-            Column(Modifier.padding(horizontal = 16.dp)) {
-                com.gagmusic.app.ambient.AmbientLayout.entries.forEach { layout ->
-                    Row(Modifier.fillMaxWidth().clickable { settings.layout(layout) }.padding(vertical = 10.dp).testTag("ambient_layout_${layout.name}"), verticalAlignment = Alignment.Top) {
-                        RadioButton(preferences.layout == layout, { settings.layout(layout) })
-                        Column(Modifier.padding(start = 8.dp)) {
-                            Text(layout.label, style = MaterialTheme.typography.titleSmall)
-                            Text(layout.description, style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                }
-            }
-        }
-        item { SectionHeader("Taille du texte") }
-        item {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                com.gagmusic.app.ambient.AmbientSize.entries.forEach { size ->
-                    FilterChip(selected = preferences.size == size, onClick = { settings.size(size) }, label = { Text(size.label) }, modifier = Modifier.testTag("ambient_size_${size.name}"))
-                }
-            }
-        }
-        item { SectionHeader("Détails") }
-        item { AmbientToggle("Traduction sous la ligne", "Seulement quand elle a exactement les mêmes vers", preferences.translation, settings::translation, "ambient_translation") }
-        item { AmbientToggle("Pochette en filigrane", "Très sombre, pour reconnaître l’album", preferences.artwork, settings::artwork, "ambient_artwork") }
-        item { AmbientToggle("Heure", "Discrète, en haut à gauche", preferences.clock, settings::clock, "ambient_clock") }
-        item { AmbientToggle("Anti-marquage de l’écran", "Le texte dérive lentement et les blancs restent gris", preferences.antiBurnIn, settings::antiBurnIn, "ambient_burn_in") }
         item { SectionHeader("Comment l’ouvrir") }
         item {
             Notice(
@@ -277,8 +244,8 @@ fun AmbientSettingsScreen(settings: com.gagmusic.app.ambient.AmbientSettings, on
                 else "Le volet des réglages rapides n’est pas accessible depuis cette version d’Android : utilisez le bouton ci-dessus."
             )
         }
-        item { Notice("Android n’autorise pas une application à rallumer l’écran toute seule quand il s’éteint. L’écran de veille s’ouvre donc sur un geste, puis reste en place à travers le verrouillage jusqu’à ce que vous le quittiez — un appui long n’importe où, ou le bouton retour. L’empreinte sous l’écran peut ne pas répondre sur un écran posé au-dessus du verrouillage : l’appui long est toujours là.") }
-        item { Notice("Les paroles montrées sont toujours celles du morceau réellement en lecture. Une traduction dont le nombre de vers ne correspond pas est écartée plutôt que décalée. Un morceau masqué ne ressurgit jamais ici.") }
+        item { Notice("La veille reprend le mode immersif du lecteur, sans commandes. La luminosité suit l’heure : 30 % le matin, 40 % en journée, 20 % le soir, 15 % la nuit. Appui long ou retour pour quitter.") }
+        item { Notice("Les paroles montrées sont toujours celles du morceau réellement en lecture. Un morceau masqué ne ressurgit jamais ici.") }
     }
 }
 
