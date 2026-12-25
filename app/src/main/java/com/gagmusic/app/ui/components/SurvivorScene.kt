@@ -88,6 +88,10 @@ internal fun repairPlan(starts: LongArray, chorus: BooleanArray, end: Long): Lis
                 following = minOf(wanted, following - gap).coerceAtLeast(floor)
                 arrivals[k] = following.coerceAtMost(until - FLIGHT - 100L)
             }
+            // Lines that open a verse can hold several pieces: push them apart.
+            for (k in 1..missing.lastIndex) {
+                arrivals[k] = maxOf(arrivals[k], arrivals[k - 1] + gap).coerceAtMost(until - FLIGHT - 100L)
+            }
             missing.forEachIndexed { k, piece ->
                 if (first > 0) plan[piece].add(Repair(minOf(from + 900L + 90L * k, arrivals[k] - 1L), false))
                 plan[piece].add(Repair(arrivals[k], true))
