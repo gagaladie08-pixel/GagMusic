@@ -101,6 +101,58 @@ private fun DrawScope.flyingGull(image: ImageBitmap, centre: Offset, width: Floa
     drawIntoCanvas { it.nativeCanvas.drawBitmapMesh(image.asAndroidBitmap(), columns, 1, points, 0, null, 0, Paint(Paint.FILTER_BITMAP_FLAG)) }
 }
 
+/**
+ * The giant screen: LED tiles switch on one by one, the cover drifts and pulses with the beat,
+ * takes turns between close-up and whole picture, and glitches at each new line.
+ */
+private fun DrawScope.ledWall(cover: ImageBitmap?, screen: Rect, lit: Float, since: Float, time: Float, energy: Float, closeup: Boolean) {
+    clipRect(screen.left, screen.top, screen.right, screen.bottom) {
+        drawRect(Color(0xFF0B0712), screen.topLeft, screen.size)
+        if (cover != null) {
+            val wide = max(screen.width, screen.height)
+            val push = 1f + (since / 6000f).coerceIn(0f, 1f) * .14f + energy * .08f
+            val side = (if (closeup) wide * 1.45f else min(screen.width, screen.height)) * push
+            val drift = if (closeup) Offset(sin(time * .5f) * screen.width * .12f, cos(time * .37f) * screen.height * .16f) else Offset.Zero
+            fun picture(shift: Float) {
+                // A dimmed enlargement fills the sides around the whole cover.
+                if (!closeup) fill(cover, screen.translate(shift, 0f), .35f)
+                val at = screen.center + drift + Offset(shift, 0f)
+                drawImage(cover, dstOffset = IntOffset((at.x - side / 2).toInt(), (at.y - side / 2).toInt()),
+                    dstSize = IntSize(side.toInt(), side.toInt()))
+            }
+            picture(0f)
+            val glitch = 1f - (since / 260f).coerceIn(0f, 1f)
+            if (glitch > 0f) {
+                val slice = screen.height / 7
+                val random = Random((since / 60f).toInt())
+                repeat(7) {
+                    val top = screen.top + slice * it
+                    val shift = (random.nextFloat() - .5f) * screen.width * .3f * glitch
+                    clipRect(screen.left, top, screen.right, top + slice) {
+                        picture(shift)
+                        drawRect(Color(if (it % 2 == 0) RED else BLUE), Offset(screen.left, top), Size(screen.width, slice),
+                            alpha = .5f * glitch, blendMode = BlendMode.Screen)
+                    }
+                }
+            }
+        }
+        val pitch = screen.width / 44
+        var x = screen.left
+        while (x < screen.right) { drawLine(Color.Black, Offset(x, screen.top), Offset(x, screen.bottom), pitch * .18f, alpha = .3f); x += pitch }
+        var y = screen.top
+        while (y < screen.bottom) { drawLine(Color.Black, Offset(screen.left, y), Offset(screen.right, y), pitch * .18f, alpha = .3f); y += pitch }
+        val tile = Size(screen.width / 8, screen.height / 5)
+        val order = Random(9)
+        repeat(40) {
+            val on = lit - 250f - order.nextFloat() * 800f
+            val at = screen.topLeft + Offset(tile.width * (it % 8), tile.height * (it / 8))
+            val cell = Size(tile.width + 1f, tile.height + 1f)
+            if (on < 0f) drawRect(Color(0xFF0B0712), at, cell)
+            else if (on < 180f) drawRect(Color.White, at, cell, alpha = 1f - on / 180f)
+        }
+    }
+}
+
 /** A polaroid with the cover in its window; [developed] fades the photo in like real film. */
 private fun DrawScope.snapshot(paper: ImageBitmap, cover: ImageBitmap?, centre: Offset, width: Float, developed: Float) {
     put(paper, centre, width)
@@ -308,7 +360,7 @@ internal fun PopScene(artwork: String, title: String, artist: String, lines: Lis
                     translate(shake, -shake * .5f) {
                         val box = backdrop(stage, zoom + .02f)
                         val screen = Rect(box.left + box.width * .115f, box.top + box.height * .342f, box.left + box.width * .887f, box.top + box.height * .606f)
-                        fill(cover, screen)
+                        ledWall(cover, screen, if (effects) (now - began).toFloat() else 5000f, since, time, energy, (active - first) % 2 == 1)
                         drawRect(Color(if (((now / 450) % 2) == 0L) RED else BLUE), screen.topLeft, screen.size, alpha = .12f + energy * .2f)
                         repeat(6) {
                             val from = Offset(if (it % 2 == 0) 0f else w, h * (.16f + .03f * it))
