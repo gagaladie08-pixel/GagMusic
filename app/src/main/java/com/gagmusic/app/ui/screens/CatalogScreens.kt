@@ -1,6 +1,7 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 package com.gagmusic.app.ui.screens
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.clip
@@ -325,7 +326,7 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
 }
 
 @Composable
-fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: MainViewModel, actions: TrackActions, onBack: () -> Unit, onAlbum: (String) -> Unit, onLibrary: () -> Unit, onPortrait: () -> Unit, onBiography: () -> Unit, onPhotos: () -> Unit, allAlbums: List<AlbumGroup>) {
+fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: MainViewModel, actions: TrackActions, onBack: () -> Unit, onAlbum: (String) -> Unit, onLibrary: () -> Unit, onPortrait: () -> Unit, onBiography: () -> Unit, onPhotos: () -> Unit, allAlbums: List<AlbumGroup>, artistNames: List<String> = emptyList()) {
     val note = artistNote(group, data)
     val universe = LocalUniverse.current
     val list = rememberLazyListState()
@@ -334,6 +335,7 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
 
     var biographyOpen by rememberSaveable { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
+    var merging by remember(group.id) { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
     var legacyOpen by remember { mutableStateOf(false) }
     // The same gesture as the Albums tab: a long press starts a selection, a tap then adds or
@@ -345,6 +347,14 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
     // The library below is the library's own order: the artist's playable titles, made
     // visible ones excluded, in the order the tab would show them.
     val sortedTracks = remember(group) { group.tracks.sortedWith(compareBy<Track> { it.title.normalized() }.thenBy { it.album.normalized() }) }
+
+    var recordsOpen by rememberSaveable(group.id) { mutableStateOf(false) }
+    val records = com.novastats.app.ui.screens.rememberArtistRecords(group.name)
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val preferences = remember { context.getSharedPreferences("artist_page", android.content.Context.MODE_PRIVATE) }
+    var trackSort by remember { mutableStateOf(ArtistTrackSort.entries.firstOrNull { it.name == preferences.getString("sort", null) } ?: ArtistTrackSort.PLAYS) }
+    var trackFilter by rememberSaveable(group.id) { mutableStateOf(ArtistTrackFilter.ALL) }
+    var sortMenu by remember { mutableStateOf(false) }
 
     /** Adds or removes one release; emptying the selection also closes the grouping dialogue. */
     fun pick(album: AlbumGroup) {
@@ -385,6 +395,27 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
     // The header line is "53 titres · 21 sorties · 2 h 29 min": the time it would take to
     // hear everything, which is the question a header actually answers. The years are still
     // in the page, in "À propos", where a reader looks for them.
+    val story = remember(insights, group) { insights?.story(group.name) }
+    val shownTracks = remember(sortedTracks, trackSort, trackFilter, allPlays, data.favorites, insights, data.events) {
+        val last = (insights?.events ?: data.events).groupBy { it.trackId }.mapValues { entry -> entry.value.maxOf { it.at } }
+        val kept = sortedTracks.filter { track ->
+            when (trackFilter) {
+                ArtistTrackFilter.ALL -> true
+                ArtistTrackFilter.FAVORITES -> track.id in data.favorites
+                ArtistTrackFilter.NEVER -> (allPlays[track.id] ?: 0) == 0
+                ArtistTrackFilter.FEAT -> track.id in featured
+            }
+        }
+        when (trackSort) {
+            ArtistTrackSort.TITLE -> kept
+            ArtistTrackSort.PLAYS -> kept.sortedByDescending { allPlays[it.id] ?: 0 }
+            ArtistTrackSort.LEAST -> kept.sortedBy { allPlays[it.id] ?: 0 }
+            ArtistTrackSort.ALBUM -> kept.sortedWith(compareBy<Track> { it.album.normalized() }.thenBy { it.discNumber }.thenBy { it.number })
+            ArtistTrackSort.ADDED -> kept.sortedByDescending { it.dateAdded }
+            ArtistTrackSort.YEAR -> kept.sortedByDescending { it.year }
+            ArtistTrackSort.LAST -> kept.sortedByDescending { last[it.id] ?: 0L }
+        }
+    }
     val totalMs = remember(group) { group.tracks.sumOf { it.durationMs } }
     val facts = remember(group, catalog, totalMs) { artistStats(group.tracks.size, catalog.releases.size, totalMs) }
     val years = remember(catalog) { artistYears(catalog.firstYear, catalog.lastYear) }
@@ -468,58 +499,25 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
                             Icon(Icons.Outlined.QueueMusic, "Lire ensuite", Modifier.size(21.dp))
                         }
                         Spacer(Modifier.weight(1f))
-                        IconButton({ menu = true }, chrome) { Icon(Icons.Outlined.MoreVert, "Actions de l’artiste") }
+                        if (hasTop) TextButton({ topOpen = true }, Modifier.height(36.dp).themedFrame().testTag("artist_top_button"), contentPadding = PaddingValues(horizontal = 10.dp)) {
+                            Icon(Icons.Outlined.TrendingUp, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Top 10", maxLines = 1)
+                        }
                     }
-                    if (group.ambiguousMbid) Text(
-                        "Plusieurs identifiants MusicBrainz dans vos tags (${group.ids.size}). La biographie et le portrait suivent le plus fréquent ; vérifiez-les avant de les garder.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = universe.secondaryText,
-                        modifier = Modifier.padding(top = 8.dp).testTag("artist_mbid_ambiguous"),
-                    )
                 }
             }
             // The selection bar lives in the sticky area's shadow, above the biography: while
             // releases are picked, the numbers that identify them stay visible.
-            if (hasBiography) item(key = "biography") {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("À propos", style = MaterialTheme.typography.titleLarge)
-                            if (years != null) Text(
-                                years,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = universe.accent,
-                                modifier = Modifier.testTag("artist_years"),
-                            )
-                        }
-                        TextButton({ biographyOpen = !biographyOpen }) {
-                            Text(if (biographyOpen) "Réduire" else "Lire la suite")
-                        }
-                    }
-                        val short = note.biography.length <= 220
-                        Text(
-                            note.biography,
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = if (biographyOpen || short) Int.MAX_VALUE else 3,
-                            overflow = TextOverflow.Ellipsis,
-                            color = universe.text.copy(alpha = .9f),
-                            modifier = Modifier.testTag("artist_biography"),
-                        )
-                        if (link != null) {
-                            val handler = androidx.compose.ui.platform.LocalUriHandler.current
-                            TextButton({ runCatching { handler.openUri(link) } }) { Text("Source : ${sourceLines.first().take(44)}…") }
-                        } else if (note.source.isNotBlank()) Text(
-                            sourceLines.first().take(120),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = universe.text.copy(alpha = .55f),
-                        )
-                        Row {
-                            TextButton({ editing = true }) {
-                                Icon(Icons.Outlined.EditNote, null, Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Modifier")
-                            }
-                        }
+            if (story != null) item(key = "story") {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)
+                        .background(universe.surface.copy(alpha = .8f), RoundedCornerShape(14.dp))
+                        .clickable(enabled = hasTop) { topOpen = true }.padding(14.dp).testTag("artist_story"),
+                ) {
+                    Text("${plural(story.plays, "écoute")} · ton ${if (story.rank == 1) "1er" else "${story.rank}e"} artiste", style = MaterialTheme.typography.titleSmall)
+                    ranked(allPlays).firstOrNull()?.let { Text("Titre préféré : ${it.title}", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    Text("Avec toi depuis ${story.since} · dernière écoute ${story.last}", style = MaterialTheme.typography.bodySmall, color = universe.text.copy(alpha = .75f))
                 }
             }
             // One row: the artist's own records, or their participations.
@@ -539,38 +537,16 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
                     val others = view == ReleaseView.PARTICIPATIONS
                     Column(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp)) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                view.label,
-                                style = MaterialTheme.typography.titleMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
                             if (picked.isNotEmpty()) {
                                 val chosen = (catalog.albums + catalog.singles + catalog.participations).filter { it.id in picked }
+                                Text("${chosen.size} choisie(s)", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
                                 if (chosen.size > 1) TextButton({ grouping = true }, Modifier.testTag("artist_group_editions")) {
                                     Text("Regrouper les éditions")
                                 }
-                                Text("${chosen.size} choisie(s)", style = MaterialTheme.typography.labelMedium)
                                 IconButton({ picked = emptySet(); grouping = false }, Modifier.testTag("artist_pick_close")) {
                                     Icon(Icons.Outlined.Close, "Terminer la sélection")
                                 }
-                            } else {
-                                val frame = Modifier.padding(start = 8.dp, top = 6.dp, bottom = 6.dp).height(36.dp).themedFrame()
-                                val inner = PaddingValues(horizontal = 10.dp)
-                                if (views.size > 1) {
-                                    // The button names the view it leads to.
-                                    val next = views[(views.indexOf(view) + 1) % views.size]
-                                    TextButton({ releaseView = next }, frame.testTag("artist_participations_button"), contentPadding = inner) {
-                                        Text(next.label, maxLines = 1)
-                                    }
-                                }
-                                if (hasTop) TextButton({ topOpen = true }, frame.testTag("artist_top_button"), contentPadding = inner) {
-                                    Icon(Icons.Outlined.TrendingUp, null, Modifier.size(18.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("Top 10", maxLines = 1)
-                                }
-                            }
+                            } else ChoiceRow(views.map { it.label }, views.indexOf(view), "artist_view") { releaseView = views[it] }
                         }
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
@@ -623,6 +599,48 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
                 )
             }
+            if (hasBiography || records.isNotEmpty()) item(key = "biography") {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("À propos", style = MaterialTheme.typography.titleLarge)
+                            if (years != null) Text(
+                                years,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = universe.accent,
+                                modifier = Modifier.testTag("artist_years"),
+                            )
+                        }
+                        if (hasBiography) TextButton({ biographyOpen = !biographyOpen }) {
+                            Text(if (biographyOpen) "Réduire" else "Lire la suite")
+                        }
+                    }
+                        val short = note.biography.length <= 220
+                        if (hasBiography) Text(
+                            note.biography,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = if (biographyOpen || short) Int.MAX_VALUE else 3,
+                            overflow = TextOverflow.Ellipsis,
+                            color = universe.text.copy(alpha = .9f),
+                            modifier = Modifier.testTag("artist_biography"),
+                        )
+                        if (biographyOpen && link != null) {
+                            val handler = androidx.compose.ui.platform.LocalUriHandler.current
+                            TextButton({ runCatching { handler.openUri(link) } }) { Text("Source : ${sourceLines.first().take(44)}…") }
+                        } else if (biographyOpen && note.source.isNotBlank()) Text(
+                            sourceLines.first().take(120),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = universe.text.copy(alpha = .55f),
+                        )
+                        if (records.isNotEmpty()) {
+                            Text("Records NovaStats (${records.size})", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 10.dp))
+                            (if (recordsOpen) records else records.take(3)).forEach {
+                                Text(it, style = MaterialTheme.typography.bodySmall, color = universe.text.copy(alpha = .9f), modifier = Modifier.padding(top = 2.dp))
+                            }
+                            if (records.size > 3) TextButton({ recordsOpen = !recordsOpen }) { Text(if (recordsOpen) "Réduire les records" else "Tous les records") }
+                        }
+                }
+            }
             // The artist's library, right here and always open: the rows are the library's own
             // rows, so a title behaves the same wherever it is met. A page is a single scroller;
             // nesting a second one would trap the finger.
@@ -630,20 +648,33 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
                 Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Bibliothèque", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                        Text(sectionNumberFormat(group.tracks.size), style = MaterialTheme.typography.labelMedium, color = universe.text.copy(alpha = .6f))
+                        Box {
+                            TextButton({ sortMenu = true }, Modifier.testTag("artist_sort")) { Text("Trier : ${trackSort.label}") }
+                            DropdownMenu(sortMenu, { sortMenu = false }) {
+                                ArtistTrackSort.entries.forEach { choice ->
+                                    DropdownMenuItem({ Text(choice.label) }, {
+                                        sortMenu = false; trackSort = choice
+                                        preferences.edit().putString("sort", choice.name).apply()
+                                    })
+                                }
+                            }
+                        }
                     }
-                    Text(
-                        totalDurationLabel(group.tracks.sumOf { it.durationMs }),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = universe.text.copy(alpha = .55f),
-                    )
+                    ChoiceRow(ArtistTrackFilter.entries.map { it.label }, trackFilter.ordinal, "artist_filter") { trackFilter = ArtistTrackFilter.entries[it] }
+                    if (shownTracks.isEmpty()) Text("Aucun morceau avec ce filtre.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
                 }
             }
-            items(sortedTracks, key = { "lib:${it.id}" }) { track ->
-                TrackRow(track, track.id in data.favorites, playback.currentId == track.id,
-                    onPlay = { vm.play(sortedTracks, track) }, onFavorite = { vm.favorite(track) },
-                    onMenu = { actions.menu(track) }, onNext = { vm.next(listOf(track)) }, onInfo = { actions.info(track) },
-                    subtitle = featured[track.id]?.distinct()?.joinToString(", ", prefix = "Avec "), themed = true)
+            itemsIndexed(shownTracks, key = { _, it -> "lib:${it.id}" }) { index, track ->
+                Column {
+                    if (trackSort == ArtistTrackSort.ALBUM && (index == 0 || shownTracks[index - 1].album.normalized() != track.album.normalized()))
+                        Text(track.album, style = MaterialTheme.typography.titleSmall, color = universe.accent, modifier = Modifier.padding(start = 20.dp, top = 10.dp))
+                    val times = if (trackSort == ArtistTrackSort.PLAYS || trackSort == ArtistTrackSort.LEAST) plural(allPlays[track.id] ?: 0, "écoute") else null
+                    val with = featured[track.id]?.distinct()?.joinToString(", ", prefix = "Avec ")
+                    TrackRow(track, track.id in data.favorites, playback.currentId == track.id,
+                        onPlay = { vm.play(shownTracks, track) }, onFavorite = { vm.favorite(track) },
+                        onMenu = { actions.menu(track) }, onNext = { vm.next(listOf(track)) }, onInfo = { actions.info(track) },
+                        subtitle = listOfNotNull(times, with).joinToString(" · ").ifEmpty { null }, themed = true)
+                }
             }
             item(key = "footer") {
                 Column(Modifier.fillMaxWidth().padding(20.dp)) {
@@ -662,11 +693,22 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
         onPhotos = { menu = false; onPhotos() },
         onPortrait = { menu = false; onPortrait() },
         onEditBiography = { menu = false; editing = true },
+        onMerge = { menu = false; merging = true },
+        warning = if (group.ambiguousMbid) "Plusieurs identifiants MusicBrainz dans vos tags (${group.ids.size}). La biographie et le portrait suivent le plus fréquent." else null,
         onLibrary = { menu = false; onLibrary() },
         onAllowMissing = if ((note.biographyLocked && note.biography.isBlank()) || (note.portraitLocked && note.portrait == null)) {
             { menu = false; vm.allowMissingArtistFields(group.id) }
         } else null,
     )
+    if (merging) MergeArtistDialog(group.name, artistNames.filter { it.normalized() != group.name.normalized() }, { merging = false }) { target ->
+        merging = false
+        val others = artistGroups(group.tracks, data.catalog).filter { it.name.normalized() != group.name.normalized() }
+        vm.mergeArtist(group.tracks.associate { track ->
+            track.id to (listOf(target) + others.filter { other -> other.tracks.any { it.id == track.id } }.map { it.name })
+                .distinctBy { it.normalized() }
+        })
+        onBack()
+    }
     if (legacyOpen) LegacyArtistProfilesDialog(group, oldProfiles, data, vm) { legacyOpen = false }
     // The ranking keeps its own screen: ten rows with their play counts read better alone than
     // wedged under a library of four hundred titles.
@@ -742,6 +784,58 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
             dismissButton = { TextButton({ editing = false }) { Text("Annuler") } },
         )
     }
+}
+
+private enum class ArtistTrackSort(val label: String) {
+    PLAYS("Les plus écoutés"), TITLE("A à Z"), ALBUM("Par album"), ADDED("Ajoutés récemment"),
+    YEAR("Année"), LAST("Dernière écoute"), LEAST("Les moins écoutés"),
+}
+
+private enum class ArtistTrackFilter(val label: String) { ALL("Tous"), FAVORITES("Favoris"), NEVER("Jamais écoutés"), FEAT("En feat") }
+
+/** A strip of theme-shaped choices, all visible; it scrolls sideways on a narrow screen. */
+@Composable
+private fun ChoiceRow(labels: List<String>, selected: Int, tag: String, onSelect: (Int) -> Unit) {
+    val universe = LocalUniverse.current
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        labels.forEachIndexed { index, label ->
+            val on = index == selected
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (on) universe.background else universe.text,
+                modifier = Modifier.padding(vertical = 6.dp)
+                    .background(if (on) universe.text else universe.surface.copy(alpha = .7f), RoundedCornerShape(50))
+                    .clickable { onSelect(index) }.padding(horizontal = 12.dp, vertical = 8.dp).testTag("${tag}_$index"),
+            )
+        }
+    }
+}
+
+@Composable
+private fun MergeArtistDialog(name: String, others: List<String>, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+    var query by remember { mutableStateOf("") }
+    var target by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Fusionner $name") },
+        text = {
+            Column {
+                val chosen = target
+                if (chosen != null) Text("Tous les morceaux de $name seront attribués à $chosen dans GagMusic. Les fichiers ne sont pas modifiés.")
+                else {
+                    OutlinedTextField(query, { query = it }, label = { Text("Chercher un artiste") }, singleLine = true)
+                    LazyColumn(Modifier.height(280.dp)) {
+                        items(others.filter { it.contains(query, ignoreCase = true) }) { other ->
+                            Text(other, Modifier.fillMaxWidth().clickable { target = other }.padding(vertical = 12.dp))
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { target?.let { chosen -> TextButton({ onPick(chosen) }) { Text("Fusionner") } } },
+        dismissButton = { TextButton(onDismiss) { Text("Annuler") } },
+    )
 }
 
 private enum class ReleaseView(val label: String) { RELEASES("Sorties"), PARTICIPATIONS("Participations"), SINGLES("Singles") }
@@ -970,13 +1064,6 @@ private fun ReleaseCard(
             Column(Modifier.padding(8.dp)) {
                 Box {
                     Artwork(group.artwork, group.name, Modifier.fillMaxWidth().aspectRatio(1f))
-                    if (participation) Box(
-                        Modifier.align(Alignment.TopStart).padding(6.dp)
-                            .background(universe.surface.copy(alpha = .82f), RoundedCornerShape(6.dp))
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                    ) {
-                        Text("Part.", style = MaterialTheme.typography.labelSmall, color = universe.text.copy(alpha = .8f))
-                    }
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(group.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, minLines = 2)
@@ -1128,12 +1215,16 @@ private fun ArtistActionsSheet(
     onEditBiography: () -> Unit,
     onLibrary: () -> Unit,
     onAllowMissing: (() -> Unit)?,
+    onMerge: () -> Unit,
+    warning: String?,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp).navigationBarsPadding()) {
             ArtistActionRow(Icons.Outlined.QueueMusic, "Lire ensuite", onPlayNext)
             ArtistActionRow(Icons.Outlined.PlaylistAdd, "Ajouter à une playlist", onAdd)
             ArtistActionRow(Icons.Outlined.LibraryMusic, "Ouvrir la bibliothèque complète", onLibrary)
+            ArtistActionRow(Icons.Outlined.MergeType, "Fusionner avec un autre artiste", onMerge)
+            if (warning != null) Text(warning, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("artist_mbid_ambiguous"))
             HorizontalDivider(Modifier.padding(vertical = 6.dp))
             ArtistActionRow(Icons.Outlined.Search, "Rechercher une biographie en ligne", onBiography)
             HorizontalDivider(Modifier.padding(vertical = 6.dp))

@@ -979,6 +979,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     } }
     fun classifyRelease(id: String, kind: ReleaseKind?) { persist("Type de sortie enregistré localement") { repository.mutate { saveReleaseKind(id, kind) } } }
+    /** Manual merge: each track receives the credited names given; the files are not touched. */
+    fun mergeArtist(credits: Map<String, List<String>>) {
+        persist("Artistes fusionnés") {
+            repository.mutate { credits.forEach { (track, names) -> saveArtistCredits(track, names.map { ArtistCredit(it, "") }) } }
+        }
+    }
     fun moveToParticipations(key: String, moved: Boolean) {
         persist(if (moved) "Sortie déplacée vers Participations" else "Sortie remise à sa place") {
             repository.mutate { saveReleaseKind(key, if (moved) ReleaseKind.UNKNOWN else null) }
