@@ -1,5 +1,16 @@
 package com.gagmusic.app.ui.screens
 
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.shadow
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -60,49 +71,54 @@ internal class Page(
 )
 
 /**
- * The Gag Wrapped. Its extracts play on a player of their own, outside the playback service,
- * so they are never recorded as listens.
+ * The Gag Wrapped. Its music runs on players of its own, outside the playback service, so it is never
+ * recorded as listening. A chapter without music of its own lets the previous one carry on.
  */
 @Composable
 internal fun WrappedPlayer(year: Int, pages: List<Page>, onClose: () -> Unit) {
-    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
         val context = LocalContext.current
-        val player = remember {
-            ExoPlayer.Builder(context).build().apply {
-                setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
-                setHandleAudioBecomingNoisy(true)
-                repeatMode = Player.REPEAT_MODE_ONE
-            }
-        }
-        DisposableEffect(player) { onDispose { player.release() } }
-        val play: (Track) -> Unit = { track ->
-            // Start a third of the way in: openings are often quiet.
-            player.setMediaItem(MediaItem.fromUri(track.id), track.durationMs / 3)
-            player.prepare(); player.play()
-        }
+        val scope = rememberCoroutineScope()
+        val mixer = remember { WrappedMixer(context, scope) }
+        DisposableEffect(mixer) { onDispose { mixer.release() } }
         var chapter by rememberSaveable { mutableIntStateOf(0) }
-        val page = pages[chapter.coerceIn(0, pages.lastIndex)]
-        LaunchedEffect(chapter) {
-            player.stop()
+        val index = chapter.coerceIn(0, pages.lastIndex)
+        val page = pages[index]
+        LaunchedEffect(index, pages) {
             var i = 0
-            while (page.soundtrack.isNotEmpty()) { play(page.soundtrack[i++ % page.soundtrack.size]); delay(10_000) }
+            while (page.soundtrack.isNotEmpty()) { mixer.play(page.soundtrack[i++ % page.soundtrack.size]); delay(10_000) }
         }
-        Column(Modifier.fillMaxSize().background(Brush.verticalGradient(page.colors)).systemBarsPadding().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("GAG WRAPPED $year · ${chapter + 1}/${pages.size}", color = Gold)
-                TextButton(onClose) { Text("Fermer", color = Color.White) }
-            }
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                key(chapter) { page.content(play) { player.stop() } }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton({ chapter-- }, enabled = chapter > 0) { Text("Retour", color = Color.White) }
-                if (chapter == pages.lastIndex) TextButton({ chapter = 0 }) { Text("Revoir", color = Color.White) }
-                Button({ if (chapter < pages.lastIndex) chapter++ else onClose() }) { Text(if (chapter < pages.lastIndex) "Suivant" else "Terminer") }
+        Box(Modifier.fillMaxSize()) {
+            Backdrop(mixer.current, page.colors, index)
+            Column(Modifier.fillMaxSize().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    pages.indices.forEach { Box(Modifier.weight(1f).height(3.dp).background(if (it <= index) Gold else Color.White.copy(alpha = .25f))) }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("GAG WRAPPED $year", color = Gold, fontWeight = FontWeight.Black)
+                    TextButton(onClose) { Text("Fermer", color = Color.White) }
+                }
+                AnimatedContent(
+                    index, Modifier.weight(1f).fillMaxWidth(),
+                    transitionSpec = { (fadeIn(tween(600, 150)) + scaleIn(tween(700), .9f)) togetherWith (fadeOut(tween(300)) + scaleOut(tween(400), 1.08f)) },
+                    label = "chapitre",
+                ) { shown ->
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        // The chapter leaving the screen must not restart its music.
+                        pages[shown.coerceIn(0, pages.lastIndex)].content({ if (shown == index) mixer.play(it) }, { mixer.fadeOut() })
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    TextButton({ chapter = index - 1 }, enabled = index > 0) { Text("Retour", color = Color.White) }
+                    if (index > 0 && index == pages.lastIndex) TextButton({ chapter = 0 }) { Text("Revoir", color = Color.White) }
+                    Button({ if (index < pages.lastIndex) chapter = index + 1 else onClose() }) { Text(if (index < pages.lastIndex) "Suivant" else "Terminer") }
+                }
             }
         }
     }
 }
+
+internal fun waitingPage() = Page(listOf(Night, Velvet)) { _, _ -> Column(horizontalAlignment = Alignment.CenterHorizontally) { CircularProgressIndicator(color = Gold); Line("Nova Stats prépare ton année…", 18) } }
 
 internal fun emptyPage(year: Int) = Page(listOf(Night, Velvet)) { _, _ -> Line("Pas encore d’écoutes en $year.") }
 
@@ -127,11 +143,16 @@ internal fun openingPages(story: WrappedStory, profile: WrappedProfile): List<Pa
 
 @Composable
 internal fun Line(text: String, size: Int = 22, color: Color = Color.White) =
-    Text(text, color = color, fontSize = size.sp, lineHeight = (size + 6).sp, textAlign = TextAlign.Center)
+    Text(text, color = color, fontSize = size.sp, lineHeight = (size + 6).sp, textAlign = TextAlign.Center,
+        fontWeight = if (size >= 24) FontWeight.Black else FontWeight.Medium, letterSpacing = if (size >= 40) (-1).sp else 0.sp)
 
 @Composable
-internal fun Cover(track: Track, modifier: Modifier = Modifier) =
-    AsyncImage(track.artwork, track.title, modifier.clip(RoundedCornerShape(12.dp)).background(Velvet))
+internal fun Cover(track: Track, modifier: Modifier = Modifier) {
+    val zoom = remember(track.id) { Animatable(.82f) }
+    LaunchedEffect(track.id) { zoom.animateTo(1f, spring(dampingRatio = .6f, stiffness = 120f)) }
+    AsyncImage(track.artwork, track.title, modifier.graphicsLayer { scaleX = zoom.value; scaleY = zoom.value }
+        .shadow(24.dp, RoundedCornerShape(20.dp)).clip(RoundedCornerShape(20.dp)).background(Velvet), contentScale = ContentScale.Crop)
+}
 
 @Composable
 private fun Song(headline: String, listen: WrappedListen) = Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -197,11 +218,11 @@ private fun Minutes(story: WrappedStory) {
     val count = remember { Animatable(0f) }
     LaunchedEffect(story) { count.animateTo(story.minutes.toFloat(), tween(3000)) }
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Line("Environ", 18)
+        Line(if (story.measured) "Tu as écouté" else "Environ", 18)
         Line("%,d".format(Locale.FRENCH, count.value.toLong()), 56, Gold)
         Line("minutes de musique")
         Line("soit %.1f jours entiers".format(Locale.FRENCH, story.minutes / 1440.0), 18)
-        Line("Estimation d’après la durée des ${story.listens} titres écoutés.", 13)
+        Line(if (story.measured) "Temps réel mesuré par Nova Stats, ${story.listens} écoutes." else "Estimation d’après la durée des ${story.listens} écoutes.", 13)
     }
 }
 

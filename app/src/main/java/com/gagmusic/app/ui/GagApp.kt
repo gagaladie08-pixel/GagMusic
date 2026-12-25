@@ -357,13 +357,19 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
             onEditLyrics = { editingLyrics = track }, onLyricsInfo = { lyricsInfo = track }, onCorrectArtists = { creditEditor = track },
             removable = data.playlists.find { it.id == playlistId }?.isSmart != true) }
         wrappedYear?.let { year ->
-            val events = insights?.events ?: data.events
-            val pages = remember(year, events, playable, data.playlists) {
-                val story = com.gagmusic.app.data.WrappedStory.build(year, events, playable)
-                val profile = com.gagmusic.app.data.WrappedProfile.build(year, events, playable)
-                val yearData = com.gagmusic.app.data.WrappedYear(year, events, playable)
-                val create: (String, List<Track>) -> Unit = { name, tracks -> vm.createPlaylist(name, tracks) }
-                if (story.listens == 0) listOf(com.gagmusic.app.ui.screens.emptyPage(year))
+            val ready = insights != null
+            val pages = remember(year, ready) {
+                val nova = insights
+                val events = nova?.history?.takeIf { it.isNotEmpty() } ?: data.events
+                val known = playable + nova?.outside.orEmpty()
+                val read = com.gagmusic.app.data.WrappedStory.build(year, events, known)
+                val listened = nova?.listenedMs(year) ?: 0L
+                val story = if (listened > 0L) read.copy(minutes = listened / 60_000L, measured = true) else read
+                val profile = com.gagmusic.app.data.WrappedProfile.build(year, events, known)
+                val yearData = com.gagmusic.app.data.WrappedYear(year, events, known)
+                val create: (String, List<Track>) -> Unit = { name, tracks -> vm.createPlaylist(name, tracks.filterNot { it.id.startsWith("nova:") }) }
+                if (!ready) listOf(com.gagmusic.app.ui.screens.waitingPage())
+                else if (story.listens == 0) listOf(com.gagmusic.app.ui.screens.emptyPage(year))
                 else com.gagmusic.app.ui.screens.openingPages(story, profile) +
                     com.gagmusic.app.ui.screens.middlePages(yearData, story, profile, data.playlists, create) +
                     com.gagmusic.app.ui.screens.endPages(yearData, create)

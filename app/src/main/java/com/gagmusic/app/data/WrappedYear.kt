@@ -23,7 +23,7 @@ class WrappedYear(val year: Int, events: List<ListenEvent>, tracks: Collection<T
 
     fun songs(list: List<WrappedListen> = heard) = rank(list) { it.track.id }.map { Ranked(it.item.first().track, it.count) }
     fun artists(list: List<WrappedListen> = heard) = rank(list) { it.track.artist }.map { Ranked(it.item.first().track.artist, it.count) }
-    fun albums(list: List<WrappedListen> = heard) = rank(list) { it.track.albumId }.map { Ranked(it.item.first().track, it.count) }
+    fun albums(list: List<WrappedListen> = heard) = rank(list.filter { it.track.album.isNotBlank() }) { it.track.albumId }.map { Ranked(it.item.first().track, it.count) }
     fun songOf(artist: String): Track = songs(heard.filter { it.track.artist == artist }).first().item
 
     fun playlists(all: List<LocalPlaylist>, list: List<WrappedListen> = heard): List<Ranked<LocalPlaylist>> =
@@ -59,6 +59,6 @@ class WrappedYear(val year: Int, events: List<ListenEvent>, tracks: Collection<T
     fun month(m: Int) = heard.filter { date(it.at).monthValue == m }
     fun forgotten(): List<Track> {
         val played = heard.map { it.track.id }.toSet()
-        return library.filter { it.id !in played }.shuffled(kotlin.random.Random(year)).take(5)
+        return library.filter { !it.id.startsWith("nova:") && it.id !in played }.shuffled(kotlin.random.Random(year)).take(5)
     }
 }

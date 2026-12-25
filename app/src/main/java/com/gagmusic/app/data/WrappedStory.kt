@@ -17,6 +17,8 @@ data class WrappedStory(
     val minutes: Long,
     val listens: Int,
     val milestones: List<Pair<Int, WrappedListen>>,
+    /** True when [minutes] is the time Nova Stats measured. */
+    val measured: Boolean = false,
 ) {
     companion object {
         fun build(year: Int, events: List<ListenEvent>, tracks: Collection<Track>, zone: ZoneId = ZoneId.systemDefault()): WrappedStory {

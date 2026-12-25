@@ -28,7 +28,13 @@ class StatsInsights(
     val events: List<ListenEvent>,
     private val artistTimes: Map<String, List<Long>>,
     private val photos: Map<String, String>,
+    /** Every listen Stats knows, for the Wrapped; [outside] describes the songs that have no file here. */
+    val history: List<ListenEvent> = events,
+    val outside: List<Track> = emptyList(),
+    private val listenedByYear: Map<Int, Long> = emptyMap(),
 ) {
+    fun listenedMs(year: Int): Long = listenedByYear[year] ?: 0L
+
     /** The Stats photograph of an artist, or null: GagMusic then shows initials. */
     fun photo(artist: String): String? = photos[key(artist)]
 
@@ -88,19 +94,32 @@ class StatsInsights(
             }
             val events = ArrayList<ListenEvent>(listening.listens.size)
             val artistTimes = HashMap<String, MutableList<Long>>()
+            val history = ArrayList<ListenEvent>(listening.listens.size)
+            val outside = LinkedHashMap<String, Track>()
+            val listenedByYear = HashMap<Int, Long>()
             listening.listens.forEach { listen ->
                 listen.artists.map(::key).distinct().forEach { artistTimes.getOrPut(it) { mutableListOf() }.add(listen.at) }
                 // One song is looked up once, however many times it was played.
-                val lookup = listen.copy(at = 0L)
+                val lookup = listen.copy(at = 0L, listenedMs = 0L)
                 val id = resolved.getOrPut(lookup) { match(listen).orEmpty() }
+                val moment = Instant.ofEpochMilli(listen.at).atZone(zone)
+                listenedByYear.merge(moment.year, listen.listenedMs, Long::plus)
+                fun event(trackId: String) = ListenEvent(history.size + 1L, trackId, listen.at, zone.id, moment.toLocalDate().toString(), moment.hour)
                 if (id.isNotEmpty()) {
-                    val moment = Instant.ofEpochMilli(listen.at).atZone(zone)
-                    events.add(ListenEvent(events.size + 1L, id, listen.at, zone.id, moment.toLocalDate().toString(), moment.hour))
+                    events.add(event(id))
+                    history.add(event(id))
+                } else {
+                    val artist = listen.rawArtist ?: listen.artists.joinToString(", ")
+                    val key = "nova:" + pair(listen.title, artist)
+                    outside.getOrPut(key) {
+                        Track(key, listen.title, artist, "", key.hashCode().toLong(), key(artist), listen.listenedMs, 0L, 0, 0, "", 0L, "")
+                    }
+                    history.add(event(key))
                 }
             }
             val photos = HashMap<String, String>()
             listening.photos.forEach { (name, url) -> photos.putIfAbsent(key(name), url) }
-            return StatsInsights(events, artistTimes, photos)
+            return StatsInsights(events, artistTimes, photos, history, outside.values.toList(), listenedByYear)
         }
     }
 }

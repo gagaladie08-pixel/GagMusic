@@ -11,6 +11,7 @@ data class HostListen(
     val rawTitle: String?,
     val rawArtist: String?,
     val artists: List<String>,
+    val listenedMs: Long = 0,
 )
 
 data class HostListening(val listens: List<HostListen>, val photos: List<Pair<String, String>>)
@@ -21,7 +22,7 @@ object HostStats {
         val dao = (context.applicationContext as NovaStatsApp).database.hostDao()
         return combine(dao.listens(), dao.photos()) { rows, photos ->
             HostListening(
-                rows.map { HostListen(it.at, it.title, it.rawTitle, it.rawArtist, it.artists?.split('\u001F').orEmpty()) },
+                rows.map { HostListen(it.at, it.title, it.rawTitle, it.rawArtist, it.artists?.split('\u001F').orEmpty(), it.listenedMs) },
                 photos.map { it.name to it.photoUrl },
             )
         }
