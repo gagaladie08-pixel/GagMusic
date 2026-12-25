@@ -21,7 +21,7 @@ data class GagListenForStats(
 /**
  * Copies GagMusic's durable listen log into NovaStats' statistical model inside the same APK.
  * GagMusic remains the source of truth; the source id makes repeated snapshots idempotent.
- * GagMusic supplies only the validation timestamp, so no playback start or listened duration is invented.
+ * GagMusic's log has no listened time, so the song's length stands in for it.
  */
 class GagListenStatsImporter(
     private val database: NovaDatabase,
@@ -57,7 +57,8 @@ class GagListenStatsImporter(
                         albumId = resolved.albumIdAt(event.validatedAt),
                         startedAt = event.validatedAt,
                         validatedAt = event.validatedAt,
-                        durationListenedMs = 0L,
+                        // Only the song's length is known for these listens: an estimate.
+                        durationListenedMs = event.trackDurationMs.coerceAtLeast(0L),
                         sourceApp = SOURCE_APP,
                         detectionSource = "IMPORT",
                         confidenceScore = 100,

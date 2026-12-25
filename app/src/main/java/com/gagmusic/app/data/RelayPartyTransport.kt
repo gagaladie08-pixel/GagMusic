@@ -36,9 +36,11 @@ class RelayPartyTransport(
         .pingInterval(25, TimeUnit.SECONDS)      // keeps mobile networks from dropping the link
         .build(),
     private val nowMs: () -> Long = SystemClock::elapsedRealtime,
+    /** "entente" for a Terrain d'Entente, null for a Listening Party. */
+    private val mode: String? = null,
 ) : PartyTransport {
     // A new collector must still see the first "members" message, sent right after "joined".
-    private val mutableEvents = MutableSharedFlow<PartyEvent>(replay = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    private val mutableEvents = MutableSharedFlow<PartyEvent>(replay = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     override val events: Flow<PartyEvent> = mutableEvents.asSharedFlow()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -49,9 +51,9 @@ class RelayPartyTransport(
     @Volatile private var reply: CompletableDeferred<RelayMessage>? = null
     @Volatile private var audioListener: ((AudioPacket) -> Unit)? = null
 
-    override suspend fun create(name: String, password: String): Result<PartyEntry> = request(PartyProtocol.create(name, password))
+    override suspend fun create(name: String, password: String): Result<PartyEntry> = request(PartyProtocol.create(name, password, mode))
 
-    override suspend fun join(code: String, name: String, password: String): Result<PartyEntry> = request(PartyProtocol.join(code, name, password))
+    override suspend fun join(code: String, name: String, password: String): Result<PartyEntry> = request(PartyProtocol.join(code, name, password, mode))
 
     override fun publishTrack(info: TrackInfo) {
         if (open) socket?.send(PartyProtocol.track(info))
@@ -63,6 +65,10 @@ class RelayPartyTransport(
 
     override fun sendChat(text: String) {
         if (open) socket?.send(PartyProtocol.chat(text))
+    }
+
+    override fun sendRaw(json: String) {
+        if (open) socket?.send(json)
     }
 
     override fun sendAudio(packet: ByteArray) {
@@ -128,12 +134,18 @@ class RelayPartyTransport(
 
         override fun onMessage(webSocket: WebSocket, text: String) {
             when (val message = PartyProtocol.parse(text) ?: return) {
-                is RelayMessage.Created, is RelayMessage.Joined, is RelayMessage.Error -> reply?.complete(message)
+                is RelayMessage.Created, is RelayMessage.Joined, is RelayMessage.Error -> {
+                    // Who broadcasts is part of the answer: it must reach the session like any later change.
+                    val dj = (message as? RelayMessage.Created)?.dj ?: (message as? RelayMessage.Joined)?.dj
+                    if (!dj.isNullOrEmpty()) mutableEvents.tryEmit(PartyEvent.Entente(EntenteMessage.Dj(dj)))
+                    reply?.complete(message)
+                }
                 is RelayMessage.Members -> mutableEvents.tryEmit(PartyEvent.MembersChanged(message.members))
                 RelayMessage.Ended -> mutableEvents.tryEmit(PartyEvent.Ended)
                 is RelayMessage.Track -> mutableEvents.tryEmit(PartyEvent.TrackChanged(message.serverTimeMs, message.info))
                 is RelayMessage.Playback -> mutableEvents.tryEmit(PartyEvent.PlaybackChanged(message.serverTimeMs, message.info))
                 is RelayMessage.Chat -> mutableEvents.tryEmit(PartyEvent.ChatReceived(message.line))
+                is RelayMessage.Entente -> mutableEvents.tryEmit(PartyEvent.Entente(message.message))
                 is RelayMessage.Pong -> synchronized(clock) { clock.addSample(message.clientTimeMs, nowMs(), message.serverTimeMs) }
             }
         }

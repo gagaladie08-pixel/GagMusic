@@ -10,11 +10,14 @@ interface PartySettings {
 
 class MemoryPartySettings(override var relayUrl: String? = null, override var displayName: String = "") : PartySettings
 
+/** The GagMusic relay, used until another address is typed. */
+const val DEFAULT_RELAY_URL = "wss://gagmusic-relay.onrender.com"
+
 class StoredPartySettings(context: Context) : PartySettings {
     private val prefs = context.getSharedPreferences("gag_party", Context.MODE_PRIVATE)
 
     override var relayUrl: String?
-        get() = prefs.getString("relay_url", null)
+        get() = prefs.getString("relay_url", null) ?: DEFAULT_RELAY_URL
         set(value) { prefs.edit().apply { if (value == null) remove("relay_url") else putString("relay_url", value) }.apply() }
 
     override var displayName: String

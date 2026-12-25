@@ -45,8 +45,6 @@ import kotlinx.coroutines.withContext
 
 private const val SOURCE_PLAYLIST = "source_playlist"
 
-/** Forty-eight hours: the window a coup de foudre has to happen in. */
-private const val BURST_WINDOW_MS = 48L * 60 * 60 * 1000
 
 data class PlaybackUi(
     val connected: Boolean = false,
@@ -621,12 +619,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
 
     /** The history the recipes read: the Stats tab's, or GagMusic's own until Stats has been read once. */
+    /** What this phone declares to a Terrain d'Entente: titles, artists and listens of the last 30 days. */
+    fun ententeTitles(): List<com.gagmusic.app.data.EntenteTitle> {
+        val since = System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
+        val plays = listenEvents().filter { it.at >= since }.groupingBy { it.trackId }.eachCount()
+        return ententeTracks().map { com.gagmusic.app.data.EntenteTitle(it.title, it.artist, plays[it.id] ?: 0) }
+            .sortedByDescending { it.plays }.take(500)
+    }
+
+    fun ententeTracks() = playableTracks(repository.library.value.tracks, repository.data.value.hidden)
+
     private fun listenEvents(): List<ListenEvent> = app.insights.value?.events ?: repository.data.value.events
 
-    private fun smartStateFlow(): Flow<SmartState> = combine(repository.library, repository.data, app.insights) { library, data, insights ->
+    /** The current moment of the day, read once a minute. */
+    private fun momentClock(): Flow<Int> = kotlinx.coroutines.flow.flow {
+        while (true) {
+            emit(momentOf(java.time.LocalTime.now().hour).ordinal)
+            kotlinx.coroutines.delay(60_000)
+        }
+    }
+
+    private fun smartStateFlow(): Flow<SmartState> = combine(repository.library, repository.data, app.insights, momentClock()) { library, data, insights, moment ->
         SmartState(
             library.tracks, data.favorites, insights?.events ?: data.events, data.hidden, data.catalog,
-            slot = java.time.LocalTime.now().hour / 6,
+            slot = moment,
         )
     }.distinctUntilChanged { a, b -> a.sameAs(b) }
         .flowOn(Dispatchers.Default)
@@ -642,7 +658,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val events: List<ListenEvent>,
         val hidden: Set<String>,
         val catalog: CatalogChoices,
-        /** The six-hour slot of the day: Rendez-Vous changes with it, nothing else does. */
+        /** The moment of the day: Rendez-Vous changes with it, nothing else does. */
         val slot: Int = 0,
     )
 
@@ -664,7 +680,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val data = repository.data.value
         return SmartState(
             repository.library.value.tracks, data.favorites, listenEvents(), data.hidden, data.catalog,
-            slot = java.time.LocalTime.now().hour / 6,
+            slot = momentOf(java.time.LocalTime.now().hour).ordinal,
         )
     }
 
@@ -685,7 +701,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             albums = albumGroups(playable, state.catalog),
             choices = state.catalog,
             hidden = state.hidden,
-            localHour = state.slot * 6 + 3,
+            localHour = Moment.entries[state.slot].from,
         )
         libraryCache = state to library
         return library
@@ -820,17 +836,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val daysOfData = listenEvents().maxOfOrNull { event ->
             runCatching { today.toEpochDay() - java.time.LocalDate.parse(event.localDate).toEpochDay() }.getOrDefault(0L)
         }?.let { (it + 1).coerceAtMost(30L).toInt() } ?: 0
-        // Best burst of one title: how many listens fall inside the forty-eight hours that
-        // followed its own first listen. That is what Coup de Foudre measures, so it is what
-        // decides whether that card is ready.
         // A constellation cannot exist without a feat, and counting the bridges is also the
         // cheapest way to know: the same scan answers readiness and the greyed card, so the
         // recipe is never announced on a library where its only promise is impossible.
         val feats = Constellation.bridges(playable, local.catalog).size
-        val bestBurst = listenEvents().groupBy { it.trackId }.values.maxOfOrNull { times ->
-            val start = times.minOf { it.at }
-            times.count { it.at - start in 0..BURST_WINDOW_MS }
-        } ?: 0
+        val crushes = crushBursts(listenEvents()).keys.count { it in playableIds }
+        val flame = flameState(playable, listenEvents(), java.time.LocalDate.now(), java.time.ZoneId.systemDefault(), local.catalog)
+        val moment = momentOf(java.time.LocalTime.now().hour)
+        val meetings = rendezVous(playable, listenEvents(), today, moment, local.catalog).size
+        val forgotten = forgottenArtists(playable, listenEvents(), today, java.time.ZoneId.systemDefault(), local.catalog).size
+        val voyage = constellationVoyage(playable, listenEvents(), today, java.time.ZoneId.systemDefault(), local.catalog).size
+        val versions = backstage(playable, listenEvents(), today, java.time.ZoneId.systemDefault(), local.catalog).size
+        val trios = com.gagmusic.app.data.triptychs(playable, listenEvents(), today, java.time.ZoneId.systemDefault(), local.catalog).size
         return SmartReadiness(
             playable = playable.size,
             listened = played.size,
@@ -839,7 +856,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             releases = shared.albums.size,
             artists = playable.map { it.artistKey }.filter { it.isNotBlank() }.distinct().size,
             daysOfData = daysOfData,
-            bestBurst = bestBurst,
+            crushes = crushes,
+            flames = flame.tracks.size,
+            flamesOpen = flame.open,
+            meetings = meetings,
+            meetingsNeeded = moment.opening,
+            forgotten = forgotten,
+            voyage = voyage,
+            versions = versions,
+            triptychs = trios,
             feats = feats,
         )
     }
