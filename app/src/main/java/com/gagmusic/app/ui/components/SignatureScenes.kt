@@ -62,8 +62,10 @@ internal fun SignatureScene(velvet: Boolean, title: String, artist: String, line
     while (first > 0 && isChorus(lines, first - 1) == chorus) first--
     // 0 when the section starts, 1 once the curtain is open / the crack is complete.
     val section = if (effects) ((now - (lines.getOrNull(first)?.timeMs ?: 0L)) / 1100f).coerceIn(0f, 1f) else 1f
+    // No "leaving a chorus" break at the start of a song.
+    val cracking = if (!velvet && !chorus && (first <= 0 || !isChorus(lines, first - 1))) 1f else section
     val nextAt = lines.getOrNull(active + 1)?.timeMs ?: line?.endMs ?: ((line?.timeMs ?: 0L) + 4000L)
-    val leaving = if (effects) (1f - (nextAt - now) / 250f).coerceIn(0f, 1f) else 0f
+    val leaving = if (effects && (velvet || active < lines.lastIndex)) (1f - (nextAt - now) / 250f).coerceIn(0f, 1f) else 0f
     val energy = if (effects) AudioTap.energy else 0f
     val time = if (effects) now / 1000f else 0f
     val font = MaterialTheme.typography.titleLarge.fontFamily
@@ -77,11 +79,11 @@ internal fun SignatureScene(velvet: Boolean, title: String, artist: String, line
             value = ((result as? SuccessResult)?.drawable as? BitmapDrawable)?.bitmap?.asImageBitmap()
         }
     }
-    // Bad Angel: the wings stay crossed until the first sung line, then open in 1.8 s.
-    val firstSung = lines.firstOrNull { it.text.isNotBlank() }?.timeMs
-    val closed = if (velvet || firstSung == null) 0f
-        else if (!effects) { if (now < firstSung) 1f else 0f }
-        else (1f - (now - firstSung) / 1800f).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
+    // Bad Angel: every song starts with crossed wings for at least 2.5 s, then they open in 2.4 s.
+    val openAt = maxOf(lines.firstOrNull { it.text.isNotBlank() }?.timeMs ?: 0L, 2500L)
+    val closed = if (velvet) 0f
+        else if (!effects) { if (now < openAt) 1f else 0f }
+        else 1f - ((now - openAt) / 2400f).coerceIn(0f, 1f)
     // Bad Angel: the screen starts opening 2 s before a chorus.
     val upcoming = (active + 1 until lines.size).firstOrNull { lines[it].text.isNotBlank() }
     val opening = if (velvet || !effects || chorus || upcoming == null || !isChorus(lines, upcoming)) 0f
@@ -95,8 +97,8 @@ internal fun SignatureScene(velvet: Boolean, title: String, artist: String, line
             when {
                 velvet -> velvetStage(stage!!, chorus, section, time, energy)
                 chorus -> stormStage(art!!, time, energy)
-                opening > 0f -> splitStage(art!!, opening, section, time, energy)
-                else -> angelStage(art!!, false, section, time, energy, closed, cover)
+                opening > 0f -> splitStage(art!!, opening, cracking, time, energy)
+                else -> angelStage(art!!, false, cracking, time, energy, closed, cover)
             }
         }
         Column(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = if (velvet) 66.dp else 8.dp)
@@ -105,14 +107,14 @@ internal fun SignatureScene(velvet: Boolean, title: String, artist: String, line
             .padding(horizontal = 14.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(title, style = MaterialTheme.typography.titleMedium.copy(shadow = Shadow(Color.Black, Offset(0f, 2f), 12f)), color = Cream, maxLines = 1,
                 modifier = Modifier.titleMarquee().testTag("immersive_title"))
-            Text(artist, style = MaterialTheme.typography.bodySmall, color = if (velvet) Gold else Red, maxLines = 1)
+            Text(artist, style = MaterialTheme.typography.bodySmall, color = if (velvet) Gold else Color(0xFFFF9DB4), maxLines = 1)
         }
         if (line == null || line.text.isBlank()) return@Box
         val words = Regex("\\S+").findAll(line.text).toList()
         val span = ((nextAt - line.timeMs) * .7f).coerceIn(300f, 4000f)
         val base = if (velvet) when { line.text.length <= 18 -> 48; line.text.length <= 32 -> 38; line.text.length <= 50 -> 30; else -> 25 }
             else (if (words.size <= 5) (if (velvet) 50 else 66) else if (words.size <= 11) (if (velvet) 38 else 50) else (if (velvet) 29 else 38)) + if (chorus) 4 else 0
-        FlowRow(Modifier.align(if (velvet) Alignment.Center else androidx.compose.ui.BiasAlignment(0f, if (chorus) .55f else 0f)).fillMaxWidth().padding(horizontal = if (velvet) 52.dp else 18.dp)
+        FlowRow(Modifier.align(if (velvet) Alignment.Center else androidx.compose.ui.BiasAlignment(0f, if (velvet) 0f else .55f)).fillMaxWidth().padding(horizontal = if (velvet) 52.dp else 18.dp)
             .background(Brush.radialGradient(listOf(Color.Black.copy(alpha = if (velvet) 0f else .6f), Color.Transparent)))
             .padding(vertical = 40.dp).graphicsLayer {
             alpha = if (velvet) 1f else 1f - leaving * .6f
@@ -146,7 +148,7 @@ internal fun SignatureScene(velvet: Boolean, title: String, artist: String, line
                             else Shadow(Color.Black, Offset(2f, 4f), 10f)),
                     modifier = Modifier.padding(horizontal = 5.dp).graphicsLayer {
                         val left = 1f - t
-                        alpha = if (velvet) t else .3f + .7f * t
+                        alpha = if (velvet) t else .55f + .45f * t
                         when {
                             velvet -> {
                                 translationY = left * 80f; rotationX = left * 70f
