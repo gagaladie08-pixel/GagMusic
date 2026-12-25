@@ -1,5 +1,9 @@
 package com.gagmusic.app.ui.screens
 
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.clickable
+import com.gagmusic.app.data.timingQuality
+import com.gagmusic.app.data.shownAlbum
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -51,7 +55,7 @@ internal class RemoteWork(private val scope: CoroutineScope) {
 @Composable internal fun rememberRemoteWork(): RemoteWork { val scope = rememberCoroutineScope(); return remember(scope) { RemoteWork(scope) } }
 
 @Composable
-fun EnrichmentDialog(request: EnrichmentRequest, vm: MainViewModel, onDismiss: () -> Unit, onKeys: () -> Unit) {
+fun EnrichmentDialog(request: EnrichmentRequest, vm: MainViewModel, onDismiss: () -> Unit, onKeys: () -> Unit, onPaste: (Track) -> Unit = {}) {
     // Shared working previews are bounded in cache; closing this screen must not delete
     // previews still used by current-artist automation or another enrichment.
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
@@ -64,7 +68,7 @@ fun EnrichmentDialog(request: EnrichmentRequest, vm: MainViewModel, onDismiss: (
                 }
                 HorizontalDivider()
                 when (request.mode) {
-                    EnrichmentMode.LYRICS -> LyricsSearch(request.track!!, vm, onDismiss)
+                    EnrichmentMode.LYRICS -> LyricsSearch(request.track!!, vm, onDismiss) { onPaste(request.track) }
                     EnrichmentMode.CATALOG -> CatalogSearch(request.track!!, vm)
                     EnrichmentMode.BIOGRAPHY -> BiographySearch(request, vm, onDismiss)
                     EnrichmentMode.PHOTOS -> ArtistPhotoSearch(request, vm, onDismiss)
@@ -102,61 +106,76 @@ internal fun CreditView(credit: Credit) {
 }
 
 @Composable
-private fun LyricsSearch(track: Track, vm: MainViewModel, onDismiss: () -> Unit) {
+private fun LyricsSearch(track: Track, vm: MainViewModel, onDismiss: () -> Unit, onPaste: () -> Unit) {
     var title by remember { mutableStateOf(track.title) }
     var artist by remember { mutableStateOf(track.artist) }
-    var album by remember { mutableStateOf(track.album) }
+    var album by remember { mutableStateOf(track.shownAlbum) }
+    var more by remember { mutableStateOf(false) }
+    var searched by remember { mutableStateOf(false) }
     var results by remember { mutableStateOf(emptyList<LyricCandidate>()) }
     var notices by remember { mutableStateOf(emptyList<String>()) }
     var preview by remember { mutableStateOf<LyricCandidate?>(null) }
     var rights by remember(preview?.id) { mutableStateOf(false) }
     val work = rememberRemoteWork()
     val saveWork = rememberRemoteWork()
-    fun search(providers: List<Provider>, clear: Boolean) {
+    val accent = com.gagmusic.app.ui.theme.LocalUniverse.current.accent
+    val uri = LocalUriHandler.current
+    fun search() {
         val query = MusicQuery(title, artist, album, track.durationMs)
         work.run {
             query.checked()
-            if (clear) { results = emptyList(); notices = emptyList() }
-            coroutineScope {
+            searched = false; results = emptyList(); notices = emptyList()
+            suspend fun ask(providers: List<Provider>) = coroutineScope {
                 providers.forEach { provider -> launch {
                     try {
-                        val found = vm.remote.lyrics(provider, query)
-                        // Identical texts are not counted as independent confirmations; provenance remains visible.
-                        results = (results + found).distinctBy { it.credit.provider + ":" + it.id }
-                        notices = notices + "${provider.label} : ${found.size} proposition(s)."
+                        results = (results + vm.remote.lyrics(provider, query)).distinctBy { it.credit.provider + ":" + it.id }
                     } catch (cancelled: CancellationException) { throw cancelled }
                     catch (e: Exception) { notices = notices + "${provider.label} : ${e.publicMessage()}" }
                 } }
             }
-            if (results.isEmpty()) work.message = "Aucune proposition exploitable dans les sources interrogées. Vous pouvez essayer un recours ou conserver/importer vos paroles locales."
+            ask(listOf(Provider.LRCRED, Provider.LRCLIB, Provider.LIRIQO))
+            // The backup sources are only asked when the three main ones found nothing.
+            if (results.isEmpty()) ask(listOf(Provider.BETTER, Provider.TEXTYL, Provider.OVH))
+            searched = true
         }
     }
-    LazyColumn(Modifier.fillMaxSize().testTag("lyrics_search"), contentPadding = PaddingValues(bottom = 24.dp)) {
-        item { Notice("Recherche volontaire : les champs ci-dessous et la durée locale (${durationLabel(track.durationMs)}) seront envoyés aux sources demandées. Aucun audio ni historique. Comparez l’artiste et la version ; cette recherche de remplacement n’applique rien avant votre confirmation.") }
-        item { QueryFields(title, { title = it }, artist, { artist = it }, album, { album = it }, !work.busy) }
-        item { Button({ search(listOf(Provider.LRCRED, Provider.LRCLIB, Provider.LIRIQO), true) }, Modifier.fillMaxWidth().padding(horizontal = 20.dp).testTag("search_lyrics_core"), enabled = !work.busy) { Icon(Icons.Outlined.Search, null); Spacer(Modifier.width(8.dp)); Text("Rechercher · noyau de 3 sources") } }
-        item { WorkStatus(work) }
-        items(notices) { Notice(it) }
-        items(results, key = { it.credit.provider + it.id }) { candidate ->
-            OutlinedCard(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
-                Column(Modifier.padding(14.dp)) {
-                    Text(candidate.title, style = MaterialTheme.typography.titleMedium)
-                    Text("${candidate.artist} · ${candidate.album}", style = MaterialTheme.typography.bodyMedium)
-                    Text("${candidate.timing}${if (candidate.durationMs > 0) " · ${durationLabel(candidate.durationMs)}" else ""}", style = MaterialTheme.typography.labelMedium)
-                    CreditView(candidate.credit)
-                    TextButton({ work.run { preview = vm.remote.loadLyrics(candidate) } }, enabled = !work.busy) { Text(if (candidate.text.isBlank()) "Charger cette version" else "Prévisualiser cette version") }
+    // Closest version first: same artist, then closest duration.
+    val ordered = results.sortedWith(compareBy<LyricCandidate> { !it.artist.equals(artist.trim(), ignoreCase = true) }
+        .thenBy { if (it.durationMs > 0) kotlin.math.abs(it.durationMs - track.durationMs) else Long.MAX_VALUE })
+    Column(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.weight(1f).testTag("lyrics_search"), contentPadding = PaddingValues(bottom = 24.dp)) {
+            item { QueryFields(title, { title = it }, artist, { artist = it }, if (more) album else null, { album = it }, !work.busy) }
+            item { TextButton({ more = !more }, Modifier.padding(horizontal = 12.dp)) { Text(if (more) "Moins de critères" else "Plus de critères") } }
+            item { Button({ search() }, Modifier.fillMaxWidth().padding(horizontal = 20.dp).heightIn(min = 54.dp).testTag("search_lyrics_core"), enabled = !work.busy) {
+                Icon(Icons.Outlined.Search, null); Spacer(Modifier.width(8.dp)); Text("Rechercher") } }
+            item { Text("Titre, artiste, album et durée (${durationLabel(track.durationMs)}) sont envoyés aux sources.",
+                Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall) }
+            item { WorkStatus(work) }
+            if (searched && results.isEmpty()) item { Notice("Rien trouvé. Essayez un autre titre, collez vos paroles ou cherchez sur le Web.") }
+            if (searched && results.isEmpty()) items(notices) { Text(it, Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodySmall) }
+            itemsIndexed(ordered, key = { _, it -> it.credit.provider + it.id }) { index, candidate ->
+                val synced = candidate.text.isNotBlank() && candidate.asSavedLyrics().timingQuality() >= 2
+                val load = { work.run { preview = vm.remote.loadLyrics(candidate) } }
+                Card(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp).clickable(enabled = !work.busy) { load() },
+                    colors = CardDefaults.cardColors(containerColor = accent.copy(alpha = if (index == 0) .18f else .07f))) {
+                    Column(Modifier.padding(16.dp)) {
+                        if (index == 0) Text("Meilleure correspondance", color = accent, style = MaterialTheme.typography.labelMedium)
+                        Text(listOf(candidate.artist, candidate.album).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.titleSmall)
+                        Text(listOfNotNull(candidate.title, if (candidate.durationMs > 0) durationLabel(candidate.durationMs) else null,
+                            if (candidate.text.isBlank()) candidate.timing else if (synced) "Synchronisées" else "Texte seul").joinToString(" · "),
+                            style = MaterialTheme.typography.labelMedium)
+                        if (candidate.text.isNotBlank()) Text(candidate.text.lineSequence().map { it.replace(Regex("""\[[^\]]*]|<[^>]*>"""), "").trim() }
+                            .filter { it.isNotEmpty() }.take(2).joinToString("\n"), Modifier.padding(top = 8.dp), maxLines = 2, style = MaterialTheme.typography.bodyMedium)
+                        Text(candidate.credit.provider, style = MaterialTheme.typography.labelSmall)
+                        if (index == 0) Button({ load() }, Modifier.fillMaxWidth().padding(top = 8.dp), enabled = !work.busy) { Text("Utiliser ces paroles") }
+                    }
                 }
             }
         }
-        item { SectionHeader("Compléments sur demande") }
-        item { Notice("Better Lyrics ne consulte que son accès public : une réponse protégée est signalée, jamais contournée. Textyl et lyrics.ovh sont des recours secondaires ; plusieurs services peuvent reprendre la même source. Aucun minutage mot à mot n’est inventé.") }
-        for (provider in listOf(Provider.BETTER, Provider.TEXTYL, Provider.OVH)) item {
-            OutlinedButton({ search(listOf(provider), false) }, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), enabled = !work.busy) { Text("Essayer ${provider.label}") }
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+            TextButton(onPaste) { Text("Coller mes paroles") }
+            TextButton({ runCatching { uri.openUri("https://www.google.com/search?q=" + java.net.URLEncoder.encode("$artist $title paroles", "UTF-8")) } }) { Text("Chercher sur le Web") }
         }
-        item { val uri = LocalUriHandler.current
-            TextButton({ runCatching { uri.openUri("https://www.google.com/search?q=" + java.net.URLEncoder.encode("$artist $title paroles", "UTF-8")) } }, Modifier.padding(horizontal = 20.dp)) { Text("Dernier recours : recherche Web volontaire") }
-        }
-        item { Notice("Les textes choisis restent dans GagMusic, pas dans l’audio. Les droits d’afficher, conserver, traduire ou analyser les paroles sont distincts. Le Web n’est jamais extrait automatiquement ; le collage reste disponible dans l’éditeur local.") }
     }
     preview?.let { candidate -> AlertDialog(onDismissRequest = { if (!saveWork.busy) preview = null }, title = { Text("Choisir ces paroles ?") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
