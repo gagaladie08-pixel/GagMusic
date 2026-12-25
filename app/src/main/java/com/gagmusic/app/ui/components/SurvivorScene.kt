@@ -48,6 +48,10 @@ private val Spray = listOf(Color(0xFFFF4DA6), Color(0xFFFFD800), Color(0xFF5BCEF
 internal const val COVER_PIECES = 9
 private const val FLIGHT = 700L
 
+/** Sticker places around the edges, as fractions of the screen. */
+private val Margins = listOf(Offset(.08f, .2f), Offset(.92f, .17f), Offset(.075f, .47f), Offset(.925f, .42f),
+    Offset(.08f, .71f), Offset(.92f, .68f), Offset(.16f, .945f), Offset(.84f, .95f), Offset(.5f, .962f), Offset(.925f, .83f))
+
 /** A moment when one piece of the cover is taped back ([home]) or torn off again. */
 internal class Repair(val time: Long, val home: Boolean)
 
@@ -97,33 +101,88 @@ private fun homeward(moves: List<Repair>, now: Long, moving: Boolean): Float {
     return if (last.home) overshoot(t) else 1f - easeInOut(t)
 }
 
-/** The nine torn pieces, as outlines in a square of side 1. Neighbours share the same jagged edge. */
-private fun tornOutlines(): List<List<Offset>> {
+/** One tear shared by the pieces [a] and [b], in the same unit square as their outlines. */
+private class Seam(val a: Int, val b: Int, val points: List<Offset>)
+private class Torn(val pieces: List<List<Offset>>, val seams: List<Seam>)
+
+/** Nine pieces in a square of side 1. Neighbours share the same fine, irregular tear. */
+private fun tearCover(): Torn {
     val random = Random(9)
-    fun jag(a: Offset, b: Offset, inner: Boolean): List<Offset> = List(6) {
-        val t = it / 6f
-        val base = a + (b - a) * t
-        if (!inner || it == 0) base else {
-            val side = Offset(-(b.y - a.y), b.x - a.x)
-            base + side * ((random.nextFloat() - .5f) * .2f)
-        }
-    } + b
+    fun jag(a: Offset, b: Offset, inner: Boolean): List<Offset> {
+        val side = Offset(-(b.y - a.y), b.x - a.x)
+        // A slow wander carries the tear, small teeth roughen it.
+        val wander = List(5) { if (it == 0 || it == 4) 0f else (random.nextFloat() - .5f) * .13f }
+        return List(16) {
+            val t = it / 16f
+            val at = (t * 4f).toInt()
+            val slow = wander[at] + (wander[at + 1] - wander[at]) * (t * 4f - at)
+            val teeth = if (it == 0) 0f else (random.nextFloat() - .5f) * .05f
+            a + (b - a) * t + if (inner) side * (slow + teeth) else Offset.Zero
+        } + b
+    }
     val grid = List(4) { r -> List(4) { c ->
         Offset(c / 3f + if (c in 1..2) (random.nextFloat() - .5f) * .08f else 0f,
             r / 3f + if (r in 1..2) (random.nextFloat() - .5f) * .08f else 0f)
     } }
     val across = List(4) { r -> List(3) { c -> jag(grid[r][c], grid[r][c + 1], r in 1..2) } }
     val down = List(3) { r -> List(4) { c -> jag(grid[r][c], grid[r + 1][c], c in 1..2) } }
-    return List(COVER_PIECES) {
+    val pieces = List(COVER_PIECES) {
         val r = it / 3
         val c = it % 3
         across[r][c] + down[r][c + 1] + across[r + 1][c].asReversed() + down[r][c].asReversed()
     }
+    val seams = buildList {
+        for (r in 0..2) for (c in 1..2) add(Seam(r * 3 + c - 1, r * 3 + c, down[r][c]))
+        for (r in 1..2) for (c in 0..2) add(Seam(r * 3 - 3 + c, r * 3 + c, across[r][c]))
+    }
+    return Torn(pieces, seams)
 }
 
-/** Where the lost pieces wait, as fractions of the screen: below and beside the words. */
-private val Lost = listOf(Offset(.16f, .52f), Offset(.84f, .5f), Offset(.12f, .68f), Offset(.88f, .67f), Offset(.5f, .57f),
-    Offset(.3f, .79f), Offset(.7f, .8f), Offset(.22f, .9f), Offset(.79f, .91f))
+/** Where the lost pieces wait, as fractions of the hole they belong to. */
+private val Lost = listOf(Offset(.17f, .47f), Offset(.83f, .45f), Offset(.18f, .63f), Offset(.82f, .62f), Offset(.5f, .57f),
+    Offset(.36f, .72f), Offset(.66f, .74f), Offset(.39f, .87f), Offset(.62f, .88f))
+
+/**
+ * The dark empty middle of each wall, traced on the picture (fractions of its width and height),
+ * clockwise from the top left. The cover is cut to this shape so it never hides the decorations.
+ */
+private val WallHole = listOf(.34f to .14f, .50f to .145f, .62f to .16f, .70f to .20f, .78f to .22f, .89f to .23f,
+    .88f to .32f, .86f to .41f, .91f to .49f, .89f to .57f, .91f to .66f, .90f to .73f, .86f to .79f, .74f to .84f,
+    .66f to .91f, .50f to .93f, .36f to .90f, .27f to .85f, .13f to .79f, .12f to .70f, .13f to .61f, .10f to .52f,
+    .10f to .42f, .15f to .35f, .12f to .25f, .20f to .18f)
+private val PartyHole = listOf(.36f to .16f, .48f to .135f, .59f to .14f, .60f to .20f, .72f to .22f, .80f to .245f,
+    .82f to .31f, .80f to .37f, .85f to .40f, .82f to .46f, .89f to .50f, .89f to .58f, .79f to .63f, .81f to .71f,
+    .71f to .78f, .64f to .87f, .54f to .90f, .46f to .885f, .40f to .83f, .31f to .78f, .23f to .73f, .14f to .69f,
+    .17f to .64f, .12f to .59f, .13f to .50f, .15f to .43f, .13f to .37f, .21f to .29f, .16f to .235f, .22f to .20f)
+
+/** The same number of points along both holes, with torn teeth, so one can glide into the other. */
+private fun resample(shape: List<Pair<Float, Float>>, count: Int = 96): List<Offset> {
+    val points = shape.map { Offset(it.first, it.second) }
+    val lengths = points.indices.map { (points[(it + 1) % points.size] - points[it]).getDistance() }
+    val step = lengths.sum() / count
+    val random = Random(31)
+    var edge = 0
+    var walked = 0f
+    return List(count) {
+        val goal = it * step
+        while (edge < points.lastIndex && walked + lengths[edge] < goal) walked += lengths[edge++]
+        val t = ((goal - walked) / lengths[edge]).coerceIn(0f, 1f)
+        val at = points[edge] + (points[(edge + 1) % points.size] - points[edge]) * t
+        at + Offset((random.nextFloat() - .5f) * .012f, (random.nextFloat() - .5f) * .007f)
+    }
+}
+
+private fun inside(point: Offset, shape: List<Offset>): Boolean {
+    var odd = false
+    var j = shape.lastIndex
+    for (i in shape.indices) {
+        val a = shape[i]
+        val b = shape[j]
+        if ((a.y > point.y) != (b.y > point.y) && point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x) odd = !odd
+        j = i
+    }
+    return odd
+}
 
 private fun outline(points: List<Offset>, left: Float, top: Float, width: Float, height: Float) = Path().apply {
     points.forEachIndexed { i, p ->
@@ -258,7 +317,7 @@ private fun DrawScope.write(text: String, x: Float, baseline: Float, paint: Pain
 /** Everything needed to draw one instant of the song: nothing ever cuts, everything moves. */
 private class Zine(
     val art: ZineArt, val cover: ImageBitmap, val lines: List<LyricLine>, val chorus: BooleanArray,
-    val plan: List<List<Repair>>, val outlines: List<List<Offset>>, val title: String,
+    val plan: List<List<Repair>>, val torn: Torn, val holes: Pair<List<Offset>, List<Offset>>, val title: String,
     val letters: MutableMap<String, List<Offset>>, val end: Long, val active: Int, val now: Long,
     val energy: Float, val moving: Boolean, val paint: Paint,
 ) {
@@ -308,20 +367,25 @@ private class Zine(
         val ending = if (line != null) easeInOut(progress(end, 900f)) else 0f
         val calm = max(silence, ending)
 
-        wallpaper(art.wall, 1.04f + if (moving) .02f * sin(now / 2600f) else 0f)
+        val wallZoom = 1.04f + if (moving) .02f * sin(now / 2600f) else 0f
+        wallpaper(art.wall, wallZoom)
         val beat = if (moving) abs(sin(now / 159f)) * (.25f + energy) else 0f
+        val partyZoom = 1.03f + beat.coerceAtMost(1f) * .02f
         if (m > 0f) {
-            wallpaper(art.party, 1.03f + beat * .02f, m)
+            wallpaper(art.party, partyZoom, m)
             drawRect(Ink.copy(alpha = .28f * m))
         }
         if (finale) prideWall(lines[chorusFirst].timeMs, m)
+        // The hole follows its wall, and glides from one wall's shape to the other.
+        val from = onScreen(holes.first, art.wall, wallZoom)
+        val to = onScreen(holes.second, art.party, partyZoom)
+        val hole = from.indices.map { from[it] + (to[it] - from[it]) * m }
+        repairedCover(hole, m, glow, calm, started)
         if (!quiet && ending == 0f && started) people(index, 1f - m)
-
-        repairedCover(m, glow, calm, ending, finale, beat)
 
         if (m > 0f) burst(lines[chorusFirst].timeMs, m, variant(chorusFirst))
         if (silence > 0f) stickerTitle(line!!.timeMs, silence)
-        if (ending > 0f) piece(art.stickers[8], Offset(w * .72f, h * .46f + w * .22f), w * .3f, -8f,
+        if (ending > 0f) piece(art.stickers[8], Offset(w * .7f, h * .7f), w * .3f, -8f,
             grow = 2.4f - 1.4f * easeOut(progress(end + 900L, 350f)), alpha = progress(end + 900L, 200f))
 
         if (!started || ending > 0f) return
@@ -337,91 +401,151 @@ private class Zine(
         if (inChorus) chorusWords(index, variant(index), 1f, 0f) else verseWords(index, variant(index), 1f, 0f)
     }
 
-    /** The star of the show: torn pieces that come home, then unfold into a poster. */
-    private fun DrawScope.repairedCover(m: Float, glow: Float, calm: Float, ending: Float, finale: Boolean, beat: Float) {
-        val w = size.width
-        val h = size.height
-        val side = w * (.56f + .14f * calm)
-        val restY = h * (.57f - .22f * calm + .11f * ending)
-        val breathe = if (moving) sin(now / 900f) * h * .004f else 0f
-        // It unfolds sideways first, then downwards.
-        val wide = easeInOut(clamp(m / .6f))
-        val long = easeInOut(clamp((m - .4f) / .6f))
-        val width = side + (w * (if (finale) .8f else .93f) - side) * wide
-        val height = side + (h * (if (finale) .6f else .68f) - side) * long
-        val cx = w / 2
-        val cy = restY + (h * .52f - restY) * long + breathe * (1f - m)
-        val left = cx - width / 2
-        val top = cy - height / 2
-        val shake = if (moving) sin(now / 38f) * 1.3f * glow * (1f - m) else 0f
+    /** Where a point of the wall picture lands once the picture fills the screen. */
+    private fun DrawScope.onScreen(shape: List<Offset>, image: ImageBitmap, zoom: Float): List<Offset> {
+        val ratio = max(size.width / image.width, size.height / image.height) * zoom
+        val w = image.width * ratio
+        val h = image.height * ratio
+        return shape.map {
+            Offset(((size.width - w) / 2 + it.x * w).coerceIn(size.width * .025f, size.width * .975f),
+                ((size.height - h) / 2 + it.y * h).coerceAtLeast(size.height * .135f))
+        }
+    }
 
-        rotate(shake, Offset(cx, cy)) {
+    /** When the piece last touched down, or null while it is away. */
+    private fun landed(piece: Int): Long? {
+        val last = plan[piece].lastOrNull { it.time <= now } ?: return null
+        return if (last.home) last.time + FLIGHT else null
+    }
+
+    /** The star of the show: torn pieces come home, are glued, and fill the empty middle of the wall. */
+    private fun DrawScope.repairedCover(hole: List<Offset>, m: Float, glow: Float, calm: Float, started: Boolean) {
+        val w = size.width
+        val left = hole.minOf { it.x }
+        val top = hole.minOf { it.y }
+        val width = hole.maxOf { it.x } - left
+        val height = hole.maxOf { it.y } - top
+        val centre = Offset(left + width / 2, top + height / 2)
+        val edge = outline(hole, 0f, 0f, 1f, 1f)
+        val shake = if (moving) sin(now / 38f) * .5f * glow * (1f - m) else 0f
+        val moves = List(COVER_PIECES) { homeward(plan[it], now, moving) }
+        val filled = max(m, moves.sumOf { clamp(it).toDouble() }.toFloat() / COVER_PIECES)
+
+        rotate(shake, centre) {
             if (m > 0f) {
-                drawRect(Color.Black, Offset(left + w * .025f, top + w * .03f), Size(width, height), alpha = .45f * m)
-                cropped(cover, left, top, width, height)
-                drawRect(Ink, Offset(left, top), Size(width, height), alpha = .55f * m)
-                // Folds are deepest in the middle of the movement.
-                val fold = sin(m * PI.toFloat()) * .5f + .12f * m
-                for (i in 1..2) {
-                    val x = left + width * i / 3
-                    val y = top + height * i / 3
-                    drawRect(Color.Black, Offset(x - w * .012f, top), Size(w * .012f, height), alpha = fold)
-                    drawRect(Color.White, Offset(x, top), Size(w * .008f, height), alpha = fold * .7f)
-                    drawRect(Color.Black, Offset(left, y - w * .012f), Size(width, w * .012f), alpha = fold)
-                    drawRect(Color.White, Offset(left, y), Size(width, w * .008f), alpha = fold * .7f)
+                clipPath(edge) {
+                    cropped(cover, left, top, width, height)
+                    // Soft creases, only while the paper is changing shape.
+                    val fold = sin(m * PI.toFloat())
+                    if (fold > .01f) for (i in 1..2) {
+                        val y = top + height * i / 3
+                        drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .3f * fold),
+                            Color.White.copy(alpha = .25f * fold), Color.Transparent), y - w * .05f, y + w * .05f),
+                            Offset(left, y - w * .05f), Size(width, w * .1f))
+                    }
                 }
-                Spray.forEachIndexed { i, color ->
-                    val out = w * .009f * (i + 1)
-                    drawRect(color, Offset(left - out, top - out), Size(width + out * 2, height + out * 2),
-                        alpha = m * (.55f + .3f * beat.coerceAtMost(1f)), style = Stroke(w * .009f))
+                // The tears heal as the poster opens.
+                if (m < 1f) clipPath(edge) {
+                    torn.seams.forEach {
+                        drawPath(line(it.points, left, top, width, height), Color(0xFFF7F1E6), alpha = .6f * (1f - m), style = Stroke(w * .004f))
+                    }
                 }
-                // The scars stretch with the paper and fade into it.
-                outlines.forEachIndexed { i, points ->
-                    drawPath(outline(points, left, top, width, height), Spray[i % Spray.size], alpha = 1f - m, style = Stroke(w * .012f))
-                }
-                if (m < 1f) outlines.indices.forEach { tape(it, left + width * middle(it).x, top + height * middle(it).y, side, 1f - m) }
             } else {
-                outlines.forEachIndexed { i, points ->
-                    val p = homeward(plan[i], now, moving)
-                    val away = 1f - p
-                    val mid = middle(i)
+                torn.pieces.forEachIndexed { i, points ->
+                    val p = moves[i]
+                    val away = (1f - p).coerceIn(-.1f, 1f)
+                    val whole = outline(points, left, top, width, height)
+                    val path = Path.combine(PathOperation.Intersect, edge, whole)
+                    val home = path.getBounds().center
                     val random = Random(i * 41 + 3)
                     val drift = if (moving) Offset(sin(now / 1100f + i) * w * .012f, cos(now / 900f + i * 2) * w * .014f) else Offset.Zero
-                    val home = Offset(left + width * mid.x, top + height * mid.y)
-                    val lost = Offset(w * Lost[i].x, h * Lost[i].y) + drift
-                    val at = home + (lost - home) * away
+                    val lost = Offset(left + width * Lost[i].x, top + height * Lost[i].y) + drift
+                    val at = home + (lost - home) * (1f - p)
+                    // It presses into the glue when it touches down.
+                    val press = landed(i)?.let { sin(progress(it, 260f) * PI.toFloat()) } ?: 0f
+                    val small = 1f - .68f * away.coerceAtLeast(0f) - .02f * press
                     translate(at.x - home.x, at.y - home.y) {
                         rotate((random.nextFloat() - .5f) * 100f * away, home) {
-                            scale(1f - .42f * away.coerceIn(0f, 1f), 1f - .42f * away.coerceIn(0f, 1f), home) {
-                                val path = outline(points, left, top, width, height)
-                                translate(w * .012f, w * .018f) { drawPath(path, Color.Black, alpha = .35f * away.coerceIn(0f, 1f)) }
-                                clipPath(path) { cropped(cover, left, top, width, height, .55f + .45f * clamp(p)) }
-                                drawPath(path, Color.White, alpha = .7f, style = Stroke(w * .006f))
-                                if (glow > 0f) drawPath(path, Spray[i % Spray.size], alpha = glow, style = Stroke(w * .014f))
+                            scale(small, small, home) {
+                                translate(w * .008f, w * .014f) { drawPath(path, Color.Black, alpha = .45f * clamp(away * 3f)) }
+                                clipPath(path) { cropped(cover, left, top, width, height, .75f + .25f * clamp(p)) }
+                                // White paper fibres along the tear, thinner once it is glued.
+                                drawPath(path, Color(0xFFF7F1E6), alpha = .55f + .4f * clamp(away), style = Stroke(w * (.004f + .012f * clamp(away))))
                             }
                         }
                     }
                 }
-                outlines.indices.forEach {
-                    if (homeward(plan[it], now, moving) > .97f) {
-                        val taped = plan[it].lastOrNull { move -> move.time <= now }?.time ?: 0L
-                        val press = progress(taped + FLIGHT, 220f)
-                        tape(it, left + width * middle(it).x, top + height * middle(it).y, side, press)
-                    }
-                }
+                glue(hole, left, top, width, height)
             }
+            // A dark halo behind the words only, never a veil over the whole cover.
+            val dim = max(.5f * filled, .6f * calm)
+            if (started && dim > 0f) clipPath(edge) {
+                val middle = Offset(w / 2, size.height * (.36f + .11f * m))
+                drawRect(Brush.radialGradient(listOf(Ink.copy(alpha = dim), Ink.copy(alpha = dim * .5f), Color.Transparent),
+                    middle, w * .62f), Offset(left, top), Size(width, height))
+            }
+            // The torn rim of the wall around the hole.
+            drawPath(edge, Color(0xFFF7F1E6), alpha = .2f + .65f * filled, style = Stroke(w * (.005f + .004f * filled)))
+            if (glow > 0f) drawPath(edge, Brush.sweepGradient(Spray + Spray.first(), centre), alpha = glow, style = Stroke(w * .014f))
         }
     }
 
-    private fun middle(piece: Int) = Offset((piece % 3 + .5f) / 3f, (piece / 3 + .5f) / 3f)
+    private fun line(points: List<Offset>, left: Float, top: Float, width: Float, height: Float) = Path().apply {
+        points.forEachIndexed { i, p ->
+            if (i == 0) moveTo(left + p.x * width, top + p.y * height) else lineTo(left + p.x * width, top + p.y * height)
+        }
+    }
 
-    /** A rainbow tape across one scar of the piece. The middle piece holds by the others. */
-    private fun DrawScope.tape(piece: Int, x: Float, y: Float, side: Float, alpha: Float) {
-        if (piece == 4 || alpha <= 0f) return
-        val dx = (piece % 3 - 1) * side / 6f
-        val dy = (piece / 3 - 1) * side / 6f
-        piece(art.tapes[1], Offset(x - dx, y - dy), side * .2f, if (piece % 2 == 0) 38f else -42f,
-            grow = 1.7f - .7f * easeOut(alpha), alpha = alpha)
+    /** A drop of liquid glue at each end of every mended tear: it falls, squashes, shines, drips and dries. */
+    private fun DrawScope.glue(hole: List<Offset>, left: Float, top: Float, width: Float, height: Float) {
+        val w = size.width
+        torn.seams.forEachIndexed { s, seam ->
+            val first = landed(seam.a) ?: return@forEachIndexed
+            val second = landed(seam.b) ?: return@forEachIndexed
+            // The drop is on its way just before the last piece touches down.
+            val since = max(first, second) - 200L
+            if (now < since) return@forEachIndexed
+            val age = if (moving) (now - since).toFloat() else 10_000f
+            val points = seam.points.map { Offset(left + it.x * width, top + it.y * height) }
+            val kept = points.indices.filter { inside(points[it], hole) }
+            if (kept.size < 6) return@forEachIndexed
+            intArrayOf(kept[2], kept[kept.size - 3]).forEachIndexed { k, i ->
+                val along = points[min(i + 1, points.lastIndex)] - points[max(i - 1, 0)]
+                val angle = atan2(along.y, along.x) * 180f / PI.toFloat()
+                val random = Random(s * 17 + k)
+                val r = w * (.014f + random.nextFloat() * .005f)
+                val fall = easeOut(clamp(age / 200f))
+                val squash = easeOut(clamp((age - 200f) / 160f))
+                val wobble = sin(clamp((age - 360f) / 380f) * 2f * PI.toFloat()) * .14f
+                val dry = clamp((age - 2_800f) / 3_000f)
+                val at = points[i] - Offset(0f, w * .05f * (1f - fall))
+                val long = r * (1f + .9f * squash + wobble)
+                val thick = r * (1f - .35f * squash - wobble * .6f)
+                val body = Color(0xFFF4F0E6)
+                val alpha = (.96f - .46f * dry) * clamp(age / 90f)
+                // The drip hangs from under the drop and stretches slowly.
+                val drip = easeOut(clamp((age - 520f) / 2_200f))
+                if (drip > 0f) {
+                    val reach = w * (.02f + random.nextFloat() * .035f) * drip
+                    val end = points[i] + Offset(0f, thick * .5f + reach)
+                    drawLine(body, points[i], end, r * .55f, StrokeCap.Round, alpha = alpha)
+                    drawCircle(body, r * .46f, end, alpha = alpha)
+                    drawCircle(Color.White, r * .13f, end - Offset(r * .14f, r * .14f), alpha = 1f - .6f * dry)
+                }
+                rotate(angle * squash, at) {
+                    drawOval(Color.Black, at - Offset(long, thick) + Offset(w * .003f, w * .006f), Size(long * 2, thick * 2), alpha = .3f * alpha)
+                    drawOval(body, at - Offset(long, thick), Size(long * 2, thick * 2), alpha = alpha)
+                    drawOval(Color(0xFFD9CCEB), at - Offset(long * .7f, thick * .05f), Size(long * 1.4f, thick * .8f), alpha = .5f * alpha)
+                    drawOval(Color.White, at - Offset(long * .6f, thick * .7f), Size(long * .62f, thick * .55f), alpha = 1f - .6f * dry)
+                }
+                // A glint runs through the wet glue.
+                val glint = sin(clamp((age - 260f) / 520f) * PI.toFloat())
+                if (glint > 0f) {
+                    drawLine(Color.White, at - Offset(r * 1.9f * glint, 0f), at + Offset(r * 1.9f * glint, 0f), r * .14f, StrokeCap.Round, alpha = glint)
+                    drawLine(Color.White, at - Offset(0f, r * 1.9f * glint), at + Offset(0f, r * 1.9f * glint), r * .14f, StrokeCap.Round, alpha = glint)
+                }
+            }
+        }
     }
 
     /** The cut-out people of the verses slide away when the poster opens, and come back after. */
@@ -433,7 +557,7 @@ private class Zine(
         val entry = progress(lines[index - index % 2].timeMs, 520f)
         val side = if (who % 2 == 0) -1f else 1f
         val person = art.people[who]
-        val tall = h * (if (variant(index) == 2) .36f else .3f)
+        val tall = h * (if (variant(index) == 2) .27f else .23f)
         val wide = tall * person.width / person.height
         val x = w * (.5f + side * .34f) + side * (1f - overshoot(entry)) * w * .5f
         val bounce = if (moving) abs(sin(now / 250f)) * h * .006f * (.3f + energy) else 0f
@@ -442,23 +566,21 @@ private class Zine(
         }
     }
 
-    /** Stickers burst out of the cover, then fall around the words, never over them. */
+    /** Stickers pop out of the cover to their own place in the margins, always whole. */
     private fun DrawScope.burst(since: Long, m: Float, variant: Int) {
         val w = size.width
         val h = size.height
-        clipRect(left = w * .08f, top = h * .34f, right = w * .92f, bottom = h * .66f, clipOp = ClipOp.Difference) {
-            val random = Random(77)
-            repeat(if (variant == 1) 18 else 10) {
-                val fall = if (moving) (random.nextFloat() + (now - since) / 1000f * (.05f + random.nextFloat() * .07f)) % 1f else random.nextFloat()
-                val spot = Offset(random.nextFloat() * w, fall * h * 1.2f - h * .1f)
-                val out = easeOut(progress(since + 350L + it * 25L, 700f))
-                val at = center + (spot - center) * out
-                val spin = random.nextFloat() * 360f + if (moving) now / 14f * (if (it % 2 == 0) 1 else -1) else 0f
-                // A sticker fades at both ends of its fall instead of jumping back to the top.
-                val seen = clamp(min(fall, 1f - fall) * 10f)
-                piece(art.stickers[it % art.stickers.size], at, w * (.1f + random.nextFloat() * .07f), spin,
-                    grow = .3f + .7f * out, alpha = m * out * seen)
-            }
+        val spots = if (variant == 1) Margins else Margins.take(8)
+        spots.forEachIndexed { i, spot ->
+            val out = progress(since + 350L + i * 70L, 620f)
+            if (out <= 0f) return@forEachIndexed
+            val at = center + (Offset(w * spot.x, h * spot.y) - center) * easeOut(out)
+            val sway = if (moving) sin(now / 420f + i * 1.7f) * 9f else 0f
+            val beat = if (moving) abs(sin(now / 159f + i % 2 * 1.57f)) * energy * .14f else 0f
+            val image = art.stickers[(i + variant * 3) % art.stickers.size]
+            // Fitted in a square, so a tall sticker is no bigger than a wide one.
+            val fit = w * .11f * min(1f, image.width.toFloat() / image.height)
+            piece(image, at, fit, sway + (1f - out) * 180f, grow = overshoot(out) + beat, alpha = m * clamp(out * 3f))
         }
     }
 
@@ -509,7 +631,7 @@ private class Zine(
         paint.textAlign = Paint.Align.LEFT
         val page = page(lines, index, paint, w * .8f, w * (if (variant == 1) .072f else .088f), if (variant == 1) .6f else .55f)
         val step = page.size * 1.75f
-        val top = h * .29f - (page.rows - 1) * step / 2
+        val top = h * .36f - (page.rows - 1) * step / 2
         val newest = page.words.indexOfLast { now >= it.start }
         val lineStart = lines[index].timeMs
         if (variant == 1) {
@@ -553,7 +675,7 @@ private class Zine(
             var grow = 1.8f - .8f * land
             if (variant == 2) {
                 // Shouted out of the megaphone, from the person up to its place.
-                val from = Offset(w * (if ((index / 2) % art.people.size % 2 == 0) .28f else .72f), h * .66f)
+                val from = Offset(w * (if ((index / 2) % art.people.size % 2 == 0) .24f else .76f), h * .82f)
                 dx = (from.x - centre.x) * (1f - land)
                 dy += (from.y - centre.y) * (1f - land)
                 grow = .25f + .75f * land
@@ -583,7 +705,7 @@ private class Zine(
         paint.textAlign = Paint.Align.LEFT
         val page = page(lines, index, paint, w * .82f, w * .13f, .42f)
         val step = page.size * 1.45f
-        val top = h * .49f - (page.rows - 1) * step / 2
+        val top = h * .47f - (page.rows - 1) * step / 2
         page.words.forEachIndexed { i, word ->
             if (moving && now < word.start) return@forEachIndexed
             val t = progress(word.start, 240f)
@@ -637,7 +759,7 @@ private class Zine(
 
 }
 
-/** Survivor, "Recollés, debout": the torn cover is repaired by the song, then unfolds into a pride poster. */
+/** Survivor, "Recollés, debout": the torn cover is glued back by the song until it fills the hole in the wall. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 internal fun SurvivorScene(artwork: String, title: String, artist: String, lines: List<LyricLine>, active: Int, now: Long, onReveal: () -> Unit) {
@@ -655,7 +777,8 @@ internal fun SurvivorScene(artwork: String, title: String, artist: String, lines
     val chorus = remember(lines) { BooleanArray(lines.size) { isChorus(lines, it) } }
     val end = remember(lines) { lines.lastOrNull()?.let { it.endMs ?: (it.timeMs + 5_000L) } ?: 0L }
     val plan = remember(lines) { repairPlan(LongArray(lines.size) { lines[it].timeMs }, chorus, end) }
-    val outlines = remember { tornOutlines() }
+    val torn = remember { tearCover() }
+    val holes = remember { resample(WallHole) to resample(PartyHole) }
     val letters = remember(title) { mutableMapOf<String, List<Offset>>() }
     val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG) }
     val line = lines.getOrNull(active)
@@ -664,7 +787,7 @@ internal fun SurvivorScene(artwork: String, title: String, artist: String, lines
         .clickable(onClick = onReveal)) {
         Canvas(Modifier.fillMaxSize()) {
             // Without a cover, the rainbow wall takes its place.
-            val zine = Zine(art, loaded ?: art.party, lines, chorus, plan, outlines, title, letters, end, active, now, energy, effects, paint)
+            val zine = Zine(art, loaded ?: art.party, lines, chorus, plan, torn, holes, title, letters, end, active, now, energy, effects, paint)
             clipRect { with(zine) { frame() } }
         }
         val card = RoundedCornerShape(4.dp)
