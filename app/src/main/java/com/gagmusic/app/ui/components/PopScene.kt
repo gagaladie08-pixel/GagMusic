@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.platform.LocalContext
@@ -81,6 +82,23 @@ private fun DrawScope.backdrop(image: ImageBitmap, zoom: Float): Rect {
     val box = Rect(Offset((size.width - image.width * fit) / 2, (size.height - image.height * fit) / 2), Size(image.width * fit, image.height * fit))
     drawImage(image, dstOffset = IntOffset(box.left.toInt(), box.top.toInt()), dstSize = IntSize(box.width.toInt(), box.height.toInt()))
     return box
+}
+
+/** One supple picture, never cut: the body stays still while the wings bend, tips trailing behind. */
+private fun DrawScope.flyingGull(image: ImageBitmap, centre: Offset, width: Float, phase: Float) {
+    val columns = 32
+    val height = width * image.height / image.width
+    val points = FloatArray((columns + 1) * 4)
+    for (row in 0..1) for (column in 0..columns) {
+        val u = column / columns.toFloat()
+        // 0 on the body, 1 at the wing tips.
+        val reach = ((abs(u - .51f) - .08f) / .41f).coerceIn(0f, 1f)
+        val beat = sin(phase - reach * .9f)
+        val i = (row * (columns + 1) + column) * 2
+        points[i] = centre.x + (u - .51f) * width * (1f - .07f * reach * abs(beat))
+        points[i + 1] = centre.y + (row - .5f) * height - beat * reach.pow(1.6f) * width * .2f + sin(phase) * height * .04f
+    }
+    drawIntoCanvas { it.nativeCanvas.drawBitmapMesh(image.asAndroidBitmap(), columns, 1, points, 0, null, 0, Paint(Paint.FILTER_BITMAP_FLAG)) }
 }
 
 /** A polaroid with the cover in its window; [developed] fades the photo in like real film. */
@@ -196,15 +214,39 @@ internal fun PopScene(artwork: String, title: String, artist: String, lines: Lis
                     row.map { width -> Offset(x + width / 2, centreY + (r - (all.size - 1) / 2f) * px * 1.25f).also { x += width + gap } }
                 }
             }
+            /* A whole line written on a small polaroid, wrapped to fit its white strip. */
+            fun note(value: String, centre: Offset, width: Float) {
+                var px = width * .09f
+                fun wrap(): List<String> {
+                    paint.textSize = px
+                    val rows = mutableListOf("")
+                    value.split(Regex("\\s+")).filter { it.isNotEmpty() }.forEach {
+                        val joined = if (rows.last().isEmpty()) it else "${rows.last()} $it"
+                        if (paint.measureText(joined) <= width || rows.last().isEmpty()) rows[rows.lastIndex] = joined else rows.add(it)
+                    }
+                    return rows
+                }
+                var rows = wrap()
+                while (rows.size * px * 1.15f > width * .25f && px > width * .05f) { px *= .9f; rows = wrap() }
+                rows.forEachIndexed { r, row -> word(row, Offset(centre.x, centre.y + (r - (rows.size - 1) / 2f) * px * 1.15f + px * .35f), px, INK, 0) }
+            }
             val px = w * when { text.length <= 20 -> .13f; text.length <= 40 -> .105f; else -> .082f }
             when (scene) {
                 PHOTO -> {
                     backdrop(wall, zoom)
-                    // Earlier lines stay pinned to the wall.
-                    (1..4).forEach { n ->
-                        if (active - n >= first) {
-                            val at = Offset(if (n % 2 == 0) w * .14f else w * .86f, h * (.3f + .16f * n))
-                            rotate(if (n % 2 == 0) -13f else 11f, at) { snapshot(paper, cover, at, w * .3f, 1f) }
+                    // Earlier lines stay pinned to the wall with their lyrics, each in its own place.
+                    for (n in 5 downTo 1) {
+                        val index = active - n
+                        // The fifth one only stays while the newest flies over its place.
+                        if (index < first || (n == 5 && since >= 450f)) continue
+                        val slot = (index - first) % 4
+                        val home = Offset(w * floatArrayOf(.16f, .84f, .23f, .77f)[slot], h * floatArrayOf(.235f, .235f, .865f, .865f)[slot])
+                        val fly = if (n == 1) ease((since / 450f).coerceIn(0f, 1f)) else 1f
+                        val at = lerp(Offset(w / 2, h * .58f), home, fly)
+                        val width = w * (.84f + ((if (slot < 2) .31f else .38f) - .84f) * fly)
+                        rotate(floatArrayOf(-12f, 11f, 9f, -10f)[slot] * fly, at) {
+                            snapshot(paper, cover, at, width, 1f)
+                            note(lines[index].text, Offset(at.x, at.y + width * paper.height / paper.width * .425f), width * .88f)
                         }
                     }
                     val lens = Offset(w / 2, h * .22f)
@@ -239,10 +281,7 @@ internal fun PopScene(artwork: String, title: String, artist: String, lines: Lis
                         val p = (time * (.07f + .02f * it) + it * .37f) % 1f
                         val body = Offset(w * (-.2f + 1.4f * if (it == 1) 1f - p else p), h * (.14f + .2f * it) + sin(time * 2f + it) * h * .02f)
                         val width = w * (.2f + .07f * it)
-                        val flap = sin(time * (7f - it) + it) * 17f
-                        for (side in 0..1) rotate(if (side == 0) flap else -flap, body) {
-                            clipRect(left = if (side == 0) body.x - width else body.x, right = if (side == 0) body.x else body.x + width) { put(gull, body, width) }
-                        }
+                        flyingGull(gull, body, width, time * (7f - it) + it)
                     }
                     val places = rows(px, h * .6f, w * .86f)
                     words.forEachIndexed { i, it ->
