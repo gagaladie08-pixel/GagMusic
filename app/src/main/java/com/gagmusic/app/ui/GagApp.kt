@@ -86,6 +86,8 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
     )) { mutableStateOf(PlayerPresentation()) }
     val playerOpen = presentation.open
     var menuTrack by remember { mutableStateOf<Track?>(null) }
+    var wrappedYear by rememberSaveable { mutableStateOf<Int?>(null) }
+    var resumeAfterWrapped by rememberSaveable { mutableStateOf(false) }
     var artistChoiceTrack by remember { mutableStateOf<Track?>(null) }
     var creditEditor by remember { mutableStateOf<Track?>(null) }
     var infoTrack by remember { mutableStateOf<Track?>(null) }
@@ -144,6 +146,12 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
         }
     }
     BackHandler(route.isNotEmpty() || tab != INITIAL_TAB || artistId != null || albumId != null || playlistId != null) { goBack() }
+    // The Wrapped has its own sound: the listening in progress waits and comes back on closing.
+    fun openWrapped(year: Int) {
+        resumeAfterWrapped = playback.playing
+        if (playback.playing) vm.toggle()
+        wrappedYear = year
+    }
     val actions = TrackActions(menu = { menuTrack = it }, info = { infoTrack = it }, add = { addTracks = it }, delete = { deleteTracks = it })
     // The mini player can be dropped out of the way by a downward drag. It comes back with the
     // next track or from the full player; keeping it hidden across a restart would be a state
@@ -190,6 +198,9 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                 containerColor = Color.Transparent, snackbarHost = { SnackbarHost(snackbar) }, topBar = {
                 // On the Stats tab its own header (GagStats) is the only one.
                 if (!(tab == mainTabs.lastIndex && route.isEmpty())) com.novastats.app.ui.navigation.BrandBar(title = "GAGMUSIC") {
+                    com.gagmusic.app.data.WrappedCalendar.headerEdition(java.time.LocalDate.now())?.let { year ->
+                        IconButton({ openWrapped(year) }) { GagIcon(Icons.Outlined.AutoAwesome, "Gag Wrapped $year", tint = LocalUniverse.current.accent) }
+                    }
                     IconButton({ routeParent = ""; route = "themes" }) { GagIcon(Icons.Outlined.Palette, "Choisir le thème", tint = LocalUniverse.current.accent) }
                     IconButton({ routeParent = ""; route = "settings" }) { GagIcon(Icons.Outlined.Settings, "Réglages", tint = LocalUniverse.current.accent) }
                 }
@@ -237,6 +248,7 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                             onAppearance = { routeParent = "settings"; route = "themes" }, onHidden = { routeParent = "settings"; route = "hidden" },
                             onHistory = { routeParent = "settings"; route = "history" }, onSystem = onSystemSettings, onNotifications = onRequestNotifications,
                             onApi = { routeParent = "settings"; route = "api" },
+                            onWrapped = ::openWrapped,
                             onAmbient = { routeParent = "settings"; route = "ambient" },
                             onDiagnostic = { routeParent = "settings"; route = "diagnostic" },
                             artistSplit = artistSplit,
@@ -344,6 +356,14 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
             hasLyrics = lyricsFor(track.id).original.isNotBlank(), onTranslateLyrics = { enrichment = EnrichmentRequest(EnrichmentMode.TRANSLATE, track) },
             onEditLyrics = { editingLyrics = track }, onLyricsInfo = { lyricsInfo = track }, onCorrectArtists = { creditEditor = track },
             removable = data.playlists.find { it.id == playlistId }?.isSmart != true) }
+        wrappedYear?.let { year ->
+            val events = insights?.events ?: data.events
+            val story = remember(year, events, playable) { com.gagmusic.app.data.WrappedStory.build(year, events, playable) }
+            com.gagmusic.app.ui.screens.WrappedScreen(story) {
+                wrappedYear = null
+                if (resumeAfterWrapped) { resumeAfterWrapped = false; vm.toggle() }
+            }
+        }
         artistChoiceTrack?.let { track -> AlertDialog(onDismissRequest = { artistChoiceTrack = null }, title = { Text("Artistes du morceau") }, text = {
             Column { artists.filter { group -> group.tracks.any { it.id == track.id } }.forEach { artist -> TextButton({ artistChoiceTrack = null; openArtist(artist.id) }) { Text(artist.name) } }
                 TextButton({ artistChoiceTrack = null; creditEditor = track }) { Text("Corriger les participants") }

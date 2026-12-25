@@ -38,7 +38,7 @@ import com.gagmusic.app.ui.theme.LocalUniverse
 @Composable
 fun SettingsScreen(data: LocalData, vm: MainViewModel, onBack: () -> Unit, onAppearance: () -> Unit, onHidden: () -> Unit, onHistory: () -> Unit, onSystem: () -> Unit, onNotifications: () -> Unit, onApi: () -> Unit,
                    artistSplit: ArtistSplit = ArtistSplit.SMART, onArtistSplit: (ArtistSplit) -> Unit = {},
-                   onDiagnostic: () -> Unit = {}, onAmbient: () -> Unit = {}) {
+                   onDiagnostic: () -> Unit = {}, onAmbient: () -> Unit = {}, onWrapped: (Int) -> Unit = {}) {
     val context = LocalContext.current
     var licenceDirectory by remember { mutableStateOf<String?>(null) }
     var artistSplitOpen by remember { mutableStateOf(false) }
@@ -86,6 +86,9 @@ fun SettingsScreen(data: LocalData, vm: MainViewModel, onBack: () -> Unit, onApp
     }
     LazyColumn(Modifier.fillMaxSize(), state = rememberKeptListState("settings"), contentPadding = PaddingValues(bottom = 24.dp)) {
         item { PageTitle("Réglages", "GagMusic ${BuildConfig.VERSION_NAME} · version de test") { IconButton(onBack) { Icon(Icons.Outlined.ArrowBack, "Retour") } } }
+        items(com.gagmusic.app.data.WrappedCalendar.settingsEditions(java.time.LocalDate.now())) { year ->
+            SettingRow("Gag Wrapped $year", "Revivre votre année", Icons.Outlined.AutoAwesome, { onWrapped(year) })
+        }
         item { SettingRow("API et clés", "Enrichissement automatique sur Internet · clés chiffrées", Icons.Outlined.Key, onApi) }
         item { SettingRow("Votre univers", LocalUniverse.current.name, Icons.Outlined.Palette, onAppearance) }
         item { SettingRow("Crédits d’artistes", artistSplit.label, Icons.Outlined.PeopleOutline) { artistSplitOpen = true } }
