@@ -105,3 +105,11 @@ Lecture seule, par `HostStats` : les écoutes confirmées et les photos d'artist
 - pochettes et titres : chaque côté garde les siens.
 
 Une écoute retrouve son morceau par les textes transmis par GagMusic, sinon par titre et artiste.
+
+## Temps d'écoute et seuil (remplace « Comment ça marche » pour les nouvelles écoutes)
+
+- Un seul seuil pour GagMusic et Stats : 15, 30 (défaut), 60 ou 90 s. Un titre plus court compte s'il est écouté jusqu'au bout.
+- Stats enregistre lui-même les écoutes depuis le service de lecture (`HostRecorder`), avec le temps réellement écouté.
+- Seules les écoutes du journal de GagMusic antérieures à cette mise à jour sont encore copiées. Leur temps est estimé
+  avec la durée du morceau.
+- Limite : un historique GagMusic restauré qui contient des écoutes postérieures à la mise à jour ne les ajoute pas à Stats.

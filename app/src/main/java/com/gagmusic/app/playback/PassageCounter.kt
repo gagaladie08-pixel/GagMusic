@@ -6,7 +6,17 @@ import kotlin.math.min
  * A pause preserves the counter. A new instance/newPassage resets it.
  * All calls come from the player application looper.
  */
-class PassageCounter(private val thresholdMs: Long = 60_000) {
+/** The listening time a song needs: the chosen threshold, or (for a shorter song) playing it to the end. */
+fun listenThresholdMs(thresholdSec: Int, durationMs: Long): Long {
+    val chosen = thresholdSec * 1000L
+    if (durationMs <= 0L) return chosen
+    return minOf(chosen, (durationMs - END_TOLERANCE_MS).coerceAtLeast(1_000L))
+}
+
+/** The player's position is sampled, so the very last instant of a song is not always seen. */
+private const val END_TOLERANCE_MS = 1_500L
+
+class PassageCounter(var thresholdMs: Long = 60_000) {
     var playedMs = 0L
         private set
     var validated = false

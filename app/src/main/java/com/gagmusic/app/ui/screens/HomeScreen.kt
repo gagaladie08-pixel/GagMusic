@@ -93,7 +93,7 @@ fun HomeScreen(tracks: List<Track>, data: LocalData, vm: MainViewModel, onStats:
             }
         }
         item { SectionHeader("Écoutes récentes", "Les 3 derniers jours · écoutes validées", "Historique", onHistory) }
-        if (recent.isEmpty()) item { Notice("Une écoute apparaît après une minute réellement jouée. Pas d’historique inventé, pas de suivi en ligne.") }
+        if (recent.isEmpty()) item { Notice("Une écoute apparaît après la durée choisie dans les Réglages. Pas d’historique inventé, pas de suivi en ligne.") }
         else item { TrackCarousel(recent, vm) }
         item { SectionHeader("Ajoutés récemment", "Votre musique, juste arrivée", "Tout voir", onLibrary) }
         if (added.isEmpty()) item { EmptyState("Aucun morceau local", "Copiez votre musique sur le téléphone, puis revenez ici. Les fichiers de 60 secondes ou plus sont admis.") }
