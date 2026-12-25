@@ -82,10 +82,11 @@ open class NovaStatsApp : Application(), ImageLoaderFactory {
             runCatching { com.novastats.app.util.StartupHealthAlert.run(this@NovaStatsApp) }
             // 🧹 Nettoyage automatique des pollutions (suffixes d'interface, fausses chansons, crédits pris comme titres).
             runCatching { com.novastats.app.data.repository.LibraryCleanup.run(this@NovaStatsApp) }
+            // Après la réparation, jamais en parallèle : la re-résolution écrit dans les mêmes tables.
+            runCatching { com.novastats.app.data.repository.RelinkJob.ensure(this@NovaStatsApp) }
         }
         com.novastats.app.service.Watchdog.schedule(this)
         // GagMusic retains its own launcher identity; Stats themes never replace the host app icon.
-        appScope.launch { runCatching { com.novastats.app.data.repository.RelinkJob.ensure(this@NovaStatsApp) } }
     }
 
     /**
