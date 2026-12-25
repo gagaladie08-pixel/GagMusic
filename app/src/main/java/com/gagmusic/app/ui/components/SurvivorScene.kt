@@ -73,18 +73,24 @@ internal fun repairPlan(starts: LongArray, chorus: BooleanArray, end: Long): Lis
             val until = if (after < starts.size) starts[after] else end
             val missing = if (verses == 0 && first == 0) listOf(4, 0, 8, 2, 6, 1, 7, 3, 5) else listOf(0, 8, 2, 6)
             val count = after - first
+            val early = missing.size - 2
+            // The last piece lands early enough for its glue to be seen before the poster opens.
+            val latest = until - 2_000L
+            val opening = if (first > 0) from + 900L + FLIGHT + 90L * missing.lastIndex else from
+            // Never two pieces at once: each one gets its own moment, unless the verse is too short.
+            val gap = ((latest - opening) / missing.lastIndex).coerceIn(0L, 1_600L)
+            val arrivals = LongArray(missing.size)
+            var following = latest + gap
+            for (k in missing.indices.reversed()) {
+                val wanted = if (k < early) starts[first + k * count / early] else latest
+                // Torn off once the poster has folded back.
+                val floor = if (first > 0) from + 900L + 90L * k + FLIGHT else from
+                following = minOf(wanted, following - gap).coerceAtLeast(floor)
+                arrivals[k] = following.coerceAtMost(until - FLIGHT - 100L)
+            }
             missing.forEachIndexed { k, piece ->
-                val early = missing.size - 2
-                var arrive = if (k < early) starts[first + k * count / early] + 180L * (k % 3)
-                    else until - if (k == early) 1_500L else 950L
-                arrive = arrive.coerceAtMost(until - FLIGHT - 100L)
-                if (first > 0) {
-                    // Torn off once the poster has folded back.
-                    val leave = from + 900L + 90L * k
-                    arrive = arrive.coerceAtLeast(leave + FLIGHT).coerceAtMost(until - FLIGHT - 100L)
-                    plan[piece].add(Repair(minOf(leave, arrive - 1L), false))
-                }
-                plan[piece].add(Repair(arrive, true))
+                if (first > 0) plan[piece].add(Repair(minOf(from + 900L + 90L * k, arrivals[k] - 1L), false))
+                plan[piece].add(Repair(arrivals[k], true))
             }
             verses++
         }

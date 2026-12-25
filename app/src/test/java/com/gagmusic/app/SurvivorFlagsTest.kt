@@ -19,4 +19,9 @@ class SurvivorFlagsTest {
         assertEquals(COVER_PIECES, plan.size)
         plan.forEach { moves -> assertEquals(moves.map { it.time }.sorted(), moves.map { it.time }) }
     }
+
+    @Test fun noTwoPiecesLandTogether() {
+        val landings = plan.flatten().filter { it.home }.map { it.time }.sorted()
+        landings.zipWithNext().forEach { (a, b) -> assertTrue(b - a >= 800L) }
+    }
 }
