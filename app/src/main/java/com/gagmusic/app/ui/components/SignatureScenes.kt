@@ -19,6 +19,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
+import android.graphics.drawable.BitmapDrawable
+import coil.imageLoader
+import coil.request.ImageRequest
+import coil.request.SuccessResult
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.*
@@ -49,7 +53,8 @@ internal fun isChorus(lines: List<LyricLine>, index: Int): Boolean {
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 internal fun SignatureScene(velvet: Boolean, title: String, artist: String, lines: List<LyricLine>,
-                            active: Int, now: Long, onReveal: () -> Unit) {
+                            active: Int, now: Long, onReveal: () -> Unit,
+                            artwork: String = "") {
     val effects = LocalEffects.current
     val line = lines.getOrNull(active)
     val chorus = isChorus(lines, active)
@@ -64,13 +69,35 @@ internal fun SignatureScene(velvet: Boolean, title: String, artist: String, line
     val font = MaterialTheme.typography.titleLarge.fontFamily
     val art = if (velvet) null else rememberAngelArt()
     val stage = if (velvet) rememberVelvetArt() else null
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val cover by androidx.compose.runtime.produceState<ImageBitmap?>(null, artwork) {
+        value = null
+        if (!velvet && artwork.isNotEmpty()) {
+            val result = context.imageLoader.execute(ImageRequest.Builder(context).data(artwork).size(700).allowHardware(false).build())
+            value = ((result as? SuccessResult)?.drawable as? BitmapDrawable)?.bitmap?.asImageBitmap()
+        }
+    }
+    // Bad Angel: the wings stay crossed until the first sung line, then open in 1.8 s.
+    val firstSung = lines.firstOrNull { it.text.isNotBlank() }?.timeMs
+    val closed = if (velvet || firstSung == null) 0f
+        else if (!effects) { if (now < firstSung) 1f else 0f }
+        else (1f - (now - firstSung) / 1800f).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
+    // Bad Angel: the screen starts opening 2 s before a chorus.
+    val upcoming = (active + 1 until lines.size).firstOrNull { lines[it].text.isNotBlank() }
+    val opening = if (velvet || !effects || chorus || upcoming == null || !isChorus(lines, upcoming)) 0f
+        else (1f - (lines[upcoming].timeMs - now) / 2000f).coerceIn(0f, 1f)
     androidx.compose.runtime.DisposableEffect(velvet) {
         angelImmersive = true
         onDispose { angelImmersive = false }
     }
     Box(Modifier.fillMaxSize().testTag("immersive_lyrics").clickable(onClick = onReveal)) {
         Canvas(Modifier.fillMaxSize()) {
-            if (velvet) velvetStage(stage!!, chorus, section, time, energy) else angelStage(art!!, chorus, section, time, energy)
+            when {
+                velvet -> velvetStage(stage!!, chorus, section, time, energy)
+                chorus -> stormStage(art!!, time, energy)
+                opening > 0f -> splitStage(art!!, opening, section, time, energy)
+                else -> angelStage(art!!, false, section, time, energy, closed, cover)
+            }
         }
         Column(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = if (velvet) 66.dp else 8.dp)
             .background(Brush.verticalGradient(if (velvet) listOf(Color(0xFF4A0712), Color(0xFF1A0006)) else listOf(Color.Transparent, Color.Transparent)), RoundedCornerShape(12.dp))
@@ -85,7 +112,7 @@ internal fun SignatureScene(velvet: Boolean, title: String, artist: String, line
         val span = ((nextAt - line.timeMs) * .7f).coerceIn(300f, 4000f)
         val base = if (velvet) when { line.text.length <= 18 -> 48; line.text.length <= 32 -> 38; line.text.length <= 50 -> 30; else -> 25 }
             else (if (words.size <= 5) (if (velvet) 50 else 66) else if (words.size <= 11) (if (velvet) 38 else 50) else (if (velvet) 29 else 38)) + if (chorus) 4 else 0
-        FlowRow(Modifier.align(if (velvet) Alignment.Center else androidx.compose.ui.BiasAlignment(0f, 0f)).fillMaxWidth().padding(horizontal = if (velvet) 52.dp else 18.dp)
+        FlowRow(Modifier.align(if (velvet) Alignment.Center else androidx.compose.ui.BiasAlignment(0f, if (chorus) .55f else 0f)).fillMaxWidth().padding(horizontal = if (velvet) 52.dp else 18.dp)
             .background(Brush.radialGradient(listOf(Color.Black.copy(alpha = if (velvet) 0f else .6f), Color.Transparent)))
             .padding(vertical = 40.dp).graphicsLayer {
             alpha = if (velvet) 1f else 1f - leaving * .6f

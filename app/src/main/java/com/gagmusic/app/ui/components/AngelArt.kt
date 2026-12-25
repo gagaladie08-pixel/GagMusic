@@ -12,7 +12,8 @@ import kotlin.math.*
 import kotlin.random.Random
 
 internal class AngelArt(val white: android.graphics.Bitmap, val black: android.graphics.Bitmap, val horns: ImageBitmap,
-                        val feather: ImageBitmap, val darkFeather: ImageBitmap, val halo: ImageBitmap, val crack: ImageBitmap)
+                        val feather: ImageBitmap, val darkFeather: ImageBitmap, val halo: ImageBitmap, val crack: ImageBitmap,
+                        val storm: ImageBitmap, val umbrella: ImageBitmap)
 
 @Composable
 internal fun rememberAngelArt(): AngelArt {
@@ -22,7 +23,8 @@ internal fun rememberAngelArt(): AngelArt {
     white, black,
     ImageBitmap.imageResource(R.drawable.angel_horns), ImageBitmap.imageResource(R.drawable.angel_feather_white),
     ImageBitmap.imageResource(R.drawable.angel_feather_black), ImageBitmap.imageResource(R.drawable.angel_halo),
-    ImageBitmap.imageResource(R.drawable.angel_crack))
+    ImageBitmap.imageResource(R.drawable.angel_crack),
+    ImageBitmap.imageResource(R.drawable.angel_storm), ImageBitmap.imageResource(R.drawable.angel_umbrella))
 }
 
 /** The pair is symmetrical: the left half is cut once, and mirrored for the right side. */
@@ -78,7 +80,94 @@ private fun DrawScope.wing(image: android.graphics.Bitmap, phase: Float, degrees
     drawIntoCanvas { it.nativeCanvas.drawBitmapMesh(image, COLUMNS, ROWS, points, 0, null, 0, paint) }
 }
 
-internal fun DrawScope.angelStage(a: AngelArt, chorus: Boolean, section: Float, time: Float, energy: Float) {
+/** [closed] is 1 while the wings are crossed over the middle and carry the cover, 0 once they are open. */
+private fun DrawScope.introWings(a: AngelArt, cover: ImageBitmap?, closed: Float, phase: Float, degrees: Float) {
+    val w = size.width
+    val side = w * .34f
+    val top = (size.height * .44f - side / 2).toInt()
+    for (half in 0..1) {
+        val direction = if (half == 0) 1f else -1f
+        drawIntoCanvas { it.saveLayer(androidx.compose.ui.geometry.Rect(0f, 0f, w, size.height), Paint()) }
+        translate(left = direction * w * .24f * closed) {
+            scale(direction, 1f, Offset(w / 2, size.height / 2)) {
+                wing(if (half == 0) a.white else a.black, phase, degrees * (1f - closed), 1f)
+            }
+        }
+        // Each wing carries its half of the cover; the two halves meet while the wings are crossed.
+        if (cover != null && closed > .01f) {
+            val crop = minOf(cover.width, cover.height)
+            val slide = direction * w * .24f * (closed - 1f)
+            val left = w / 2 - (if (half == 0) side / 2 else 0f) + slide
+            drawImage(cover,
+                srcOffset = IntOffset((cover.width - crop) / 2 + half * crop / 2, (cover.height - crop) / 2),
+                srcSize = IntSize(crop / 2, crop),
+                dstOffset = IntOffset(left.toInt(), top), dstSize = IntSize((side / 2).toInt() + 1, side.toInt()),
+                alpha = closed, blendMode = BlendMode.SrcAtop)
+        }
+        drawIntoCanvas { it.restore() }
+    }
+}
+
+/** Chorus, "under the storm": no wings, only the sky, the umbrella, the rain and the lightning. */
+internal fun DrawScope.stormStage(a: AngelArt, time: Float, energy: Float) {
+    val w = size.width
+    val h = size.height
+    val zoom = 1.04f + .03f * sin(time * .25f)
+    val fit = maxOf(w / a.storm.width, h / a.storm.height) * zoom
+    val width = a.storm.width * fit
+    val height = a.storm.height * fit
+    drawImage(a.storm, dstOffset = IntOffset(((w - width) / 2).toInt(), ((h - height) / 2).toInt()),
+        dstSize = IntSize(width.toInt(), height.toInt()))
+    // One short double flash every few seconds; none when effects are off (time stays at 0).
+    val beat = time % 3.7f
+    val flash = if (time == 0f) 0f else when {
+        beat < .08f -> .45f
+        beat in .16f.. .24f -> .25f
+        else -> 0f
+    }
+    if (flash > 0f) drawRect(Color(0xFFFFD6DC).copy(alpha = flash))
+    rain(time, 90, .35f)
+    rotate(sin(time * 1.1f) * 3f, Offset(w / 2, h * .42f)) {
+        art(a.umbrella, Offset(w / 2, h * .32f + sin(time * 1.7f) * h * .006f - energy * h * .008f), w * .92f)
+    }
+    drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .6f)), startY = h * .45f, endY = h))
+    rain(time, 45, .55f)
+}
+
+private fun DrawScope.rain(time: Float, drops: Int, alpha: Float) {
+    val random = Random(drops)
+    repeat(drops) {
+        val x = random.nextFloat() * size.width * 1.2f
+        val speed = 1.1f + random.nextFloat() * .7f
+        val y = ((random.nextFloat() + time * speed) % 1f) * size.height * 1.1f - size.height * .05f
+        val length = size.height * (.018f + .02f * random.nextFloat())
+        drawLine(Color(0xFFDDE6FF).copy(alpha = alpha), Offset(x - y * .12f, y),
+            Offset(x - (y + length) * .12f, y + length), strokeWidth = 2f)
+    }
+}
+
+/**
+ * The two seconds before a chorus ([opening] 0 to 1): the crack grows, then the verse world splits
+ * in two halves that slide apart over the storm.
+ */
+internal fun DrawScope.splitStage(a: AngelArt, opening: Float, section: Float, time: Float, energy: Float) {
+    val w = size.width
+    val slide = ((opening - .45f) / .55f).coerceIn(0f, 1f)
+    val offset = w / 2 * slide * slide
+    if (offset > 0f) stormStage(a, time, energy)
+    for (half in 0..1) {
+        translate(left = if (half == 0) -offset else offset) {
+            clipRect(left = half * w / 2, right = (half + 1) * w / 2) {
+                angelStage(a, false, section, time, energy)
+            }
+        }
+    }
+    val grow = (opening / .45f).coerceAtMost(1f)
+    art(a.crack, Offset(w / 2, size.height * .5f), w * (.35f + 1.1f * grow), (.4f + .6f * grow) * (1f - slide))
+}
+
+internal fun DrawScope.angelStage(a: AngelArt, chorus: Boolean, section: Float, time: Float, energy: Float,
+                                  closed: Float = 0f, cover: ImageBitmap? = null) {
     val w = size.width
     val h = size.height
     val demon = if (chorus) section else 1f - section
@@ -89,7 +178,8 @@ internal fun DrawScope.angelStage(a: AngelArt, chorus: Boolean, section: Float, 
     // Calm beats in the verses, fast and wide ones in the chorus.
     val phase = time / if (chorus) 1.5f else 3.2f
     val degrees = (if (chorus) 20f else 12f) + energy * 5f
-    for (side in 0..1) {
+    if (closed > 0f) introWings(a, cover, closed, phase, degrees)
+    else for (side in 0..1) {
         scale(if (side == 0) 1f else -1f, 1f, Offset(w / 2, h / 2)) {
             wing(a.white, phase, degrees, 1f - demon)
             wing(a.black, phase, degrees, demon)
