@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,21 +44,27 @@ import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
-private val Night = Color(0xFF0B0A1F)
-private val Velvet = Color(0xFF5A0F24)
-private val Gold = Color(0xFFE9C46A)
-private val CyberNight = Color(0xFF04121F)
-private val Cyber = Color(0xFF0B4F6C)
-private const val LAST = 9
-private val WHEN = DateTimeFormatter.ofPattern("d MMMM 'à' HH'h'mm", Locale.FRENCH)
-private fun stamp(at: Long) = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).format(WHEN)
+internal val Night = Color(0xFF0B0A1F)
+internal val Velvet = Color(0xFF5A0F24)
+internal val Gold = Color(0xFFE9C46A)
+internal val CyberNight = Color(0xFF04121F)
+internal val Cyber = Color(0xFF0B4F6C)
+internal val WHEN = DateTimeFormatter.ofPattern("d MMMM 'à' HH'h'mm", Locale.FRENCH)
+internal fun stamp(at: Long) = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).format(WHEN)
+
+/** One chapter: the colours of its lot, the songs chained under it, and what it shows. */
+internal class Page(
+    val colors: List<Color>,
+    val soundtrack: List<Track> = emptyList(),
+    val content: @Composable (play: (Track) -> Unit, stop: () -> Unit) -> Unit,
+)
 
 /**
- * Lots 1 and 2 of the Gag Wrapped. Its extracts play on a player of their own, outside the playback service,
+ * The Gag Wrapped. Its extracts play on a player of their own, outside the playback service,
  * so they are never recorded as listens.
  */
 @Composable
-fun WrappedScreen(story: WrappedStory, profile: WrappedProfile, onClose: () -> Unit) {
+internal fun WrappedPlayer(year: Int, pages: List<Page>, onClose: () -> Unit) {
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val context = LocalContext.current
         val player = remember {
@@ -68,60 +75,62 @@ fun WrappedScreen(story: WrappedStory, profile: WrappedProfile, onClose: () -> U
             }
         }
         DisposableEffect(player) { onDispose { player.release() } }
-        fun extract(track: Track) {
+        val play: (Track) -> Unit = { track ->
             // Start a third of the way in: openings are often quiet.
             player.setMediaItem(MediaItem.fromUri(track.id), track.durationMs / 3)
             player.prepare(); player.play()
         }
-
-        var chapter by remember { mutableIntStateOf(0) }
-        // Chapters without a song of their own chain ten-second extracts from the start of the year.
-        val soundtrack = remember(story) { story.doors.toSortedMap().values.map { it.track }.distinctBy { it.id } }
+        var chapter by rememberSaveable { mutableIntStateOf(0) }
+        val page = pages[chapter.coerceIn(0, pages.lastIndex)]
         LaunchedEffect(chapter) {
             player.stop()
-            when (chapter) {
-                1 -> story.intro?.let { extract(it.track) }
-                3, 4, 5, 7 -> {
-                    var i = 0
-                    while (soundtrack.isNotEmpty()) { extract(soundtrack[i++ % soundtrack.size]); delay(10_000) }
-                }
-            }
+            var i = 0
+            while (page.soundtrack.isNotEmpty()) { play(page.soundtrack[i++ % page.soundtrack.size]); delay(10_000) }
         }
-
-        Column(Modifier.fillMaxSize().background(Brush.verticalGradient(if (chapter < 5) listOf(Night, Velvet) else listOf(CyberNight, Cyber))).systemBarsPadding().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxSize().background(Brush.verticalGradient(page.colors)).systemBarsPadding().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("GAG WRAPPED ${story.year}", color = Gold)
+                Text("GAG WRAPPED $year · ${chapter + 1}/${pages.size}", color = Gold)
                 TextButton(onClose) { Text("Fermer", color = Color.White) }
             }
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                if (story.listens == 0) Line("Pas encore d’écoutes en ${story.year}.")
-                else when (chapter) {
-                    0 -> Trailer(story, ::extract) { chapter = 1 }
-                    1 -> story.intro?.let { Song("Tout a commencé le ${stamp(it.at)}", it) }
-                    2 -> Doors(story, ::extract) { player.stop() }
-                    3 -> Minutes(story)
-                    4 -> Milestones(story, ::extract)
-                    5 -> Status(profile)
-                    6 -> Reveal(profile.day.map { Triple(it.first, it.second, "${it.second.count} écoutes") }, ::extract)
-                    7 -> Marathon(profile)
-                    8 -> Reveal(ranked(profile.loops) { "${it.count} fois d’affilée" }, ::extract)
-                    else -> Reveal(ranked(profile.obsessions) { "${it.count} fois le ${stamp(it.at).substringBefore(" à")}" }, ::extract)
-                }
+                key(chapter) { page.content(play) { player.stop() } }
             }
-            if (story.listens > 0) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton({ chapter-- }, enabled = chapter > 0) { Text("Retour", color = Color.White) }
-                Button({ if (chapter < LAST) chapter++ else onClose() }) { Text(if (chapter == 0) "Passer" else if (chapter < LAST) "Suivant" else "Terminer") }
+                if (chapter == pages.lastIndex) TextButton({ chapter = 0 }) { Text("Revoir", color = Color.White) }
+                Button({ if (chapter < pages.lastIndex) chapter++ else onClose() }) { Text(if (chapter < pages.lastIndex) "Suivant" else "Terminer") }
             }
         }
     }
 }
 
+internal fun emptyPage(year: Int) = Page(listOf(Night, Velvet)) { _, _ -> Line("Pas encore d’écoutes en $year.") }
+
+/** Lots 1 and 2: the opening, then "Qui tu es". */
+internal fun openingPages(story: WrappedStory, profile: WrappedProfile): List<Page> {
+    val velvet = listOf(Night, Velvet); val cyber = listOf(CyberNight, Cyber)
+    val months = story.doors.toSortedMap().values.map { it.track }.distinctBy { it.id }
+    val repeated = (profile.obsessions + profile.loops).map { it.track }.distinctBy { it.id }
+    return listOf(
+        Page(velvet) { play, stop -> Trailer(story, play, stop) },
+        Page(velvet) { play, _ -> story.intro?.let { LaunchedEffect(Unit) { play(it.track) }; Song("Tout a commencé le ${stamp(it.at)}", it) } },
+        Page(velvet) { play, stop -> Doors(story, play, stop) },
+        Page(velvet, months) { _, _ -> Minutes(story) },
+        Page(velvet) { play, _ -> Milestones(story, play) },
+        Page(cyber, repeated) { _, _ -> Status(profile) },
+        Page(cyber) { play, _ -> Reveal(profile.day.map { Slide(it.first, it.second.track, detail = "${it.second.count} écoutes") }, play) },
+        Page(cyber, repeated) { _, _ -> Marathon(profile) },
+        Page(cyber) { play, _ -> Reveal(ranked(profile.loops) { "${it.count} fois d’affilée" }, play) },
+        Page(cyber) { play, _ -> Reveal(ranked(profile.obsessions) { "${it.count} fois le ${stamp(it.at).substringBefore(" à")}" }, play) },
+    )
+}
+
 @Composable
-private fun Line(text: String, size: Int = 22, color: Color = Color.White) =
+internal fun Line(text: String, size: Int = 22, color: Color = Color.White) =
     Text(text, color = color, fontSize = size.sp, lineHeight = (size + 6).sp, textAlign = TextAlign.Center)
 
 @Composable
-private fun Cover(track: Track, modifier: Modifier = Modifier) =
+internal fun Cover(track: Track, modifier: Modifier = Modifier) =
     AsyncImage(track.artwork, track.title, modifier.clip(RoundedCornerShape(12.dp)).background(Velvet))
 
 @Composable
@@ -134,13 +143,13 @@ private fun Song(headline: String, listen: WrappedListen) = Column(horizontalAli
 
 /** Ten covers, six seconds each, behind a curtain that opens. */
 @Composable
-private fun Trailer(story: WrappedStory, play: (Track) -> Unit, onEnd: () -> Unit) {
+private fun Trailer(story: WrappedStory, play: (Track) -> Unit, stop: () -> Unit) {
     var index by remember { mutableIntStateOf(0) }
     val curtain = remember { Animatable(1f) }
     LaunchedEffect(Unit) { curtain.animateTo(0f, tween(1500)) }
     LaunchedEffect(story) {
         story.trailer.forEachIndexed { i, track -> index = i; play(track); delay(6_000) }
-        onEnd()
+        stop()
     }
     Box(contentAlignment = Alignment.Center) {
         story.trailer.getOrNull(index)?.let {
@@ -181,7 +190,7 @@ private fun Doors(story: WrappedStory, play: (Track) -> Unit, stop: () -> Unit) 
     }
 }
 
-private fun monthName(month: Int) = Month.of(month).getDisplayName(TextStyle.FULL, Locale.FRENCH)
+internal fun monthName(month: Int) = Month.of(month).getDisplayName(TextStyle.FULL, Locale.FRENCH)
 
 @Composable
 private fun Minutes(story: WrappedStory) {
@@ -213,30 +222,32 @@ private fun Milestones(story: WrappedStory, play: (Track) -> Unit) {
     }
 }
 
+internal data class Slide(val title: String, val track: Track, val main: String = track.title, val sub: String = track.artist, val detail: String = "")
+
 /** Fifth place first. */
 private fun ranked(counts: List<WrappedCount>, detail: (WrappedCount) -> String) =
-    counts.mapIndexed { i, c -> Triple("Numéro ${i + 1}", c, detail(c)) }.reversed()
+    counts.mapIndexed { i, c -> Slide("Numéro ${i + 1}", c.track, detail = detail(c)) }.reversed()
 
-/** Shows the entries one at a time, fifteen seconds each with their extract; a touch moves on. */
+/** Shows the slides one at a time, each with its extract; a touch moves on. */
 @Composable
-private fun Reveal(entries: List<Triple<String, WrappedCount, String>>, play: (Track) -> Unit) {
-    if (entries.isEmpty()) return Line("Pas encore assez d’écoutes pour ce chapitre.")
-    var index by remember(entries) { mutableIntStateOf(0) }
-    LaunchedEffect(entries, index) {
-        play(entries[index].second.track)
-        delay(15_000)
-        if (index < entries.lastIndex) index++
+internal fun Reveal(slides: List<Slide>, play: (Track) -> Unit, millis: Long = 15_000) {
+    if (slides.isEmpty()) return Line("Pas encore assez d’écoutes pour ce chapitre.")
+    var index by remember { mutableIntStateOf(0) }
+    LaunchedEffect(index) {
+        play(slides[index].track)
+        delay(millis)
+        if (index < slides.lastIndex) index++
     }
-    val (title, entry, detail) = entries[index]
+    val slide = slides[index]
     Column(
-        Modifier.clickable { if (index < entries.lastIndex) index++ else index = 0 },
+        Modifier.clickable { index = if (index < slides.lastIndex) index + 1 else 0 },
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Line(title, 24, Gold)
-        Cover(entry.track, Modifier.size(240.dp))
-        Line(entry.track.title, 26)
-        Line(entry.track.artist, 18)
-        Line(detail, 18, Gold)
+        Line(slide.title, 24, Gold)
+        Cover(slide.track, Modifier.size(240.dp))
+        Line(slide.main, 26)
+        Line(slide.sub, 18)
+        if (slide.detail.isNotEmpty()) Line(slide.detail, 18, Gold)
     }
 }
 

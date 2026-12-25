@@ -14,7 +14,7 @@ playlists classiques, et **15 thèmes visuels** (Cyber Nova, Cloud Nine, African
 |---|---|
 | **Code** | 93 fichiers Kotlin, ~7 520 lignes (hors tests) |
 | **Tests** | 22 fichiers de tests unitaires (JVM/Robolectric), 8 fichiers de tests instrumentés (émulateur) |
-| **Vérification de sources** | `python3 scripts/verify-project.py` → **OK** (15 palettes / 120 jetons exacts, 25 familles de polices licenciées, manifeste sans micro ni localisation) |
+| **Vérification de sources** | `python3 scripts/verify-project.py` → **OK** (15 palettes / 120 jetons exacts, 25 familles de polices licenciées, manifeste sans localisation) |
 | **Compilation** | Via **GitHub Actions** — aucun JDK ni SDK Android n'est nécessaire pour lire ou modifier les sources |
 | **APK** | **0.5.0 (debug)** — voir [Télécharger l'APK](#télécharger-lapk-de-test) ; l'APK 0.5.0 est produit par la CI de la branche, la release publique porte encore 0.4.0 |
 
@@ -47,7 +47,7 @@ build, lint, **288 tests JVM** et APK de test tous verts.
 ⚠️ **Signature de test.** L'APK est signé avec une clé debug **éphémère** générée par le runner : elle change
 à chaque build. Deux APK de test successifs ne s'installent donc pas forcément l'un sur l'autre. Le manifeste
 compilé a été inspecté : `com.gagmusic.app` présent, **aucune** trace de l'ancienne identité, Internet et
-permissions audio seulement, **aucun micro, aucune localisation**.
+permissions audio seulement, **micro et caméra seulement pour le message du Gag Wrapped, aucune localisation**.
 
 ---
 

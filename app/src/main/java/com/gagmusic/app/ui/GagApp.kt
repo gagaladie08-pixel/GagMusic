@@ -358,9 +358,17 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
             removable = data.playlists.find { it.id == playlistId }?.isSmart != true) }
         wrappedYear?.let { year ->
             val events = insights?.events ?: data.events
-            val story = remember(year, events, playable) { com.gagmusic.app.data.WrappedStory.build(year, events, playable) }
-            val profile = remember(year, events, playable) { com.gagmusic.app.data.WrappedProfile.build(year, events, playable) }
-            com.gagmusic.app.ui.screens.WrappedScreen(story, profile) {
+            val pages = remember(year, events, playable, data.playlists) {
+                val story = com.gagmusic.app.data.WrappedStory.build(year, events, playable)
+                val profile = com.gagmusic.app.data.WrappedProfile.build(year, events, playable)
+                val yearData = com.gagmusic.app.data.WrappedYear(year, events, playable)
+                val create: (String, List<Track>) -> Unit = { name, tracks -> vm.createPlaylist(name, tracks) }
+                if (story.listens == 0) listOf(com.gagmusic.app.ui.screens.emptyPage(year))
+                else com.gagmusic.app.ui.screens.openingPages(story, profile) +
+                    com.gagmusic.app.ui.screens.middlePages(yearData, story, profile, data.playlists, create) +
+                    com.gagmusic.app.ui.screens.endPages(yearData, create)
+            }
+            com.gagmusic.app.ui.screens.WrappedPlayer(year, pages) {
                 wrappedYear = null
                 if (resumeAfterWrapped) { resumeAfterWrapped = false; vm.toggle() }
             }

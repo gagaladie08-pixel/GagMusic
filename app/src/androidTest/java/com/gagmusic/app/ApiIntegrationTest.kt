@@ -223,6 +223,6 @@ class ApiIntegrationTest {
         @Suppress("DEPRECATION") val info = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PROVIDERS or PackageManager.GET_PERMISSIONS)
         assertFalse(info.providers.orEmpty().any { it.name.contains("MlKitInitProvider") })
         assertTrue(info.requestedPermissions.orEmpty().contains("android.permission.INTERNET"))
-        assertFalse(info.requestedPermissions.orEmpty().any { it.contains("RECORD_AUDIO") || it.contains("ACCESS_FINE_LOCATION") })
+        assertFalse(info.requestedPermissions.orEmpty().any { it.contains("ACCESS_FINE_LOCATION") })
     }
 }

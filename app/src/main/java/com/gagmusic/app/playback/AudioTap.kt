@@ -15,7 +15,7 @@ import java.nio.ByteBuffer
  * Taps the sound ExoPlayer is about to play, without microphone and without changing it.
  *
  * Why not the microphone: the host's music is already inside the app as decoded sound, so it is
- * read there. That keeps the promise that the manifest has no microphone permission. The sound is
+ * read there. The microphone permission is only used to record a Wrapped message. The sound is
  * taken before the system volume, so a quiet host phone does not make the guests' sound quiet.
  *
  * Nothing leaves the phone from here: the sound is only measured, and handed to [listener] when a
