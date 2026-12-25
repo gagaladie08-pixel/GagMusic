@@ -359,7 +359,8 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
         wrappedYear?.let { year ->
             val events = insights?.events ?: data.events
             val story = remember(year, events, playable) { com.gagmusic.app.data.WrappedStory.build(year, events, playable) }
-            com.gagmusic.app.ui.screens.WrappedScreen(story) {
+            val profile = remember(year, events, playable) { com.gagmusic.app.data.WrappedProfile.build(year, events, playable) }
+            com.gagmusic.app.ui.screens.WrappedScreen(story, profile) {
                 wrappedYear = null
                 if (resumeAfterWrapped) { resumeAfterWrapped = false; vm.toggle() }
             }

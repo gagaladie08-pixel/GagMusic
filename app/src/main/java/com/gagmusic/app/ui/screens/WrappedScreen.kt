@@ -31,7 +31,9 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import coil.compose.AsyncImage
 import com.gagmusic.app.data.Track
+import com.gagmusic.app.data.WrappedCount
 import com.gagmusic.app.data.WrappedListen
+import com.gagmusic.app.data.WrappedProfile
 import com.gagmusic.app.data.WrappedStory
 import kotlinx.coroutines.delay
 import java.time.Instant
@@ -44,15 +46,18 @@ import java.util.Locale
 private val Night = Color(0xFF0B0A1F)
 private val Velvet = Color(0xFF5A0F24)
 private val Gold = Color(0xFFE9C46A)
+private val CyberNight = Color(0xFF04121F)
+private val Cyber = Color(0xFF0B4F6C)
+private const val LAST = 9
 private val WHEN = DateTimeFormatter.ofPattern("d MMMM 'à' HH'h'mm", Locale.FRENCH)
 private fun stamp(at: Long) = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).format(WHEN)
 
 /**
- * Lot 1 of the Gag Wrapped. Its extracts play on a player of their own, outside the playback service,
+ * Lots 1 and 2 of the Gag Wrapped. Its extracts play on a player of their own, outside the playback service,
  * so they are never recorded as listens.
  */
 @Composable
-fun WrappedScreen(story: WrappedStory, onClose: () -> Unit) {
+fun WrappedScreen(story: WrappedStory, profile: WrappedProfile, onClose: () -> Unit) {
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val context = LocalContext.current
         val player = remember {
@@ -76,14 +81,14 @@ fun WrappedScreen(story: WrappedStory, onClose: () -> Unit) {
             player.stop()
             when (chapter) {
                 1 -> story.intro?.let { extract(it.track) }
-                3, 4 -> {
+                3, 4, 5, 7 -> {
                     var i = 0
                     while (soundtrack.isNotEmpty()) { extract(soundtrack[i++ % soundtrack.size]); delay(10_000) }
                 }
             }
         }
 
-        Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Night, Velvet))).systemBarsPadding().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxSize().background(Brush.verticalGradient(if (chapter < 5) listOf(Night, Velvet) else listOf(CyberNight, Cyber))).systemBarsPadding().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("GAG WRAPPED ${story.year}", color = Gold)
                 TextButton(onClose) { Text("Fermer", color = Color.White) }
@@ -95,12 +100,17 @@ fun WrappedScreen(story: WrappedStory, onClose: () -> Unit) {
                     1 -> story.intro?.let { Song("Tout a commencé le ${stamp(it.at)}", it) }
                     2 -> Doors(story, ::extract) { player.stop() }
                     3 -> Minutes(story)
-                    else -> Milestones(story, ::extract)
+                    4 -> Milestones(story, ::extract)
+                    5 -> Status(profile)
+                    6 -> Reveal(profile.day.map { Triple(it.first, it.second, "${it.second.count} écoutes") }, ::extract)
+                    7 -> Marathon(profile)
+                    8 -> Reveal(ranked(profile.loops) { "${it.count} fois d’affilée" }, ::extract)
+                    else -> Reveal(ranked(profile.obsessions) { "${it.count} fois le ${stamp(it.at).substringBefore(" à")}" }, ::extract)
                 }
             }
             if (story.listens > 0) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton({ chapter-- }, enabled = chapter > 0) { Text("Retour", color = Color.White) }
-                Button({ if (chapter < 4) chapter++ else onClose() }) { Text(if (chapter == 0) "Passer" else if (chapter < 4) "Suivant" else "Terminer") }
+                Button({ if (chapter < LAST) chapter++ else onClose() }) { Text(if (chapter == 0) "Passer" else if (chapter < LAST) "Suivant" else "Terminer") }
             }
         }
     }
@@ -200,5 +210,60 @@ private fun Milestones(story: WrappedStory, play: (Track) -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** Fifth place first. */
+private fun ranked(counts: List<WrappedCount>, detail: (WrappedCount) -> String) =
+    counts.mapIndexed { i, c -> Triple("Numéro ${i + 1}", c, detail(c)) }.reversed()
+
+/** Shows the entries one at a time, fifteen seconds each with their extract; a touch moves on. */
+@Composable
+private fun Reveal(entries: List<Triple<String, WrappedCount, String>>, play: (Track) -> Unit) {
+    if (entries.isEmpty()) return Line("Pas encore assez d’écoutes pour ce chapitre.")
+    var index by remember(entries) { mutableIntStateOf(0) }
+    LaunchedEffect(entries, index) {
+        play(entries[index].second.track)
+        delay(15_000)
+        if (index < entries.lastIndex) index++
+    }
+    val (title, entry, detail) = entries[index]
+    Column(
+        Modifier.clickable { if (index < entries.lastIndex) index++ else index = 0 },
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Line(title, 24, Gold)
+        Cover(entry.track, Modifier.size(240.dp))
+        Line(entry.track.title, 26)
+        Line(entry.track.artist, 18)
+        Line(detail, 18, Gold)
+    }
+}
+
+@Composable
+private fun Status(profile: WrappedProfile) {
+    val scan = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { scan.animateTo(1f, tween(3000)) }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        if (scan.value < 1f) {
+            Line("Analyse de ton année…", 20)
+            LinearProgressIndicator(progress = { scan.value })
+        } else {
+            Line("Tu es", 20)
+            Line(profile.status.label, 40, Gold)
+            Line(profile.status.why, 18)
+        }
+    }
+}
+
+@Composable
+private fun Marathon(profile: WrappedProfile) {
+    val first = profile.marathon.firstOrNull() ?: return Line("Pas encore de marathon cette année.")
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Line("Ton marathon", 24, Gold)
+        Line("${profile.marathonMinutes} min", 56)
+        Line("${profile.marathon.size} titres sans pause de plus de 10 minutes", 18)
+        Line("Départ, ${stamp(first.at)} : ${first.track.title}", 16)
+        Line("Arrivée : ${profile.marathon.last().track.title}", 16)
     }
 }
