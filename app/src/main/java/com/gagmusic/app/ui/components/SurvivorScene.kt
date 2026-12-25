@@ -2,6 +2,12 @@ package com.gagmusic.app.ui.components
 
 import android.graphics.Paint
 import android.graphics.Typeface
+import coil.request.SuccessResult
+import coil.request.ImageRequest
+import coil.imageLoader
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.getValue
+import android.graphics.drawable.BitmapDrawable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -39,19 +45,103 @@ import kotlin.random.Random
 private val Ink = Color(0xFF17081F)
 private val Spray = listOf(Color(0xFFFF4DA6), Color(0xFFFFD800), Color(0xFF5BCEFA), Color(0xFF3BE06B), Color(0xFFC46BE0))
 
-/** How the screen goes from the previous line's world to the current one. */
-internal enum class ZineCut { NONE, TEAR, SHEET, CRUMPLE }
+internal const val COVER_PIECES = 9
+private const val FLIGHT = 700L
+
+/** A moment when one piece of the cover is taped back ([home]) or torn off again. */
+internal class Repair(val time: Long, val home: Boolean)
 
 /**
- * Entering a chorus rips the wall apart, the last chorus crumples it into a ball, and coming back
- * to a verse slaps a new sheet on top.
+ * The life of each torn piece along the song. The first verse rebuilds the whole cover, the later
+ * ones lose its corners again, and every chorus finds it complete.
  */
-internal fun zineCut(chorus: BooleanArray, index: Int): ZineCut {
-    if (index <= 0 || index >= chorus.size || chorus[index] == chorus[index - 1]) return ZineCut.NONE
-    if (!chorus[index]) return ZineCut.SHEET
-    val later = (index + 1 until chorus.size).any { chorus[it] && !chorus[it - 1] }
-    val earlier = (1 until index).any { chorus[it] && !chorus[it - 1] } || (index > 0 && chorus[0])
-    return if (!later && earlier) ZineCut.CRUMPLE else ZineCut.TEAR
+internal fun repairPlan(starts: LongArray, chorus: BooleanArray, end: Long): List<List<Repair>> {
+    val plan = List(COVER_PIECES) { mutableListOf<Repair>() }
+    // A song opening on its chorus starts with a whole cover.
+    if (chorus.firstOrNull() == true) plan.forEach { it.add(Repair(starts[0], true)) }
+    var first = 0
+    var verses = 0
+    while (first < starts.size) {
+        var after = first
+        while (after < starts.size && chorus[after] == chorus[first]) after++
+        if (!chorus[first]) {
+            val from = starts[first]
+            val until = if (after < starts.size) starts[after] else end
+            val missing = if (verses == 0 && first == 0) listOf(4, 0, 8, 2, 6, 1, 7, 3, 5) else listOf(0, 8, 2, 6)
+            val count = after - first
+            missing.forEachIndexed { k, piece ->
+                val early = missing.size - 2
+                var arrive = if (k < early) starts[first + k * count / early] + 180L * (k % 3)
+                    else until - if (k == early) 1_500L else 950L
+                arrive = arrive.coerceAtMost(until - FLIGHT - 100L)
+                if (first > 0) {
+                    // Torn off once the poster has folded back.
+                    val leave = from + 900L + 90L * k
+                    arrive = arrive.coerceAtLeast(leave + FLIGHT).coerceAtMost(until - FLIGHT - 100L)
+                    plan[piece].add(Repair(minOf(leave, arrive - 1L), false))
+                }
+                plan[piece].add(Repair(arrive, true))
+            }
+            verses++
+        }
+        first = after
+    }
+    return plan
+}
+
+/** 0 while the piece is lost somewhere on the wall, 1 once it is back in the cover. */
+private fun homeward(moves: List<Repair>, now: Long, moving: Boolean): Float {
+    val last = moves.lastOrNull { it.time <= now }
+        ?: return if (moves.firstOrNull()?.home == false) 1f else 0f
+    val t = if (moving) clamp((now - last.time) / FLIGHT.toFloat()) else 1f
+    return if (last.home) overshoot(t) else 1f - easeInOut(t)
+}
+
+/** The nine torn pieces, as outlines in a square of side 1. Neighbours share the same jagged edge. */
+private fun tornOutlines(): List<List<Offset>> {
+    val random = Random(9)
+    fun jag(a: Offset, b: Offset, inner: Boolean): List<Offset> = List(6) {
+        val t = it / 6f
+        val base = a + (b - a) * t
+        if (!inner || it == 0) base else {
+            val side = Offset(-(b.y - a.y), b.x - a.x)
+            base + side * ((random.nextFloat() - .5f) * .2f)
+        }
+    } + b
+    val grid = List(4) { r -> List(4) { c ->
+        Offset(c / 3f + if (c in 1..2) (random.nextFloat() - .5f) * .08f else 0f,
+            r / 3f + if (r in 1..2) (random.nextFloat() - .5f) * .08f else 0f)
+    } }
+    val across = List(4) { r -> List(3) { c -> jag(grid[r][c], grid[r][c + 1], r in 1..2) } }
+    val down = List(3) { r -> List(4) { c -> jag(grid[r][c], grid[r + 1][c], c in 1..2) } }
+    return List(COVER_PIECES) {
+        val r = it / 3
+        val c = it % 3
+        across[r][c] + down[r][c + 1] + across[r + 1][c].asReversed() + down[r][c].asReversed()
+    }
+}
+
+/** Where the lost pieces wait, as fractions of the screen: below and beside the words. */
+private val Lost = listOf(Offset(.16f, .52f), Offset(.84f, .5f), Offset(.12f, .68f), Offset(.88f, .67f), Offset(.5f, .57f),
+    Offset(.3f, .79f), Offset(.7f, .8f), Offset(.22f, .9f), Offset(.79f, .91f))
+
+private fun outline(points: List<Offset>, left: Float, top: Float, width: Float, height: Float) = Path().apply {
+    points.forEachIndexed { i, p ->
+        val x = left + p.x * width
+        val y = top + p.y * height
+        if (i == 0) moveTo(x, y) else lineTo(x, y)
+    }
+    close()
+}
+
+/** Fills a rectangle with the cover, cropped from its middle so it is never distorted. */
+private fun DrawScope.cropped(image: ImageBitmap, left: Float, top: Float, width: Float, height: Float, alpha: Float = 1f) {
+    if (width < 1f || height < 1f) return
+    val ratio = max(width / image.width, height / image.height)
+    val w = (width / ratio).roundToInt().coerceIn(1, image.width)
+    val h = (height / ratio).roundToInt().coerceIn(1, image.height)
+    drawImage(image, IntOffset((image.width - w) / 2, (image.height - h) / 2), IntSize(w, h),
+        IntOffset(left.roundToInt(), top.roundToInt()), IntSize(width.roundToInt(), height.roundToInt()), alpha = clamp(alpha))
 }
 
 private fun clamp(v: Float) = v.coerceIn(0f, 1f)
@@ -61,7 +151,7 @@ private fun easeInOut(v: Float) = v * v * (3f - 2f * v)
 private fun overshoot(v: Float): Float { val x = v - 1f; return 1f + 2.7f * x * x * x + 1.7f * x * x }
 
 private class ZineArt(
-    val wall: ImageBitmap, val party: ImageBitmap, val tear: ImageBitmap,
+    val wall: ImageBitmap, val party: ImageBitmap,
     val papers: List<ImageBitmap>, val tapes: List<ImageBitmap>, val stickers: List<ImageBitmap>,
     val people: List<ImageBitmap>, val face: Typeface,
 )
@@ -72,7 +162,6 @@ private fun rememberZineArt(): ZineArt {
     @Composable fun load(id: Int) = ImageBitmap.imageResource(id)
     val wall = load(R.drawable.zine_wall)
     val party = load(R.drawable.zine_party)
-    val tear = load(R.drawable.zine_tear)
     // Only the horizontal strips: the two upright ones would be crushed behind a word.
     val papers = listOf(load(R.drawable.zine_paper0), load(R.drawable.zine_paper2), load(R.drawable.zine_paper3),
         load(R.drawable.zine_paper4), load(R.drawable.zine_paper6), load(R.drawable.zine_paper7))
@@ -85,7 +174,7 @@ private fun rememberZineArt(): ZineArt {
         load(R.drawable.zine_person2), load(R.drawable.zine_person3))
     return remember(wall) {
         val face = runCatching { ResourcesCompat.getFont(context, R.font.righteous) }.getOrNull() ?: Typeface.DEFAULT_BOLD
-        ZineArt(wall, party, tear, papers, tapes, stickers, people, face)
+        ZineArt(wall, party, papers, tapes, stickers, people, face)
     }
 }
 
@@ -136,11 +225,11 @@ private fun DrawScope.picture(image: ImageBitmap, left: Float, top: Float, width
 }
 
 /** Fills the screen without distorting, like a wallpaper. */
-private fun DrawScope.wallpaper(image: ImageBitmap, zoom: Float = 1f) {
+private fun DrawScope.wallpaper(image: ImageBitmap, zoom: Float = 1f, alpha: Float = 1f) {
     val ratio = max(size.width / image.width, size.height / image.height) * zoom
     val w = image.width * ratio
     val h = image.height * ratio
-    picture(image, (size.width - w) / 2, (size.height - h) / 2, w, h)
+    picture(image, (size.width - w) / 2, (size.height - h) / 2, w, h, alpha)
 }
 
 /** A sticker or cut-out centred on a point, with its own proportions. */
@@ -166,12 +255,14 @@ private fun DrawScope.write(text: String, x: Float, baseline: Float, paint: Pain
     canvas.drawText(text, x, baseline, paint)
 }
 
-/** Everything needed to draw the world of one line at one instant. */
+/** Everything needed to draw one instant of the song: nothing ever cuts, everything moves. */
 private class Zine(
-    val art: ZineArt, val lines: List<LyricLine>, val chorus: BooleanArray, val now: Long,
+    val art: ZineArt, val cover: ImageBitmap, val lines: List<LyricLine>, val chorus: BooleanArray,
+    val plan: List<List<Repair>>, val outlines: List<List<Offset>>, val title: String,
+    val letters: MutableMap<String, List<Offset>>, val end: Long, val active: Int, val now: Long,
     val energy: Float, val moving: Boolean, val paint: Paint,
 ) {
-    private fun progress(since: Long, duration: Float) = if (moving) clamp((now - since) / duration) else 1f
+    private fun progress(since: Long, duration: Float) = if (moving) clamp((now - since) / duration) else if (now >= since) 1f else 0f
     /** Hand-made jitter: the angle only changes eight times a second, like stop motion. */
     private fun jitter(seed: Int) = if (moving) (Random(seed * 31 + (now / 125).toInt()).nextFloat() - .5f) else 0f
 
@@ -187,47 +278,228 @@ private class Zine(
         return if (chorus[index]) before % 2 else (before + (index - first) / 4) % 3
     }
 
-    fun DrawScope.world(index: Int, leaving: Boolean = true) {
-        if (index !in lines.indices) { wallpaper(art.wall); return }
-        val since = lines[sectionStart(index)].timeMs
-        if (chorus[index]) chorusWorld(index, since, variant(index)) else verseWorld(index, variant(index))
-        // The previous words are ripped off the wall and fall while the new ones arrive.
-        val gone = progress(lines[index].timeMs, 320f)
-        if (leaving && gone < 1f && index > 0 && chorus[index - 1] == chorus[index]) {
+    fun DrawScope.frame() {
+        val w = size.width
+        val h = size.height
+        val index = active.coerceIn(0, max(0, lines.lastIndex))
+        val line = lines.getOrNull(index)
+        val started = line != null && now >= line.timeMs
+        val first = if (line != null) sectionStart(index) else 0
+        val since = lines.getOrNull(first)?.timeMs ?: 0L
+        val inChorus = started && chorus[index]
+        val wasChorus = first > 0 && chorus[first - 1]
+        // 0 is the torn cover of the verses, 1 the giant poster of the choruses.
+        val change = if (moving) easeInOut(progress(since, 900f)) else 1f
+        val m = when { inChorus -> if (wasChorus) 1f else change; started && wasChorus -> 1f - change; else -> 0f }
+        val chorusFirst = when { inChorus -> first; wasChorus -> sectionStart(first - 1); else -> -1 }
+        val finale = chorusFirst > 0 && (chorusFirst + 1 until lines.size).none { chorus[it] && !chorus[it - 1] } &&
+            (0 until chorusFirst).any { chorus[it] }
+
+        // The last second and a half before a chorus: the cover trembles and its scars light up.
+        var next = index + 1
+        while (next < lines.size && chorus[next] == chorus[index]) next++
+        val build = if (!inChorus && started && next < lines.size && moving) clamp(1f - (lines[next].timeMs - now) / 1_600f) else 0f
+        val glow = if (inChorus) 1f - m else build
+
+        // Silences and the end of the song make room for the cover.
+        val nextAt = lines.getOrNull(index + 1)?.timeMs ?: end
+        val quiet = started && line != null && line.text.isBlank() && nextAt - line.timeMs >= 2_000L
+        val silence = if (quiet) easeInOut(progress(line!!.timeMs, 700f)) * clamp((nextAt - now) / 700f) else 0f
+        val ending = if (line != null) easeInOut(progress(end, 900f)) else 0f
+        val calm = max(silence, ending)
+
+        wallpaper(art.wall, 1.04f + if (moving) .02f * sin(now / 2600f) else 0f)
+        val beat = if (moving) abs(sin(now / 159f)) * (.25f + energy) else 0f
+        if (m > 0f) {
+            wallpaper(art.party, 1.03f + beat * .02f, m)
+            drawRect(Ink.copy(alpha = .28f * m))
+        }
+        if (finale) prideWall(lines[chorusFirst].timeMs, m)
+        if (!quiet && ending == 0f && started) people(index, 1f - m)
+
+        repairedCover(m, glow, calm, ending, finale, beat)
+
+        if (m > 0f) burst(lines[chorusFirst].timeMs, m, variant(chorusFirst))
+        if (silence > 0f) stickerTitle(line!!.timeMs, silence)
+        if (ending > 0f) piece(art.stickers[8], Offset(w * .72f, h * .46f + w * .22f), w * .3f, -8f,
+            grow = 2.4f - 1.4f * easeOut(progress(end + 900L, 350f)), alpha = progress(end + 900L, 200f))
+
+        if (!started || ending > 0f) return
+        // The finished words are torn off and fall while the new ones arrive, whatever the change.
+        val gone = progress(line!!.timeMs, 320f)
+        if (gone < 1f && index > 0 && lines[index - 1].text.isNotBlank()) {
             val old = variant(index - 1)
-            translate(top = easeOut(gone) * gone * size.height * .5f) {
-                if (chorus[index]) chorusWords(index - 1, old, 1f - gone, gone * 14f)
+            translate(top = easeOut(gone) * gone * h * .5f) {
+                if (chorus[index - 1]) chorusWords(index - 1, old, 1f - gone, gone * 14f)
                 else verseWords(index - 1, old, 1f - gone, gone * 14f)
+            }
+        }
+        if (inChorus) chorusWords(index, variant(index), 1f, 0f) else verseWords(index, variant(index), 1f, 0f)
+    }
+
+    /** The star of the show: torn pieces that come home, then unfold into a poster. */
+    private fun DrawScope.repairedCover(m: Float, glow: Float, calm: Float, ending: Float, finale: Boolean, beat: Float) {
+        val w = size.width
+        val h = size.height
+        val side = w * (.56f + .14f * calm)
+        val restY = h * (.57f - .22f * calm + .11f * ending)
+        val breathe = if (moving) sin(now / 900f) * h * .004f else 0f
+        // It unfolds sideways first, then downwards.
+        val wide = easeInOut(clamp(m / .6f))
+        val long = easeInOut(clamp((m - .4f) / .6f))
+        val width = side + (w * (if (finale) .8f else .93f) - side) * wide
+        val height = side + (h * (if (finale) .6f else .68f) - side) * long
+        val cx = w / 2
+        val cy = restY + (h * .52f - restY) * long + breathe * (1f - m)
+        val left = cx - width / 2
+        val top = cy - height / 2
+        val shake = if (moving) sin(now / 38f) * 1.3f * glow * (1f - m) else 0f
+
+        rotate(shake, Offset(cx, cy)) {
+            if (m > 0f) {
+                drawRect(Color.Black, Offset(left + w * .025f, top + w * .03f), Size(width, height), alpha = .45f * m)
+                cropped(cover, left, top, width, height)
+                drawRect(Ink, Offset(left, top), Size(width, height), alpha = .55f * m)
+                // Folds are deepest in the middle of the movement.
+                val fold = sin(m * PI.toFloat()) * .5f + .12f * m
+                for (i in 1..2) {
+                    val x = left + width * i / 3
+                    val y = top + height * i / 3
+                    drawRect(Color.Black, Offset(x - w * .012f, top), Size(w * .012f, height), alpha = fold)
+                    drawRect(Color.White, Offset(x, top), Size(w * .008f, height), alpha = fold * .7f)
+                    drawRect(Color.Black, Offset(left, y - w * .012f), Size(width, w * .012f), alpha = fold)
+                    drawRect(Color.White, Offset(left, y), Size(width, w * .008f), alpha = fold * .7f)
+                }
+                Spray.forEachIndexed { i, color ->
+                    val out = w * .009f * (i + 1)
+                    drawRect(color, Offset(left - out, top - out), Size(width + out * 2, height + out * 2),
+                        alpha = m * (.55f + .3f * beat.coerceAtMost(1f)), style = Stroke(w * .009f))
+                }
+                // The scars stretch with the paper and fade into it.
+                outlines.forEachIndexed { i, points ->
+                    drawPath(outline(points, left, top, width, height), Spray[i % Spray.size], alpha = 1f - m, style = Stroke(w * .012f))
+                }
+                if (m < 1f) outlines.indices.forEach { tape(it, left + width * middle(it).x, top + height * middle(it).y, side, 1f - m) }
+            } else {
+                outlines.forEachIndexed { i, points ->
+                    val p = homeward(plan[i], now, moving)
+                    val away = 1f - p
+                    val mid = middle(i)
+                    val random = Random(i * 41 + 3)
+                    val drift = if (moving) Offset(sin(now / 1100f + i) * w * .012f, cos(now / 900f + i * 2) * w * .014f) else Offset.Zero
+                    val home = Offset(left + width * mid.x, top + height * mid.y)
+                    val lost = Offset(w * Lost[i].x, h * Lost[i].y) + drift
+                    val at = home + (lost - home) * away
+                    translate(at.x - home.x, at.y - home.y) {
+                        rotate((random.nextFloat() - .5f) * 100f * away, home) {
+                            scale(1f - .42f * away.coerceIn(0f, 1f), 1f - .42f * away.coerceIn(0f, 1f), home) {
+                                val path = outline(points, left, top, width, height)
+                                translate(w * .012f, w * .018f) { drawPath(path, Color.Black, alpha = .35f * away.coerceIn(0f, 1f)) }
+                                clipPath(path) { cropped(cover, left, top, width, height, .55f + .45f * clamp(p)) }
+                                drawPath(path, Color.White, alpha = .7f, style = Stroke(w * .006f))
+                                if (glow > 0f) drawPath(path, Spray[i % Spray.size], alpha = glow, style = Stroke(w * .014f))
+                            }
+                        }
+                    }
+                }
+                outlines.indices.forEach {
+                    if (homeward(plan[it], now, moving) > .97f) {
+                        val taped = plan[it].lastOrNull { move -> move.time <= now }?.time ?: 0L
+                        val press = progress(taped + FLIGHT, 220f)
+                        tape(it, left + width * middle(it).x, top + height * middle(it).y, side, press)
+                    }
+                }
             }
         }
     }
 
-    private fun DrawScope.verseWorld(index: Int, variant: Int) {
+    private fun middle(piece: Int) = Offset((piece % 3 + .5f) / 3f, (piece / 3 + .5f) / 3f)
+
+    /** A rainbow tape across one scar of the piece. The middle piece holds by the others. */
+    private fun DrawScope.tape(piece: Int, x: Float, y: Float, side: Float, alpha: Float) {
+        if (piece == 4 || alpha <= 0f) return
+        val dx = (piece % 3 - 1) * side / 6f
+        val dy = (piece / 3 - 1) * side / 6f
+        piece(art.tapes[1], Offset(x - dx, y - dy), side * .2f, if (piece % 2 == 0) 38f else -42f,
+            grow = 1.7f - .7f * easeOut(alpha), alpha = alpha)
+    }
+
+    /** The cut-out people of the verses slide away when the poster opens, and come back after. */
+    private fun DrawScope.people(index: Int, presence: Float) {
+        if (presence <= 0f || chorus[index]) return
         val w = size.width
         val h = size.height
-        val start = lines[index].timeMs
-        val drift = if (moving) 1.04f + .02f * sin(now / 2600f) else 1.04f
-        wallpaper(art.wall, drift)
-        // The cut-out person: swapped with a sideways slap, then breathing.
         val who = (index / 2) % art.people.size
-        val entry = progress(lines[index - index % 2].timeMs, 480f)
+        val entry = progress(lines[index - index % 2].timeMs, 520f)
         val side = if (who % 2 == 0) -1f else 1f
         val person = art.people[who]
-        val tall = h * (if (variant == 2) .47f else .36f)
+        val tall = h * (if (variant(index) == 2) .36f else .3f)
         val wide = tall * person.width / person.height
-        val centre = w * (if (variant == 2) .5f + side * .22f else .5f + side * .24f)
-        val x = centre + side * (1f - overshoot(entry)) * w * .8f
+        val x = w * (.5f + side * .34f) + side * (1f - overshoot(entry)) * w * .5f
         val bounce = if (moving) abs(sin(now / 250f)) * h * .006f * (.3f + energy) else 0f
-        val pivot = Offset(x, h)
-        rotate(side * (1f - entry) * 14f + jitter(who) * 1.6f, pivot) {
-            picture(person, x - wide / 2, h - tall * .98f - bounce, wide, tall)
+        rotate(side * (1f - entry) * 14f + jitter(who) * 1.6f, Offset(x, h)) {
+            picture(person, x - wide / 2, h - tall * .97f - bounce + (1f - presence) * tall, wide, tall, presence)
         }
-        // A sticker slapped on the other side at each new line.
-        val slap = progress(start, 300f)
-        val sticker = art.stickers[(index * 5 + 1) % art.stickers.size]
-        piece(sticker, Offset(w * (.5f - side * .27f), h * .8f), w * .26f, side * 9f + jitter(index) * 5f,
-            grow = if (slap < 1f) 2.2f - 1.2f * easeOut(slap) else 1f, alpha = slap * 3f)
-        verseWords(index, variant, 1f, 0f)
+    }
+
+    /** Stickers burst out of the cover, then fall around the words, never over them. */
+    private fun DrawScope.burst(since: Long, m: Float, variant: Int) {
+        val w = size.width
+        val h = size.height
+        clipRect(left = w * .08f, top = h * .34f, right = w * .92f, bottom = h * .66f, clipOp = ClipOp.Difference) {
+            val random = Random(77)
+            repeat(if (variant == 1) 18 else 10) {
+                val fall = if (moving) (random.nextFloat() + (now - since) / 1000f * (.05f + random.nextFloat() * .07f)) % 1f else random.nextFloat()
+                val spot = Offset(random.nextFloat() * w, fall * h * 1.2f - h * .1f)
+                val out = easeOut(progress(since + 350L + it * 25L, 700f))
+                val at = center + (spot - center) * out
+                val spin = random.nextFloat() * 360f + if (moving) now / 14f * (if (it % 2 == 0) 1 else -1) else 0f
+                // A sticker fades at both ends of its fall instead of jumping back to the top.
+                val seen = clamp(min(fall, 1f - fall) * 10f)
+                piece(art.stickers[it % art.stickers.size], at, w * (.1f + random.nextFloat() * .07f), spin,
+                    grow = .3f + .7f * out, alpha = m * out * seen)
+            }
+        }
+    }
+
+    /** Last chorus: hundreds of little posters cover the wall, spreading from the cover outwards. */
+    private fun DrawScope.prideWall(since: Long, m: Float) {
+        val w = size.width
+        val h = size.height
+        val cell = w / 9f
+        val rows = (h / cell).toInt() + 1
+        val random = Random(2024)
+        for (r in 0 until rows) for (c in 0 until 9) {
+            val at = Offset((c + .5f) * cell, (r + .5f) * cell)
+            val turn = (random.nextFloat() - .5f) * 16f
+            val color = Spray[random.nextInt(Spray.size)]
+            val reach = (at - center).getDistance() / hypot(w, h)
+            val pop = progress(since + 500L + (reach * 3_200L).toLong(), 320f)
+            if (pop <= 0f) continue
+            val side = cell * .9f * overshoot(pop)
+            rotate(turn, at) {
+                drawRect(Color.White, at - Offset(side / 2, side / 2), Size(side, side), alpha = m)
+                drawRect(color, at - Offset(side * .42f, side * .42f), Size(side * .84f, side * .84f), alpha = m)
+            }
+        }
+    }
+
+    /** During a silence the stickers fly in and write the title. */
+    private fun DrawScope.stickerTitle(since: Long, presence: Float) {
+        val w = size.width
+        val h = size.height
+        val points = letters.getOrPut("${w.toInt()}x${h.toInt()}") {
+            val all = constellation(title, w, h * .7f).flatten()
+            val every = max(1, all.size / 90)
+            all.filterIndexed { i, _ -> i % every == 0 }
+        }
+        points.forEachIndexed { i, point ->
+            val random = Random(i * 7 + 1)
+            val from = Offset(random.nextFloat() * w, if (i % 2 == 0) -w * .1f else h + w * .1f)
+            val fly = overshoot(progress(since + 200L + i * 9L, 800f))
+            val at = from + (point - from) * fly
+            piece(art.stickers[i % art.stickers.size], at, w * .042f, (1f - fly) * 200f + jitter(i) * 10f, alpha = presence)
+        }
     }
 
     private fun DrawScope.verseWords(index: Int, variant: Int, alpha: Float, tilt: Float) {
@@ -237,7 +509,7 @@ private class Zine(
         paint.textAlign = Paint.Align.LEFT
         val page = page(lines, index, paint, w * .8f, w * (if (variant == 1) .072f else .088f), if (variant == 1) .6f else .55f)
         val step = page.size * 1.75f
-        val top = h * .36f - (page.rows - 1) * step / 2
+        val top = h * .29f - (page.rows - 1) * step / 2
         val newest = page.words.indexOfLast { now >= it.start }
         val lineStart = lines[index].timeMs
         if (variant == 1) {
@@ -304,26 +576,6 @@ private class Zine(
         }
     }
 
-    private fun DrawScope.chorusWorld(index: Int, since: Long, variant: Int) {
-        val w = size.width
-        val h = size.height
-        val beat = if (moving) abs(sin(now / 159f)) * (.25f + energy) else 0f
-        wallpaper(art.party, 1.03f + beat * .025f)
-        drawRect(Ink.copy(alpha = .28f))
-        // Stickers fall around the words, never over them: more of them for the party.
-        clipRect(left = w * .05f, top = h * .3f, right = w * .95f, bottom = h * .68f, clipOp = ClipOp.Difference) {
-            val random = Random(77)
-            repeat(if (variant == 1) 18 else 10) {
-                val fall = if (moving) (random.nextFloat() + now / 1000f * (.07f + random.nextFloat() * .09f)) % 1f else random.nextFloat()
-                val x = random.nextFloat() * w
-                val spin = random.nextFloat() * 360f + if (moving) now / 14f * (if (it % 2 == 0) 1 else -1) else 0f
-                piece(art.stickers[it % art.stickers.size], Offset(x, fall * h * 1.2f - h * .1f), w * (.1f + random.nextFloat() * .07f), spin,
-                    alpha = progress(since, 500f))
-            }
-        }
-        chorusWords(index, variant, 1f, 0f)
-    }
-
     private fun DrawScope.chorusWords(index: Int, variant: Int, alpha: Float, tilt: Float) {
         val w = size.width
         val h = size.height
@@ -383,123 +635,37 @@ private class Zine(
         }
     }
 
-    /** The wall is ripped down the middle; both halves fall away on the chorus. */
-    fun DrawScope.tear(index: Int, q: Float) {
-        val w = size.width
-        val h = size.height
-        val crack = clamp(q / .32f)
-        val fall = clamp((q - .32f) / .68f)
-        val random = Random(5)
-        val seam = List(17) { Offset(w / 2 + (random.nextFloat() - .5f) * w * .07f, h * it / 16f) }
-        val strip = w * .15f
-        translate(top = 0f) {
-            scale(1.18f - .18f * easeOut(fall), 1.18f - .18f * easeOut(fall), center) { world(index, leaving = false) }
-        }
-        for (side in listOf(-1f, 1f)) {
-            val half = Path().apply {
-                val edge = if (side < 0) 0f else w
-                moveTo(edge, 0f)
-                seam.forEach { lineTo(it.x, it.y) }
-                lineTo(edge, h)
-                close()
-            }
-            val away = fall * fall
-            // Small jolt while the crack runs down, then the fall.
-            val jolt = if (fall <= 0f) sin(crack * 40f) * w * .006f else 0f
-            translate(side * (away * w * .85f + easeOut(fall) * w * .04f) + jolt, away * h * .12f) {
-                rotate(side * away * 16f, Offset(w / 2, h)) {
-                    clipPath(half) { world(index - 1, leaving = false) }
-                    clipRect(left = if (side < 0) 0f else w / 2, top = 0f, right = if (side < 0) w / 2 else w, bottom = h * crack) {
-                        picture(art.tear, w / 2 - strip / 2, -h * .01f, strip, h * 1.02f)
-                    }
-                }
-            }
-        }
-    }
-
-    /** The old wall is crushed into a ball and thrown away. */
-    fun DrawScope.crumple(index: Int, q: Float) {
-        val w = size.width
-        val h = size.height
-        world(index, leaving = false)
-        val crush = easeInOut(clamp(q / .6f))
-        val away = clamp((q - .6f) / .4f)
-        val random = Random((q * 12).toInt() + 3)
-        val points = List(14) {
-            val angle = it * 2f * PI.toFloat() / 14
-            val reach = hypot(w, h) * .62f * (1f - crush) + w * .2f * crush * (.7f + random.nextFloat() * .6f)
-            center + Offset(cos(angle) * reach, sin(angle) * reach)
-        }
-        val ball = Path().apply {
-            moveTo(points[0].x, points[0].y)
-            points.drop(1).forEach { lineTo(it.x, it.y) }
-            close()
-        }
-        translate(away * w * .9f, -away * away * h * .9f) {
-            rotate(crush * 40f + away * 260f, center) {
-                clipPath(ball) {
-                    scale(1f - crush * .55f, 1f - crush * .55f, center) { world(index - 1, leaving = false) }
-                    // Creases grow as the paper folds.
-                    points.forEachIndexed { i, p ->
-                        drawLine(if (i % 2 == 0) Color.White else Color.Black, center, p, w * .012f, alpha = crush * .55f)
-                    }
-                }
-                drawPath(ball, Color.White, alpha = crush, style = Stroke(w * .012f))
-            }
-        }
-    }
-
-    /** A new sheet is slapped over the party, from above, and bounces. */
-    fun DrawScope.sheet(index: Int, q: Float) {
-        val w = size.width
-        val h = size.height
-        val land = clamp(q / .72f)
-        val after = clamp((q - .72f) / .28f)
-        val shake = sin(after * 30f) * (1f - after) * h * .008f * if (land >= 1f) 1f else 0f
-        translate(top = shake) { world(index - 1, leaving = false) }
-        drawRect(Color.Black, alpha = .5f * land)
-        val drop = -(1f - land * land) * h * 1.08f
-        translate(top = drop + shake) {
-            rotate((1f - land) * -9f, Offset(w / 2, h / 2)) {
-                drawRect(Color.Black, Offset(-w * .02f, h * .02f), Size(w * 1.04f, h), alpha = .45f)
-                clipRect { world(index, leaving = false) }
-                // Two strips of tape press the corners once it has landed.
-                val press = easeOut(after)
-                if (land >= 1f) for (side in 0..1) piece(art.tapes[side + 1], Offset(w * (.08f + .84f * side), h * .12f), w * .3f,
-                    if (side == 0) -42f else 42f, grow = 1.6f - .6f * press, alpha = press)
-            }
-        }
-    }
 }
 
-/** Survivor, "Fanzine de la fierté": a wall of cut paper, torn open for every chorus. */
+/** Survivor, "Recollés, debout": the torn cover is repaired by the song, then unfolds into a pride poster. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-internal fun SurvivorScene(title: String, artist: String, lines: List<LyricLine>, active: Int, now: Long, onReveal: () -> Unit) {
+internal fun SurvivorScene(artwork: String, title: String, artist: String, lines: List<LyricLine>, active: Int, now: Long, onReveal: () -> Unit) {
     DisposableEffect(Unit) { angelImmersive = true; onDispose { angelImmersive = false } }
     val effects = LocalEffects.current
     val art = rememberZineArt()
+    val context = LocalContext.current
+    val loaded by produceState<ImageBitmap?>(null, artwork) {
+        value = null
+        if (artwork.isNotEmpty()) {
+            val result = context.imageLoader.execute(ImageRequest.Builder(context).data(artwork).size(800).allowHardware(false).build())
+            value = ((result as? SuccessResult)?.drawable as? BitmapDrawable)?.bitmap?.asImageBitmap()
+        }
+    }
     val chorus = remember(lines) { BooleanArray(lines.size) { isChorus(lines, it) } }
+    val end = remember(lines) { lines.lastOrNull()?.let { it.endMs ?: (it.timeMs + 5_000L) } ?: 0L }
+    val plan = remember(lines) { repairPlan(LongArray(lines.size) { lines[it].timeMs }, chorus, end) }
+    val outlines = remember { tornOutlines() }
+    val letters = remember(title) { mutableMapOf<String, List<Offset>>() }
     val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG) }
     val line = lines.getOrNull(active)
     val energy = if (effects) AudioTap.energy else 0f
     Box(Modifier.fillMaxSize().testTag("immersive_lyrics").semantics { contentDescription = line?.text.orEmpty() }
         .clickable(onClick = onReveal)) {
         Canvas(Modifier.fillMaxSize()) {
-            val zine = Zine(art, lines, chorus, now, energy, effects, paint)
-            val cut = zineCut(chorus, active)
-            val length = when (cut) { ZineCut.TEAR -> 800f; ZineCut.CRUMPLE -> 850f; ZineCut.SHEET -> 650f; ZineCut.NONE -> 1f }
-            val q = if (effects && cut != ZineCut.NONE && line != null) clamp((now - line.timeMs) / length) else 1f
-            clipRect {
-                with(zine) {
-                    when {
-                        q >= 1f -> world(active)
-                        cut == ZineCut.TEAR -> tear(active, q)
-                        cut == ZineCut.CRUMPLE -> crumple(active, q)
-                        else -> sheet(active, q)
-                    }
-                }
-            }
+            // Without a cover, the rainbow wall takes its place.
+            val zine = Zine(art, loaded ?: art.party, lines, chorus, plan, outlines, title, letters, end, active, now, energy, effects, paint)
+            clipRect { with(zine) { frame() } }
         }
         val card = RoundedCornerShape(4.dp)
         Column(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp, start = 24.dp, end = 24.dp)
