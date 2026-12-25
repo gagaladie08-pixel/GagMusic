@@ -2,6 +2,9 @@
 package com.gagmusic.app.ui.screens
 
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -74,9 +77,9 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
     val insights = LocalStatsInsights.current
     var periodName by rememberSaveable { mutableStateOf(preferences.getString("artist_period", PlayPeriod.ALL.name) ?: PlayPeriod.ALL.name) }
     val period = PlayPeriod.entries.firstOrNull { it.name == periodName } ?: PlayPeriod.ALL
-    val artistPlays = remember(artistList, insights, period, counts) {
+    val artistPlays = remember(artistList, insights, period, counts, sort) {
         artistList.associate { group ->
-            group.id to (insights?.artistPlays(group.name, period) ?: group.tracks.sumOf { counts.getOrDefault(it.id, 0) })
+            group.id to (insights?.artistPlays(group.name, if (sort == CatalogSort.MOST_PLAYS) period else PlayPeriod.ALL) ?: group.tracks.sumOf { counts.getOrDefault(it.id, 0) })
         }
     }
     val artistResults = remember(artistList, sort, query, artistPlays) {
@@ -104,6 +107,20 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
     // otherwise look for a common supertype that has no tracks.
     val indexTracks: List<Track> = if (artists) artistResults.flatMap { it.tracks } else albumResults.flatMap { it.tracks }
 
+    // Each of the five header buttons wears the theme's silhouette, like the player's.
+    val chrome = Modifier.size(44.dp).padding(4.dp).themedFrame()
+
+    Box(Modifier.fillMaxSize()) {
+    if (artists) {
+        // The artist of the week, endlessly taken apart and rebuilt behind the index.
+        val weekImage = com.novastats.app.ui.screens.rememberArtistOfTheWeekImage { name ->
+            tracks.firstOrNull { it.artist.equals(name, ignoreCase = true) }?.artwork
+        }
+        if (weekImage != null) {
+            PuzzleBackdrop(weekImage, playing = true, modifier = Modifier.matchParentSize(), calm = true)
+            Box(Modifier.matchParentSize().background(LocalUniverse.current.background.copy(alpha = .65f)))
+        }
+    }
     Column(Modifier.fillMaxSize().testTag("catalog_page")) {
         // The frame the zoning draws: the title on its own line, the figures on the next one,
         // a full-width rule, then the rows. The play and shuffle icons act on the whole index.
@@ -125,12 +142,13 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
                     onShuffle = { vm.play(indexTracks, shuffled = true) },
                     playTag = "catalog_play",
                     shuffleTag = "catalog_shuffle",
+                    buttonModifier = chrome,
                 )
-                IconButton({ searching = !searching }, Modifier.testTag("catalog_search")) {
+                IconButton({ searching = !searching }, chrome.testTag("catalog_search")) {
                     Icon(Icons.Outlined.Search, "Rechercher")
                 }
                 Box {
-                    IconButton({ sortOpen = true }, Modifier.testTag("catalog_sort")) {
+                    IconButton({ sortOpen = true }, chrome.testTag("catalog_sort")) {
                         Icon(Icons.Outlined.Sort, if (artists) "Trier par nom, titres ou écoutes" else "Trier par nom ou nombre de titres")
                     }
                     DropdownMenu(sortOpen, { sortOpen = false }) {
@@ -148,7 +166,7 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
                 IconButton({
                     columns = GridView.next(columns)
                     preferences.edit().putInt("catalog_columns_$preferenceKey", columns).apply()
-                }, Modifier.testTag("catalog_view_toggle")) {
+                }, chrome.testTag("catalog_view_toggle")) {
                     // The icon says what comes next, not what is on screen: a grid for the
                     // first step, a list once the last column count is reached.
                     Icon(
@@ -186,9 +204,9 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
             color = LocalUniverse.current.text.copy(alpha = .8f),
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 3.dp).testTag("catalog_figures"),
         )
-        if (artists && insights != null) PeriodChips(period, {
+        if (artists && insights != null && sort == CatalogSort.MOST_PLAYS) PeriodChips(period, {
             periodName = it.name; preferences.edit().putString("artist_period", it.name).apply()
-        }, Modifier.padding(horizontal = 20.dp).testTag("artist_period"))
+        }, Modifier.padding(horizontal = 20.dp).testTag("artist_period"), fill = true)
         HorizontalDivider(color = LocalUniverse.current.primary.copy(alpha = .22f))
         if (searching) SearchField(query, { query = it; selected = emptySet() }, if (artists) "Nom de l’artiste" else "Album, édition ou artiste")
         if (selected.isNotEmpty()) Row(
@@ -264,7 +282,11 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
                         ArtistGridCard(
                             name = group.name,
                             portrait = insights?.photo(group.name),
-                            badge = compactCount(if (badgeCountsPlays) plays else group.tracks.size),
+                            // The figure says what it counts: "999 écoutes", "20 titres".
+                            badge = (if (badgeCountsPlays) plays else group.tracks.size).let { figure ->
+                                val word = if (badgeCountsPlays) "écoute" else "titre"
+                                "${compactCount(figure)} $word${if (figure > 1) "s" else ""}"
+                            },
                             badgeLabel = if (badgeCountsPlays) plural(plays, "écoute") else plural(group.tracks.size, "titre"),
                             circle = cell,
                             gutter = gutter,
@@ -294,6 +316,7 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
             }
         }
     }
+    }
 
     if (grouping) GroupEditionsDialog(selectedAlbums, { grouping = false }) { original ->
         vm.groupEditions(selectedAlbums.flatMap { it.editions }.map { it.id }.toSet(), original) { id -> grouping = false; selected = emptySet(); onAlbum(id) }
@@ -304,7 +327,6 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
 @Composable
 fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: MainViewModel, actions: TrackActions, onBack: () -> Unit, onAlbum: (String) -> Unit, onLibrary: () -> Unit, onPortrait: () -> Unit, onBiography: () -> Unit, onPhotos: () -> Unit, allAlbums: List<AlbumGroup>) {
     val note = artistNote(group, data)
-    val automatic by vm.automaticArtists.state.collectAsStateWithLifecycle()
     val universe = LocalUniverse.current
     val list = rememberLazyListState()
     val density = androidx.compose.ui.platform.LocalDensity.current
@@ -330,7 +352,19 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
         if (picked.isEmpty()) grouping = false
     }
 
-    val catalog = remember(group, allAlbums) { artistCatalog(group, allAlbums) }
+    // Releases the reader sent to "Participations" by hand, for when the files lack an album artist.
+    fun movedKey(id: String) = "participation:${group.name.normalized()}:$id"
+    val catalog = remember(group, allAlbums, data.catalog) {
+        val found = artistCatalog(group, allAlbums)
+        val (moved, kept) = found.releases.partition { movedKey(it.id) in data.catalog.kinds }
+        found.copy(
+            albums = found.albums.filter { it in kept },
+            singles = found.singles.filter { it in kept },
+            participations = (found.participations + moved).sortedBy { it.name.normalized() },
+        )
+    }
+    var releaseView by remember(group.id) { mutableStateOf(ReleaseView.RELEASES) }
+    var classifying by remember(group.id) { mutableStateOf<AlbumGroup?>(null) }
     // Five releases can legitimately share one title (a single, an EP, a deluxe edition). When
     // they do, the year and the number of titles are what tells them apart, so those cards put
     // them first and in full strength instead of leaving them grey at the end of the line.
@@ -388,7 +422,22 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
     val heightTrim = with(density) { (-topBarOffset.floatValue).toDp() }
     val sectionNumberFormat: (Int) -> String = { if (it == 1) "1 titre" else "$it titres" }
 
+    val chrome = Modifier.size(44.dp).padding(4.dp).themedFrame()
+    val backdrop = insights?.photo(group.name) ?: group.tracks.firstOrNull { it.artwork.isNotBlank() }?.artwork
+    // On the artist's own page a row only names the other artists of a shared title.
+    val featured = remember(group, data.catalog) {
+        val own = group.name.normalized()
+        artistGroups(group.tracks, data.catalog).filter { it.name.normalized() != own }
+            .flatMap { other -> other.tracks.map { it.id to other.name } }
+            .groupBy({ it.first }, { it.second })
+    }
+
     Box(Modifier.fillMaxSize()) {
+        if (!backdrop.isNullOrBlank()) {
+            // Paused while the Top 10 covers the page, so only one puzzle runs at a time.
+            PuzzleBackdrop(backdrop, playing = !topOpen, modifier = Modifier.matchParentSize(), calm = true)
+            Box(Modifier.matchParentSize().background(universe.background.copy(alpha = .65f)))
+        }
         LazyColumn(
             Modifier.fillMaxSize().nestedScroll(heroScroll).testTag("artist_page"),
             state = list,
@@ -400,7 +449,6 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
                 ArtistHero(
                     name = group.name, portrait = insights?.photo(group.name), stats = facts, collapse = collapse,
                     onBack = onBack, onMenu = { menu = true },
-                    caption = if (!hasBiography) "Sans biographie · vos textes restent hors ligne" else null,
                     heightTrim = heightTrim,
                 )
             }
@@ -414,12 +462,13 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
                             onShuffle = { vm.play(group.tracks, shuffled = true) },
                             playTag = "artist_play",
                             shuffleTag = "artist_shuffle",
+                            buttonModifier = chrome,
                         )
-                        IconButton({ vm.next(group.tracks) }, Modifier.size(44.dp).testTag("artist_play_next")) {
+                        IconButton({ vm.next(group.tracks) }, chrome.testTag("artist_play_next")) {
                             Icon(Icons.Outlined.QueueMusic, "Lire ensuite", Modifier.size(21.dp))
                         }
                         Spacer(Modifier.weight(1f))
-                        IconButton({ menu = true }, Modifier.size(44.dp)) { Icon(Icons.Outlined.MoreVert, "Actions de l’artiste") }
+                        IconButton({ menu = true }, chrome) { Icon(Icons.Outlined.MoreVert, "Actions de l’artiste") }
                     }
                     if (group.ambiguousMbid) Text(
                         "Plusieurs identifiants MusicBrainz dans vos tags (${group.ids.size}). La biographie et le portrait suivent le plus fréquent ; vérifiez-les avant de les garder.",
@@ -431,7 +480,7 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
             }
             // The selection bar lives in the sticky area's shadow, above the biography: while
             // releases are picked, the numbers that identify them stay visible.
-                    item(key = "biography") {
+            if (hasBiography) item(key = "biography") {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -443,11 +492,10 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
                                 modifier = Modifier.testTag("artist_years"),
                             )
                         }
-                        if (hasBiography) TextButton({ biographyOpen = !biographyOpen }) {
+                        TextButton({ biographyOpen = !biographyOpen }) {
                             Text(if (biographyOpen) "Réduire" else "Lire la suite")
                         }
                     }
-                    if (hasBiography) {
                         val short = note.biography.length <= 220
                         Text(
                             note.biography,
@@ -472,37 +520,30 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
                                 Text("Modifier")
                             }
                         }
-                    } else {
-                        Text(
-                            "Aucune biographie pour l’instant. Votre texte reste sur ce téléphone ; la recherche en ligne ne part que si vous la demandez.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = universe.text.copy(alpha = .65f),
-                        )
-                        Row {
-                            TextButton({ editing = true }, Modifier.testTag("artist_write_bio")) {
-                                Icon(Icons.Outlined.EditNote, null, Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Ajouter une biographie")
-                            }
-                            TextButton(onBiography) { Icon(Icons.Outlined.Search, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Chercher en ligne") }
-                        }
-                        automatic[group.id]?.let { status ->
-                            if (status.loading) LinearProgressIndicator(Modifier.fillMaxWidth().testTag("automatic_artist_loading"))
-                            if (biographyOpen && status.note.isNotBlank()) Text(status.note, style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
                 }
             }
-            // One row, one reading: albums, then singles, then participations, left to right.
+            // One row: the artist's own records, or their participations.
             // Three stacked blocks asked the eye to jump; a strip lets it sweep, and the card
             // already carries its kind, its year and its title count.
-            if (catalog.releases.isNotEmpty()) {
+            if (catalog.releases.isNotEmpty() || catalog.participations.isNotEmpty()) {
                 item(key = "releases_row") {
+                    // Sorties → Participations → Singles → Sorties; an empty view is skipped.
+                    val views = ReleaseView.entries.filter { view ->
+                        when (view) {
+                            ReleaseView.RELEASES -> catalog.albums
+                            ReleaseView.PARTICIPATIONS -> catalog.participations
+                            ReleaseView.SINGLES -> catalog.singles
+                        }.isNotEmpty()
+                    }
+                    val view = releaseView.takeIf { it in views } ?: views.first()
+                    val others = view == ReleaseView.PARTICIPATIONS
                     Column(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp)) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                "Sorties",
-                                style = MaterialTheme.typography.titleLarge,
+                                view.label,
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
                             if (picked.isNotEmpty()) {
@@ -514,10 +555,21 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
                                 IconButton({ picked = emptySet(); grouping = false }, Modifier.testTag("artist_pick_close")) {
                                     Icon(Icons.Outlined.Close, "Terminer la sélection")
                                 }
-                            } else if (hasTop) TextButton({ topOpen = true }, Modifier.testTag("artist_top_button")) {
-                                Icon(Icons.Outlined.TrendingUp, null, Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Top 10")
+                            } else {
+                                val frame = Modifier.padding(start = 8.dp, top = 6.dp, bottom = 6.dp).height(36.dp).themedFrame()
+                                val inner = PaddingValues(horizontal = 10.dp)
+                                if (views.size > 1) {
+                                    // The button names the view it leads to.
+                                    val next = views[(views.indexOf(view) + 1) % views.size]
+                                    TextButton({ releaseView = next }, frame.testTag("artist_participations_button"), contentPadding = inner) {
+                                        Text(next.label, maxLines = 1)
+                                    }
+                                }
+                                if (hasTop) TextButton({ topOpen = true }, frame.testTag("artist_top_button"), contentPadding = inner) {
+                                    Icon(Icons.Outlined.TrendingUp, null, Modifier.size(18.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Top 10", maxLines = 1)
+                                }
                             }
                         }
                         LazyRow(
@@ -525,20 +577,40 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.testTag("artist_releases_row"),
                         ) {
-                            items(catalog.albums, key = { "album:${it.id}" }) { album ->
+                            items(if (view == ReleaseView.RELEASES) catalog.albums else emptyList(), key = { "album:${it.id}" }) { album ->
                                 ReleaseCard(album, onAlbum, { vm.play(album.tracks) }, { vm.next(album.tracks) },
                                     repeated = album.name.normalized() in repeatedNames,
-                                    picked = album.id in picked, onPick = { pick(album) }, onRename = { renaming = album })
+                                    picked = album.id in picked, onPick = { pick(album) }, onRename = { renaming = album },
+                                    onClassify = { classifying = album },
+                                    moved = movedKey(album.id) in data.catalog.kinds,
+                                    onMove = if (!others || movedKey(album.id) in data.catalog.kinds) {
+                                        { vm.moveToParticipations(movedKey(album.id), movedKey(album.id) !in data.catalog.kinds) }
+                                    } else null)
                             }
-                            items(catalog.singles, key = { "single:${it.id}" }) { album ->
+                            items(if (view == ReleaseView.SINGLES) catalog.singles else emptyList(), key = { "single:${it.id}" }) { album ->
                                 ReleaseCard(album, onAlbum, { vm.play(album.tracks) }, { vm.next(album.tracks) },
                                     repeated = album.name.normalized() in repeatedNames,
-                                    picked = album.id in picked, onPick = { pick(album) }, onRename = { renaming = album })
+                                    picked = album.id in picked, onPick = { pick(album) }, onRename = { renaming = album },
+                                    onClassify = { classifying = album },
+                                    moved = movedKey(album.id) in data.catalog.kinds,
+                                    onMove = if (!others || movedKey(album.id) in data.catalog.kinds) {
+                                        { vm.moveToParticipations(movedKey(album.id), movedKey(album.id) !in data.catalog.kinds) }
+                                    } else null)
                             }
-                            items(catalog.participations, key = { "part:${it.id}" }) { album ->
-                                ReleaseCard(album, onAlbum, { vm.play(album.tracks) }, { vm.next(album.tracks) },
+                            items(if (others) catalog.participations else emptyList(), key = { "part:${it.id}" }) { album ->
+                                // Only this artist's titles are counted and played; the card still opens the whole record.
+                                val ids = group.tracks.map { it.id }.toSet()
+                                val mine = album.tracks.filter { it.id in ids }
+                                    .ifEmpty { album.editions.flatMap { it.tracks }.filter { it.id in ids }.distinctBy { it.title.normalized() } }
+                                ReleaseCard(album, onAlbum, { vm.play(mine) }, { vm.next(mine) },
                                     repeated = album.name.normalized() in repeatedNames, participation = true,
-                                    picked = album.id in picked, onPick = { pick(album) }, onRename = { renaming = album })
+                                    guest = group.name, guestTitles = mine.size,
+                                    picked = album.id in picked, onPick = { pick(album) }, onRename = { renaming = album },
+                                    onClassify = { classifying = album },
+                                    moved = movedKey(album.id) in data.catalog.kinds,
+                                    onMove = if (!others || movedKey(album.id) in data.catalog.kinds) {
+                                        { vm.moveToParticipations(movedKey(album.id), movedKey(album.id) !in data.catalog.kinds) }
+                                    } else null)
                             }
                         }
                     }
@@ -570,17 +642,12 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
             items(sortedTracks, key = { "lib:${it.id}" }) { track ->
                 TrackRow(track, track.id in data.favorites, playback.currentId == track.id,
                     onPlay = { vm.play(sortedTracks, track) }, onFavorite = { vm.favorite(track) },
-                    onMenu = { actions.menu(track) }, onNext = { vm.next(listOf(track)) }, onInfo = { actions.info(track) })
+                    onMenu = { actions.menu(track) }, onNext = { vm.next(listOf(track)) }, onInfo = { actions.info(track) },
+                    subtitle = featured[track.id]?.distinct()?.joinToString(", ", prefix = "Avec "), themed = true)
             }
             item(key = "footer") {
                 Column(Modifier.fillMaxWidth().padding(20.dp)) {
                     if (oldProfiles.isNotEmpty()) TextButton({ legacyOpen = true }) { Text("Examiner les anciens profils de collaboration") }
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        "Biographies et portraits admissibles peuvent être recherchés pendant l’écoute, uniquement si vous l’avez autorisé. Vos choix manuels restent prioritaires ; sources et crédits sont conservés hors ligne.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = universe.text.copy(alpha = .5f),
-                    )
                 }
             }
         }
@@ -603,43 +670,17 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
     if (legacyOpen) LegacyArtistProfilesDialog(group, oldProfiles, data, vm) { legacyOpen = false }
     // The ranking keeps its own screen: ten rows with their play counts read better alone than
     // wedged under a library of four hundred titles.
-    if (topOpen) {
-        AlertDialog(
-            onDismissRequest = { topOpen = false },
-            title = { Text("Vos écoutes") },
-            text = {
-                Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
-                    if (insights != null) PeriodChips(topPeriod, { topPeriod = it })
-                    if (top.isEmpty()) Text("Aucune écoute sur cette période.", style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        "Classement personnel${if (topPeriod == PlayPeriod.ALL && topSince != null) " · depuis le $topSince" else ""}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = universe.text.copy(alpha = .65f),
-                    )
-                    top.forEachIndexed { index, track ->
-                        Row(
-                            Modifier.fillMaxWidth().clickable { topOpen = false; vm.play(top, track) }.padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                "${index + 1}",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = if (index < 3) universe.accent else universe.text.copy(alpha = .5f),
-                                modifier = Modifier.width(28.dp),
-                            )
-                            Column(Modifier.weight(1f)) {
-                                Text(track.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(track.album, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            val plays = topPlays[track.id] ?: 0
-                            Text(if (plays == 1) "1 écoute" else "$plays écoutes", style = MaterialTheme.typography.labelMedium, color = universe.accent)
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton({ topOpen = false }) { Text("Fermer") } },
-        )
-    }
+    if (topOpen) ArtistTopDialog(
+        artist = group.name,
+        top = top,
+        plays = topPlays,
+        artwork = (top.firstOrNull() ?: ranked(allPlays).firstOrNull())?.artwork,
+        period = topPeriod,
+        onPeriod = if (insights != null) { value -> topPeriod = value } else null,
+        since = topSince,
+        onPlay = { track -> topOpen = false; vm.play(top, track) },
+        onDismiss = { topOpen = false },
+    )
     // Grouping from the fiche uses the same dialogue and the same call as the Albums tab, so
     // there is one behaviour and one place where a family is recorded.
     if (grouping && picked.size > 1) {
@@ -652,6 +693,10 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
     }
     // A title corrected here changes what is displayed and nothing else: the file keeps its
     // tags, and the same release keeps its identity, so nothing merges behind the change.
+    classifying?.let { album ->
+        ReleaseKindDialog(album, { classifying = null }) { kind -> vm.classifyRelease(album.id, kind); classifying = null }
+    }
+
     renaming?.let { album ->
         // The field starts from the tag title, not from the correction: this is where the reader
         // fixes a title, and seeing their own correction again would hide the mistake.
@@ -696,6 +741,86 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
             },
             dismissButton = { TextButton({ editing = false }) { Text("Annuler") } },
         )
+    }
+}
+
+private enum class ReleaseView(val label: String) { RELEASES("Sorties"), PARTICIPATIONS("Participations"), SINGLES("Singles") }
+
+/** The personal ranking, on nine tenths of the screen, over the cover of the first title. */
+@Composable
+private fun ArtistTopDialog(
+    artist: String,
+    top: List<Track>,
+    plays: Map<String, Int>,
+    artwork: String?,
+    period: PlayPeriod,
+    onPeriod: ((PlayPeriod) -> Unit)?,
+    since: String?,
+    onPlay: (Track) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val universe = LocalUniverse.current
+    val shape = RoundedCornerShape(24.dp)
+    val sinceLabel = since?.let { value ->
+        runCatching {
+            java.time.LocalDate.parse(value).format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.FRENCH))
+        }.getOrDefault(value)
+    }
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            Modifier.fillMaxWidth(.9f).fillMaxHeight(.9f).clip(shape).background(universe.background)
+                .border(1.dp, Brush.linearGradient(listOf(universe.primary, universe.accent)), shape),
+        ) {
+            if (!artwork.isNullOrBlank()) {
+                PuzzleBackdrop(artwork, playing = true, modifier = Modifier.matchParentSize(), calm = true)
+                Box(Modifier.matchParentSize().background(universe.background.copy(alpha = .7f)))
+            }
+            Column(Modifier.fillMaxSize().padding(16.dp)) {
+                Text(
+                    "Top 10 · $artist",
+                    style = MaterialTheme.typography.headlineMedium.copy(brush = Brush.linearGradient(listOf(universe.text, universe.accent))),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(10.dp))
+                if (onPeriod != null) PeriodChips(period, onPeriod, fill = true)
+                Text(
+                    "Classement personnel${if (period == PlayPeriod.ALL && sinceLabel != null) " · depuis le $sinceLabel" else ""}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = universe.text.copy(alpha = .8f),
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                    if (top.isEmpty()) Text("Aucune écoute sur cette période.", style = MaterialTheme.typography.bodyMedium)
+                    top.forEachIndexed { index, track ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { onPlay(track) }.padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "${index + 1}",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = if (index < 3) universe.accent else universe.text.copy(alpha = .7f),
+                                modifier = Modifier.width(28.dp),
+                            )
+                            Artwork(track.artwork, track.title, Modifier.size(48.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(track.title, style = MaterialTheme.typography.titleSmall, color = universe.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(track.album, style = MaterialTheme.typography.labelSmall, color = universe.text.copy(alpha = .75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            val count = plays[track.id] ?: 0
+                            Text(plural(count, "écoute"), style = MaterialTheme.typography.labelMedium, color = universe.accent)
+                        }
+                    }
+                }
+                TextButton(onDismiss, Modifier.align(Alignment.End)) { Text("Fermer") }
+            }
+        }
     }
 }
 
@@ -825,10 +950,16 @@ private fun ReleaseCard(
     picked: Boolean = false,
     onPick: () -> Unit = {},
     onRename: () -> Unit = {},
+    onClassify: () -> Unit = {},
+    moved: Boolean = false,
+    onMove: (() -> Unit)? = null,
+    guest: String? = null,
+    guestTitles: Int = 0,
 ) {
     val universe = LocalUniverse.current
     var menu by remember(group) { mutableStateOf(false) }
-    val count = "${group.tracks.size} ${if (group.tracks.size == 1) "titre" else "titres"}"
+    val shown = if (guest != null) guestTitles else group.tracks.size
+    val count = "$shown ${if (shown == 1) "titre" else "titres"}"
     val year = if (group.year > 0) "${group.year}" else null
     Box(Modifier.width(148.dp)) {
         GagCard(
@@ -848,7 +979,7 @@ private fun ReleaseCard(
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                Text(group.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(group.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, minLines = 2)
                 // Under a name that repeats, the figures lead: five identical titles would
                 // otherwise be five identical cards.
                 Text(
@@ -857,18 +988,34 @@ private fun ReleaseCard(
                     color = universe.text.copy(alpha = if (repeated) .92f else .7f),
                     maxLines = 1,
                 )
-                Text(group.kind.label, style = MaterialTheme.typography.labelSmall, color = universe.text.copy(alpha = .55f), maxLines = 1)
+                // An unknown kind leaves its line blank, so every card keeps the same height.
+                Text(if (guest != null) "avec $guest" else if (group.kind == ReleaseKind.UNKNOWN) "" else group.kind.label, style = MaterialTheme.typography.labelSmall, color = universe.text.copy(alpha = .55f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                    val button = Modifier.size(40.dp).padding(3.dp)
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        IconButton(onNext, button) { Icon(Icons.Outlined.QueueMusic, "Lire ${group.name} ensuite", Modifier.size(19.dp), tint = universe.accent) }
+                    }
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        IconButton(onPlay, button.themedFrame()) { Icon(Icons.Outlined.PlayArrow, "Lire ${group.name}", Modifier.size(19.dp), tint = universe.accent) }
+                    }
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        IconButton({ menu = true }, button) { Icon(Icons.Outlined.MoreVert, "Actions pour ${group.name}", Modifier.size(19.dp), tint = universe.accent) }
+                    }
+                }
             }
-        }
-        Row(Modifier.align(Alignment.BottomEnd)) {
-            IconButton(onNext, Modifier.size(34.dp)) { Icon(Icons.Outlined.QueueMusic, "Lire ${group.name} ensuite", Modifier.size(17.dp)) }
-            IconButton(onPlay, Modifier.size(34.dp)) { Icon(Icons.Outlined.PlayArrow, "Lire ${group.name}", Modifier.size(19.dp)) }
-            IconButton({ menu = true }, Modifier.size(30.dp)) { Icon(Icons.Outlined.MoreVert, "Actions pour ${group.name}", Modifier.size(17.dp)) }
         }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
             DropdownMenuItem({ Text("Corriger le nom de cette sortie") }, {
                 menu = false
                 onRename()
+            })
+            DropdownMenuItem({ Text("Classer cette sortie") }, {
+                menu = false
+                onClassify()
+            })
+            if (onMove != null) DropdownMenuItem({ Text(if (moved) "Retirer des Participations" else "Déplacer vers Participations") }, {
+                menu = false
+                onMove()
             })
         }
     }
@@ -1058,4 +1205,4 @@ fun AlbumDetail(group: AlbumGroup, data: LocalData, playback: PlaybackUi, vm: Ma
 
 /** "1 titre", "2 titres" — French singular, never "1 titres". */
 internal fun plural(count: Int, singular: String): String =
-    if (count <= 1) "$count $singular" else "$count ${singular}s"
+    if (count <= 1) "$count $singular" else "$count $singular${if (singular.endsWith("au")) "x" else "s"}"

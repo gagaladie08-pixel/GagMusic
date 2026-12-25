@@ -37,7 +37,24 @@ object AudioTap {
         listener?.onFormat(format)
     }
 
+    /** Mean loudness (0..1) of the last buffer; read-only, so it never disturbs [poll]. */
+    @Volatile var energy = 0f
+        private set
+
+    /** Tempo of the music now playing, for the animations. */
+    val rhythm = TempoDetector()
+
     internal fun feed(pcm: ByteArray, size: Int) {
+        format?.let { rhythm.feed(pcm, size, it.sampleRate, it.channelCount, SystemClock.elapsedRealtime()) }
+        var sum = 0L
+        var count = 0
+        var i = 0
+        while (i + 1 < size) {
+            sum += kotlin.math.abs((pcm[i + 1].toInt() shl 8) or (pcm[i].toInt() and 0xFF))
+            count++
+            i += 64
+        }
+        if (count > 0) energy = (sum / count / 10000f).coerceIn(0f, 1f)
         meter.feed(pcm, size)
         listener?.onPcm(pcm, size)
     }
@@ -62,6 +79,8 @@ class AudioTapProcessor : BaseAudioProcessor() {
         AudioTap.configured(TapFormat(inputAudioFormat.sampleRate, inputAudioFormat.channelCount))
         return inputAudioFormat
     }
+
+    override fun onFlush() { AudioTap.rhythm.reset() }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
         val size = inputBuffer.remaining()
