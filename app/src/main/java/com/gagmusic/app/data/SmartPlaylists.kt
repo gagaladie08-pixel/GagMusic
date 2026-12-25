@@ -76,7 +76,7 @@ enum class SmartRecipe(val title: String, val summary: String, val implemented: 
     ),
     TRIPTYQUE(
         "Triptyque",
-        "Pour chaque artiste : un titre apprécié, un discret, un jamais joué. Seuls les trios complets sont gardés.",
+        "Hier, aujourd’hui, demain : une passion délaissée, le titre du moment et une découverte du même artiste.",
         true,
     ),
     /**
@@ -453,7 +453,7 @@ const val CONSTELLATION_TITLES = 100
  * Credits that name a collection, not a person: a "Various Artists" bridge would connect the
  * whole library to itself and make every constellation meaningless.
  */
-private val NOT_A_PERSON = setOf("artistes divers", "various artists", "artiste inconnu", "unknown artist")
+internal val NOT_A_PERSON = setOf("artistes divers", "various artists", "artiste inconnu", "unknown artist")
 
 /** Everything a recipe needs, gathered once. */
 data class SmartLibrary(
@@ -938,16 +938,9 @@ object SmartPlaylists {
             }
 
             SmartRecipe.TRIPTYQUE -> {
-                val groups = all.groupBy { it.artistKey }
-                val result = groups.flatMap { (_, tracks) ->
-                    val loved = tracks.firstOrNull { it.id in library.favourites }
-                    val rare = tracks.firstOrNull { (plays[it.id] ?: 0) in 1..2 }
-                    val never = tracks.firstOrNull { (plays[it.id] ?: 0) == 0 }
-                    if (loved != null && rare != null && never != null) listOf(loved, rare, never) else emptyList()
-                }
-                SmartResult(spec.recipe, result.cap(),
-                    if (result.isEmpty()) "Aucun trio complet : il faut, pour un même artiste, un favori, un titre écouté rarement et un jamais joué."
-                    else "${result.size / 3} trio(s) complet(s) sur ${groups.size} artiste(s).")
+                val found = triptychs(all, library.events, library.today, library.zone, library.choices)
+                SmartResult(spec.recipe, found.flatten().cap(),
+                    if (found.isEmpty()) "Aucun trio pour l’instant." else "${found.size} triptyque(s) : hier, aujourd’hui, demain.")
             }
 
             // A kept recipe whose method is not validated returns nothing and says why. It is

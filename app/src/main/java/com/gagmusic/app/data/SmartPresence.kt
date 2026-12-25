@@ -45,6 +45,8 @@ data class SmartReadiness(
     val voyage: Int = 0,
     /** Titles Backstage Pass can serve today. */
     val versions: Int = 0,
+    /** Trios Triptyque shows today. */
+    val triptychs: Int = 0,
     /** Titles credited to two people or more: what a constellation travels on. */
     val feats: Int = 0,
 )
@@ -98,7 +100,7 @@ fun recipeAvailable(recipe: SmartRecipe, readiness: SmartReadiness): Boolean = w
     SmartRecipe.BACKSTAGE_PASS -> readiness.versions >= BACKSTAGE_OPENING
     // Two references must be chosen: it cannot appear on its own, only once its settings exist.
     SmartRecipe.TERRAIN_D_ENTENTE -> false
-    SmartRecipe.TRIPTYQUE -> readiness.artists > 0 && readiness.listens > 0
+    SmartRecipe.TRIPTYQUE -> readiness.triptychs > 0
     // A recipe whose method is not validated never gets a card, greyed or not.
     else -> false
 }
@@ -160,6 +162,9 @@ private fun pendingReasonOf(recipe: SmartRecipe, readiness: SmartReadiness): Sma
     )
     SmartRecipe.BACKSTAGE_PASS -> SmartPending.Waiting(
         "${readiness.versions} autre(s) version(s) sur $BACKSTAGE_OPENING : live, acoustique, remix ou démo.",
+    )
+    SmartRecipe.TRIPTYQUE -> SmartPending.Waiting(
+        "Il attend un artiste : un titre délaissé après $TRIPTYCH_PASSION écoutes, puis un autre écouté chaque jour pendant $TRIPTYCH_WINDOW jours.",
     )
     SmartRecipe.CONSTELLATION -> SmartPending.Waiting(
         if (readiness.feats == 0 && readiness.playable > 0)

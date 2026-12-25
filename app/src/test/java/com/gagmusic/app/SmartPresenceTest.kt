@@ -31,6 +31,7 @@ class SmartPresenceTest {
         meetings = 8,
         forgotten = 3, feats = 6, voyage = 8,
         versions = 8,
+        triptychs = 1,
     )
 
     @Test
