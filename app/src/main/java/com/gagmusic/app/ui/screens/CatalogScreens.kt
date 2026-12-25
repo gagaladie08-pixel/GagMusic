@@ -395,8 +395,15 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
     // The header line is "53 titres · 21 sorties · 2 h 29 min": the time it would take to
     // hear everything, which is the question a header actually answers. The years are still
     // in the page, in "À propos", where a reader looks for them.
+    // On the artist's own page a row only names the other artists of a shared title.
+    val featured = remember(group, data.catalog) {
+        val own = group.name.normalized()
+        artistGroups(group.tracks, data.catalog).filter { it.name.normalized() != own }
+            .flatMap { other -> other.tracks.map { it.id to other.name } }
+            .groupBy({ it.first }, { it.second })
+    }
     val story = remember(insights, group) { insights?.story(group.name) }
-    val shownTracks = remember(sortedTracks, trackSort, trackFilter, allPlays, data.favorites, insights, data.events) {
+    val shownTracks = remember(sortedTracks, trackSort, trackFilter, allPlays, data.favorites, insights, data.events, featured) {
         val last = (insights?.events ?: data.events).groupBy { it.trackId }.mapValues { entry -> entry.value.maxOf { it.at } }
         val kept = sortedTracks.filter { track ->
             when (trackFilter) {
@@ -455,14 +462,6 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
 
     val chrome = Modifier.size(44.dp).padding(4.dp).themedFrame()
     val backdrop = insights?.photo(group.name) ?: group.tracks.firstOrNull { it.artwork.isNotBlank() }?.artwork
-    // On the artist's own page a row only names the other artists of a shared title.
-    val featured = remember(group, data.catalog) {
-        val own = group.name.normalized()
-        artistGroups(group.tracks, data.catalog).filter { it.name.normalized() != own }
-            .flatMap { other -> other.tracks.map { it.id to other.name } }
-            .groupBy({ it.first }, { it.second })
-    }
-
     Box(Modifier.fillMaxSize()) {
         if (!backdrop.isNullOrBlank()) {
             // Paused while the Top 10 covers the page, so only one puzzle runs at a time.
