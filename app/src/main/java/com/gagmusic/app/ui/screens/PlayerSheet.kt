@@ -22,7 +22,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gagmusic.app.MainViewModel
 import com.gagmusic.app.data.*
@@ -179,7 +178,9 @@ fun SyncScreen(track: Track, lyrics: SavedLyrics, automatic: AutoLyricState, vm:
         }
     }
     fun nudge(delta: Long) { if (marked in base.indices) prefs.setFix(track.id, fix.nudge(base, marked, delta).encode()) }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    androidx.activity.compose.BackHandler(onBack = onDismiss)
+    // A Surface also keeps touches from reaching the player underneath.
+    Surface(Modifier.fillMaxSize(), color = universe.background, contentColor = universe.text) {
         Column(Modifier.fillMaxSize().background(universe.background)
             .background(Brush.verticalGradient(listOf(universe.accent.copy(alpha = .25f), universe.background)))
             .safeDrawingPadding().padding(horizontal = 16.dp, vertical = 8.dp).testTag("sync_screen"), horizontalAlignment = Alignment.CenterHorizontally) {

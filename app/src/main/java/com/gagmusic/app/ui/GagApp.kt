@@ -363,6 +363,8 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                 onTranslateLyrics = { enrichment = EnrichmentRequest(EnrichmentMode.TRANSLATE, current) }, onAdd = { addTracks = listOf(current) },
                 onEditLyrics = { editingLyrics = current }, onLyricsInfo = { lyricsInfo = current },
                 blocked = playerMenu || syncing || menuTrack != null || addTracks != null || editingLyrics != null || infoTrack != null || lyricsInfo != null || deleteTracks != null || enrichment != null) }
+            // Drawn in the app's own window, above the player, so its bottom buttons stay on screen.
+            if (syncing && current != null) com.gagmusic.app.ui.screens.SyncScreen(current, lyricsFor(current.id), automatic, vm) { syncing = false }
         }
         // The queue, from the mini player: the same sheet the full player opens, so there is one
         // list of gestures to learn. A long press on the cover is the smallest possible door.
@@ -416,7 +418,6 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                 onInfo = { infoTrack = now }, onMore = { menuTrack = now },
             )
         }
-        if (syncing && now != null) com.gagmusic.app.ui.screens.SyncScreen(now, lyricsFor(now.id), automatic, vm) { syncing = false }
         lyricsInfo?.let { LyricsDetailsDialog(it, lyricsFor(it.id), automatic) { lyricsInfo = null } }
         addTracks?.let { AddToPlaylistDialog(it, data.playlists, vm) { addTracks = null } }
         editingLyrics?.let { track -> LyricsEditor(track, lyricsFor(track.id), vm, onDismiss = { editingLyrics = null }, onSearch = { editingLyrics = null; enrichment = EnrichmentRequest(EnrichmentMode.LYRICS, track) }, onTranslate = { editingLyrics = null; enrichment = EnrichmentRequest(EnrichmentMode.TRANSLATE, track) }) }
