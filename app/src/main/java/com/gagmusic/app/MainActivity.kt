@@ -11,6 +11,7 @@ import android.content.res.Configuration
 import android.graphics.drawable.Icon
 import android.util.Rational
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.platform.LocalConfiguration
 import com.gagmusic.app.ui.screens.FloatingPlayer
@@ -60,6 +61,7 @@ class MainActivity : ComponentActivity() {
     private var deleting = arrayListOf<String>()
     private var legacyDeleted = 0
     private val inPip = mutableStateOf(false)
+    private val inSmallScreen = mutableStateOf(false)
     private val pipControls = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.getIntExtra("control", -1)) { 0 -> vm.previous(); 1 -> vm.toggle(); 2 -> vm.forward() }
@@ -106,6 +108,7 @@ class MainActivity : ComponentActivity() {
         legacyDeleted = savedInstanceState?.getInt("legacy_deleted") ?: 0
         enableEdgeToEdge()
         PendingNav.handle(intent)
+        inSmallScreen.value = isInMultiWindowMode
         setContent {
             val theme by vm.themes.state.collectAsStateWithLifecycle()
             // Read during composition, not only inside SideEffect, so a theme
@@ -115,7 +118,11 @@ class MainActivity : ComponentActivity() {
             // Kept aside while the window is tiny, so the screens come back as they were.
             val screens = rememberSaveableStateHolder()
             val size = LocalConfiguration.current
-            val small = inPip.value || (PlayerPrefs(this).floatingLyrics && isInMultiWindowMode && size.screenHeightDp < 500 && size.screenWidthDp < 500)
+            // The phone's reduced window (about 60 % of the screen) or split screen. Without a
+            // track there is nothing to follow, so the app stays usable to pick one.
+            val hasTrack by remember { vm.playback.map { it.currentId != null }.distinctUntilChanged() }
+                .collectAsStateWithLifecycle(vm.playback.value.currentId != null)
+            val small = inPip.value || (inSmallScreen.value && hasTrack && PlayerPrefs(this).floatingLyrics)
             if (small) FloatingPlayer(vm, showControls = !inPip.value)
             else screens.SaveableStateProvider("app") { GagApp(vm, { audioPermission.launch(vm.repository.audioPermission()) }, ::requestNotifications,
                 { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }, ::requestDeletion,
@@ -125,6 +132,10 @@ class MainActivity : ComponentActivity() {
         // Keeps the pause/play icon and the auto-enter rule in step with the player.
         lifecycleScope.launch { vm.playback.map { it.playing }.distinctUntilChanged().collect { updatePip() } }
         lifecycleScope.launch { androidx.compose.runtime.snapshotFlow { playerVisible.value }.collect { updatePip() } }
+    }
+    override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: Configuration) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        inSmallScreen.value = isInMultiWindowMode
     }
     override fun onDestroy() {
         unregisterReceiver(pipControls)

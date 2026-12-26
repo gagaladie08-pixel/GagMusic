@@ -201,7 +201,7 @@ private fun FloatingLyricsSetting() {
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
             Text("Fenêtre flottante", style = MaterialTheme.typography.titleSmall)
-            Text("Paroles en petit quand vous quittez le lecteur pendant la lecture", style = MaterialTheme.typography.bodySmall)
+            Text("Paroles en direct en petite fenêtre, en quittant le lecteur ou en réduisant l’écran", style = MaterialTheme.typography.bodySmall)
         }
         Switch(enabled, ::change)
     }

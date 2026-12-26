@@ -69,11 +69,18 @@ private fun FloatingBody(track: Track, position: Long, saved: com.gagmusic.app.d
         return
     }
     val window = lyricWindow(timed, LrcParser.activeIndex(timed, position - delay))
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    // The 60 % window has room for the line before and larger text; the tiny one does not.
+    val large = maxHeight > 260.dp
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(window.current ?: "♪", style = MaterialTheme.typography.titleMedium, color = t.text,
+        val previous = window.previous
+        if (large && previous != null) Text(previous, Modifier.padding(bottom = 12.dp), style = MaterialTheme.typography.bodyLarge,
+            color = t.text.copy(alpha = .5f), textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(window.current ?: "♪", style = if (large) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleMedium, color = t.text,
             textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
         val next = window.next ?: if (window.current == null) timed.firstOrNull { it.text.isNotBlank() }?.text else null
-        if (next != null) Text(next, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall,
+        if (next != null) Text(next, Modifier.padding(top = if (large) 12.dp else 4.dp), style = if (large) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodySmall,
             color = t.text.copy(alpha = .5f), textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
     }
 }
