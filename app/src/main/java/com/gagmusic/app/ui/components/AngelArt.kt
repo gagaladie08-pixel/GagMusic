@@ -54,7 +54,7 @@ internal fun DrawScope.stormStage(a: AngelArt, time: Float, energy: Float, cover
     val gone = ((fly - .3f) / .7f).coerceIn(0f, 1f).let { it * it }
     translate(w * .75f * gone, -h * .5f * gone) {
     rotate(sin(time * 1.1f) * 3f - 55f * gone, Offset(w / 2, h * .42f)) {
-        coverUmbrella(a.umbrella, cover, Offset(w / 2, h * .32f + sin(time * 1.7f) * h * .006f - energy * h * .008f), w * .96f)
+        coverUmbrella(a.umbrella, cover, Offset(w / 2, h * .32f + sin(time * 1.7f) * h * .006f - energy * h * .008f), w * .92f)
     }
     }
     drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .6f)), startY = h * .45f, endY = h))
