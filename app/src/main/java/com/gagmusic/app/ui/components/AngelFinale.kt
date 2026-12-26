@@ -11,20 +11,20 @@ import kotlin.math.*
 import kotlin.random.Random
 
 /** Maps points measured on a 1449 x 2576 picture to a screen it covers. */
-private class Frame(width: Float, height: Float) {
+private class AngelFrame(width: Float, height: Float) {
     val unit = maxOf(width / 1449f, height / 2576f)
     val left = (width - 1449f * unit) / 2
     val top = (height - 2576f * unit) / 2
     fun at(x: Float, y: Float) = Offset(left + x * unit, top + y * unit)
 }
 
-private fun DrawScope.picture(image: ImageBitmap, f: Frame, alpha: Float) {
+private fun DrawScope.picture(image: ImageBitmap, f: AngelFrame, alpha: Float) {
     drawImage(image, dstOffset = IntOffset(f.left.toInt(), f.top.toInt()),
         dstSize = IntSize((1449f * f.unit).toInt(), (2576f * f.unit).toInt()), alpha = alpha)
 }
 
 /** The arched window cut into triangles. [light] lights them one by one, [burst] throws them out. */
-private fun DrawScope.window(f: Frame, cover: ImageBitmap?, light: Float, burst: Float) {
+private fun DrawScope.window(f: AngelFrame, cover: ImageBitmap?, light: Float, burst: Float) {
     val area = Rect(f.at(277f, 332f), f.at(1173f, 884f))
     val arch = Path().apply {
         val a = f.at(277f, 884f); val b = f.at(727f, 332f); val c = f.at(1173f, 884f)
@@ -64,7 +64,7 @@ private fun DrawScope.window(f: Frame, cover: ImageBitmap?, light: Float, burst:
 
 /** Intro: the window lights up, then the view pulls back onto the closed doors. */
 internal fun DrawScope.introStage(a: AngelArt, p: Float, cover: ImageBitmap?) {
-    val f = Frame(size.width, size.height)
+    val f = AngelFrame(size.width, size.height)
     val back = ((p - .55f) / .4f).coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
     drawRect(Color.Black)
     scale(1.55f - .55f * back, f.at(724f, 620f)) {
@@ -75,7 +75,7 @@ internal fun DrawScope.introStage(a: AngelArt, p: Float, cover: ImageBitmap?) {
 
 /** Outro: the cracks glow, lightning strikes, the window bursts and one feather falls. */
 internal fun DrawScope.outroStage(a: AngelArt, p: Float, time: Float, cover: ImageBitmap?) {
-    val f = Frame(size.width, size.height)
+    val f = AngelFrame(size.width, size.height)
     val burst = ((p - .25f) / .55f).coerceIn(0f, 1f)
     val eased = 1f - (1f - burst).pow(3)
     drawRect(Color.Black)
@@ -99,7 +99,7 @@ internal fun DrawScope.outroStage(a: AngelArt, p: Float, time: Float, cover: Ima
 
 /** Bridge: the vault gives way, the cover appears as a fresco and rain falls inside. */
 internal fun DrawScope.vaultStage(a: AngelArt, p: Float, time: Float, cover: ImageBitmap?) {
-    val f = Frame(size.width, size.height)
+    val f = AngelFrame(size.width, size.height)
     drawRect(Color.Black)
     picture(a.vault, f, 1f)
     if (cover != null) {
