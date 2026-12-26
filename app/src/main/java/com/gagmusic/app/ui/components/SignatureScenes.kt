@@ -79,11 +79,6 @@ internal fun SignatureScene(velvet: Boolean, title: String, artist: String, line
             value = ((result as? SuccessResult)?.drawable as? BitmapDrawable)?.bitmap?.asImageBitmap()
         }
     }
-    // Bad Angel: every song starts with crossed wings for at least 2.5 s, then they open in 2.4 s.
-    val openAt = maxOf(lines.firstOrNull { it.text.isNotBlank() }?.timeMs ?: 0L, 2500L)
-    val closed = if (velvet) 0f
-        else if (!effects) { if (now < openAt) 1f else 0f }
-        else 1f - ((now - openAt) / 2400f).coerceIn(0f, 1f)
     // Bad Angel: the screen starts opening 2 s before a chorus.
     val upcoming = (active + 1 until lines.size).firstOrNull { lines[it].text.isNotBlank() }
     val opening = if (velvet || !effects || chorus || upcoming == null || !isChorus(lines, upcoming)) 0f
@@ -97,8 +92,8 @@ internal fun SignatureScene(velvet: Boolean, title: String, artist: String, line
             when {
                 velvet -> velvetStage(stage!!, chorus, section, time, energy)
                 chorus -> stormStage(art!!, time, energy)
-                opening > 0f -> splitStage(art!!, opening, cracking, time, energy)
-                else -> angelStage(art!!, false, cracking, time, energy, closed, cover)
+                opening > 0f -> splitStage(art!!, opening, cracking, time, energy, cover)
+                else -> angelStage(art!!, false, cracking, time, energy, cover)
             }
         }
         Column(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = if (velvet) 66.dp else 8.dp)

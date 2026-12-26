@@ -11,14 +11,12 @@ import com.gagmusic.app.R
 import kotlin.math.*
 import kotlin.random.Random
 
-internal class AngelArt(val poses: List<ImageBitmap>, val horns: ImageBitmap, val feather: ImageBitmap,
+internal class AngelArt(val horns: ImageBitmap, val feather: ImageBitmap,
                         val darkFeather: ImageBitmap, val halo: ImageBitmap, val crack: ImageBitmap,
                         val storm: ImageBitmap, val umbrella: ImageBitmap)
 
 @Composable
 internal fun rememberAngelArt() = AngelArt(
-    listOf(ImageBitmap.imageResource(R.drawable.angel_pose1), ImageBitmap.imageResource(R.drawable.angel_pose2),
-        ImageBitmap.imageResource(R.drawable.angel_pose3), ImageBitmap.imageResource(R.drawable.angel_pose4)),
     ImageBitmap.imageResource(R.drawable.angel_horns), ImageBitmap.imageResource(R.drawable.angel_feather_white),
     ImageBitmap.imageResource(R.drawable.angel_feather_black), ImageBitmap.imageResource(R.drawable.angel_halo),
     ImageBitmap.imageResource(R.drawable.angel_crack), ImageBitmap.imageResource(R.drawable.angel_storm),
@@ -30,57 +28,6 @@ private fun DrawScope.art(image: ImageBitmap, centre: Offset, width: Float, alph
     val height = width * image.height / image.width
     drawImage(image, dstOffset = IntOffset((centre.x - width / 2).toInt(), (centre.y - height / 2).toInt()),
         dstSize = IntSize(width.toInt(), height.toInt()), alpha = alpha.coerceAtMost(1f), colorFilter = filter)
-}
-
-/**
- * One wing pose, cut down the middle: each half can slide or beat on its own and carries its half of
- * the cover, clipped to the feathers.
- */
-private fun DrawScope.pose(image: ImageBitmap, centre: Offset, width: Float, alpha: Float, spreading: Float,
-                           beat: Float, cover: ImageBitmap?, coverAlpha: Float) {
-    if (alpha <= .01f) return
-    val height = width * image.height / image.width
-    val left = centre.x - width / 2
-    val top = centre.y - height / 2
-    for (half in 0..1) {
-        val side = if (half == 0) -1f else 1f
-        translate(left = side * spreading) {
-            rotate(-side * beat, centre) {
-                drawIntoCanvas { it.saveLayer(androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height),
-                    Paint().apply { this.alpha = alpha.coerceAtMost(1f) }) }
-                clipRect(left = if (half == 0) 0f else centre.x, right = if (half == 0) centre.x else size.width) {
-                    art(image, centre, width)
-                    if (cover != null && coverAlpha > .01f) {
-                        val crop = minOf(cover.width, cover.height)
-                        val edge = maxOf(width, height)
-                        drawImage(cover,
-                            srcOffset = IntOffset((cover.width - crop) / 2, (cover.height - crop) / 2),
-                            srcSize = IntSize(crop, crop),
-                            dstOffset = IntOffset((centre.x - edge / 2).toInt(), top.toInt()),
-                            dstSize = IntSize(edge.toInt(), edge.toInt()),
-                            alpha = coverAlpha * .74f, blendMode = BlendMode.SrcAtop)
-                    }
-                }
-                drawIntoCanvas { it.restore() }
-            }
-        }
-    }
-}
-
-/** [open] goes from 0 (wings crossed, whole cover) through two half-open poses to 1 (spread). */
-private fun DrawScope.wings(a: AngelArt, open: Float, time: Float, energy: Float, cover: ImageBitmap?) {
-    val w = size.width
-    val step = open.coerceIn(0f, 1f) * 3f
-    val first = step.toInt().coerceAtMost(2)
-    val mix = step - first
-    val coverAlpha = (1f - (open - .4f) / .4f).coerceIn(0f, 1f)
-    for (index in first..first + 1) {
-        val alpha = if (index == first) (1f - (mix - .5f) * 2f).coerceIn(0f, 1f) else (mix * 2f).coerceAtMost(1f)
-        val spread = if (index == 3) 0f else w * .035f * (step - index).coerceIn(0f, 1f)
-        val beat = if (index == 3) sin(time * 2f) * 3f + energy * 4f else 0f
-        val centre = Offset(w / 2, size.height * if (index == 3) .34f else .43f)
-        pose(a.poses[index], centre, w * if (index == 3) 1.04f else .86f, alpha, spread, beat, cover, coverAlpha)
-    }
 }
 
 /** Chorus, "under the storm": no wings, only the sky, the umbrella, the rain and the lightning. */
@@ -125,7 +72,8 @@ private fun DrawScope.rain(time: Float, drops: Int, alpha: Float) {
  * The two seconds before a chorus ([opening] 0 to 1): the crack grows, then the verse world splits
  * in two halves that slide apart over the storm.
  */
-internal fun DrawScope.splitStage(a: AngelArt, opening: Float, section: Float, time: Float, energy: Float) {
+internal fun DrawScope.splitStage(a: AngelArt, opening: Float, section: Float, time: Float, energy: Float,
+                                  cover: ImageBitmap?) {
     val w = size.width
     val slide = ((opening - .45f) / .55f).coerceIn(0f, 1f)
     val offset = w / 2 * slide * slide
@@ -134,7 +82,7 @@ internal fun DrawScope.splitStage(a: AngelArt, opening: Float, section: Float, t
         translate(left = if (half == 0) -offset else offset) {
             clipRect(left = half * w / 2, right = (half + 1) * w / 2) {
                 drawRect(Color(0xFF0B0608))
-                angelStage(a, false, section, time, energy)
+                angelStage(a, false, section, time, energy, cover)
             }
         }
     }
@@ -143,7 +91,7 @@ internal fun DrawScope.splitStage(a: AngelArt, opening: Float, section: Float, t
 }
 
 internal fun DrawScope.angelStage(a: AngelArt, chorus: Boolean, section: Float, time: Float, energy: Float,
-                                  closed: Float = 0f, cover: ImageBitmap? = null) {
+                                  cover: ImageBitmap? = null) {
     val w = size.width
     val h = size.height
     val demon = if (chorus) section else 1f - section
@@ -151,7 +99,13 @@ internal fun DrawScope.angelStage(a: AngelArt, chorus: Boolean, section: Float, 
     drawRect(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .25f + .25f * demon), Color.Black.copy(alpha = .35f + .25f * demon), Color.Black.copy(alpha = .75f))))
     val heart = Offset(w / 2, h * .4f)
     drawRect(Brush.radialGradient(listOf(lerp(Color(0xFFFFE9C0), red, demon).copy(alpha = .3f + energy * .25f), Color.Transparent), heart, w * .85f))
-    wings(a, 1f - closed, time, energy, cover)
+    if (cover != null) {
+        val crop = minOf(cover.width, cover.height)
+        val edge = (w * .56f).toInt()
+        drawImage(cover, srcOffset = IntOffset((cover.width - crop) / 2, (cover.height - crop) / 2),
+            srcSize = IntSize(crop, crop), dstOffset = IntOffset((w.toInt() - edge) / 2, (h * .4f).toInt() - edge / 2),
+            dstSize = IntSize(edge, edge))
+    }
     art(a.halo, Offset(w / 2, h * .17f + sin(time * 1.5f) * h * .006f), w * .42f, 1f - demon)
     art(a.horns, Offset(w / 2, h * .17f + (1f - demon) * h * .08f), w * .4f, demon)
     val random = Random(5)
