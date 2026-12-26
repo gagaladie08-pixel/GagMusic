@@ -15,7 +15,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -177,23 +179,52 @@ private fun LyricsSearch(track: Track, vm: MainViewModel, onDismiss: () -> Unit,
             TextButton({ runCatching { uri.openUri("https://www.google.com/search?q=" + java.net.URLEncoder.encode("$artist $title paroles", "UTF-8")) } }) { Text("Chercher sur le Web") }
         }
     }
-    preview?.let { candidate -> AlertDialog(onDismissRequest = { if (!saveWork.busy) preview = null }, title = { Text("Choisir ces paroles ?") }, text = {
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            Text("${candidate.title} — ${candidate.artist}", style = MaterialTheme.typography.titleMedium)
-            CreditView(candidate.credit)
-            Text(candidate.timing, style = MaterialTheme.typography.labelLarge)
-            Text(candidate.text, Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodyMedium)
-            Text("Remplace la VO sauvegardée uniquement après confirmation. Si le texte change, la VF liée à l’ancienne VO est retirée pour éviter un faux alignement. Aucun fichier audio n’est modifié.", style = MaterialTheme.typography.bodySmall)
-            Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(rights, { rights = it }); Text("J’ai vérifié la version et les droits de conserver ce texte pour mon usage.", style = MaterialTheme.typography.bodySmall) }
-            WorkStatus(saveWork)
-        }
-    }, confirmButton = { TextButton({ saveWork.run {
+    preview?.let { candidate -> LyricsPreviewSheet(track, candidate, vm, rights, { rights = it }, saveWork,
+        onClose = { if (!saveWork.busy) preview = null }, onSave = { saveWork.run {
         val previous = vm.repository.data.value.lyrics[track.id] ?: SavedLyrics()
         val same = previous.original == candidate.text
         vm.repository.mutate { saveLyrics(track.id, candidate.asSavedLyrics().copy(french = if (same) previous.french else "", frenchSource = if (same) previous.frenchSource else "")) }
         vm.message("Paroles choisies sauvegardées hors ligne dans GagMusic")
         preview = null; onDismiss()
-    } }, enabled = rights && !saveWork.busy) { Text("Choisir et sauvegarder") } }, dismissButton = { TextButton({ preview = null }, enabled = !saveWork.busy) { Text("Annuler") } }) }
+    } }) }
+}
+
+/** 60 % of the screen: the chosen version follows the song, so it can be checked before saving. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LyricsPreviewSheet(track: Track, candidate: LyricCandidate, vm: MainViewModel, rights: Boolean, onRights: (Boolean) -> Unit,
+                               saveWork: RemoteWork, onClose: () -> Unit, onSave: () -> Unit) {
+    val playback by vm.playback.collectAsStateWithLifecycle()
+    val automatic by vm.automaticLyrics.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val delay = remember(track.id) { com.gagmusic.app.playback.PlayerPrefs(context).delay(track.id) }
+    val saved = remember(candidate) { candidate.asSavedLyrics() }
+    val timed = remember(saved) { LyricTiming.decode(saved.original, saved.originalTiming) }
+    val current = playback.currentId == track.id
+    val position = if (current) playback.position - delay else -1L
+    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(.6f).padding(horizontal = 16.dp).testTag("lyrics_preview")) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("${candidate.title} — ${candidate.artist}", style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                    Text("${candidate.credit.provider} · ${candidate.timing}", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                }
+                if (current) IconButton(vm::toggle) { Icon(if (playback.playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, if (playback.playing) "Pause" else "Lecture") }
+            }
+            if (!current) Text("Lancez ce morceau pour voir les paroles défiler.", style = MaterialTheme.typography.bodySmall)
+            LyricsBody(track.id, saved.original, timed, LrcParser.activeIndex(timed, position), position, current && playback.playing,
+                automatic, Modifier.weight(1f)) { if (current) vm.seek(it + delay) }
+            Row(Modifier.fillMaxWidth().clickable { onRights(!rights) }, verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(rights, onRights)
+                Text("J’ai vérifié la version et les droits de conserver ce texte pour mon usage.", style = MaterialTheme.typography.bodySmall)
+            }
+            WorkStatus(saveWork)
+            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.End) {
+                TextButton(onClose, enabled = !saveWork.busy) { Text("Annuler") }
+                Button(onSave, enabled = rights && !saveWork.busy) { Text("Choisir et sauvegarder") }
+            }
+        }
+    }
 }
 
 @Composable
