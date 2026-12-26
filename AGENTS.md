@@ -7,3 +7,5 @@
 Avant de proposer ou de coder quoi que ce soit sur un thème, lis `docs/conception/24-scenes-immersives-validees.md` et suis ses règles.
 
 Cyber Nova « l’Éveil » (`CyberScene.kt`, `CyberPlan.kt`) est **validé** (26/12/2026) : ne le modifie pas sans demande.
+
+Bad Angel (`AngelArt.kt`, `AngelFinale.kt`, scène dans `SignatureScenes.kt`, images `angel_*`) est **validé** (26/12/2026) : ne le modifie pas sans demande. Pas d’ailes ; le refrain garde l’ancien parapluie avec la pochette sur la toile.
