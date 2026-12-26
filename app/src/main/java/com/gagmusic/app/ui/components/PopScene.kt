@@ -61,6 +61,31 @@ private fun popWorlds(lines: List<LyricLine>): IntArray {
     }
 }
 
+/** When each word of a line starts: the synced time when there is one, else spread over the line. */
+private fun wordStarts(lines: List<LyricLine>, index: Int): List<Long> {
+    val line = lines.getOrNull(index) ?: return emptyList()
+    val next = lines.getOrNull(index + 1)?.timeMs ?: line.endMs ?: (line.timeMs + 4000L)
+    val span = ((next - line.timeMs) * .7f).coerceIn(300f, 4000f)
+    return Regex("\\S+").findAll(line.text).map { word ->
+        val real = line.words.firstOrNull { word.range.first < it.endChar && word.range.last >= it.startChar }
+        (real?.startMs ?: (line.timeMs + (span * word.range.first / line.text.length).toLong())).coerceIn(line.timeMs, line.timeMs + span.toLong())
+    }.toList()
+}
+
+/** One photo out of the camera: the words [from] until [to] of a line. */
+private class Shot(val line: Int, val from: Int, val to: Int, val text: String, val at: Long)
+
+/** Every photo of the song, in order. A long line gets two. */
+private fun popShots(lines: List<LyricLine>, world: IntArray): List<Shot> = lines.indices.filter { world[it] == PHOTO }.flatMap { index ->
+    val words = Regex("\\S+").findAll(lines[index].text).toList()
+    val starts = wordStarts(lines, index)
+    val half = words.indexOfFirst { it.range.first >= lines[index].text.length / 2 }
+    val cuts = if (lines[index].text.length > 40 && words.size >= 4 && half > 0) listOf(0, half, words.size) else listOf(0, words.size)
+    cuts.zipWithNext { from, to ->
+        Shot(index, from, to, words.subList(from, to).joinToString(" ") { it.value }, if (from == 0) lines[index].timeMs else starts[from])
+    }
+}
+
 private fun DrawScope.put(image: ImageBitmap, centre: Offset, width: Float, alpha: Float = 1f) {
     val height = width * image.height / image.width
     drawImage(image, dstOffset = IntOffset((centre.x - width / 2).toInt(), (centre.y - height / 2).toInt()),
@@ -193,6 +218,7 @@ internal fun PopScene(artwork: String, title: String, artist: String, lines: Lis
     DisposableEffect(Unit) { angelImmersive = true; onDispose { angelImmersive = false } }
     val effects = LocalEffects.current
     val world = remember(lines) { popWorlds(lines) }
+    val shots = remember(lines) { popShots(lines, world) }
     val scene = world.getOrNull(active) ?: JUKE
     var first = active
     while (first > 0 && world[first - 1] == scene) first--
@@ -211,13 +237,7 @@ internal fun PopScene(artwork: String, title: String, artist: String, lines: Lis
     val line = lines.getOrNull(active)
     val text = line?.text.orEmpty()
     val words = Regex("\\S+").findAll(text).toList()
-    val next = lines.getOrNull(active + 1)?.timeMs ?: line?.endMs ?: ((line?.timeMs ?: 0L) + 4000L)
-    val span = ((next - (line?.timeMs ?: 0L)) * .7f).coerceIn(300f, 4000f)
-    val starts = words.map { word ->
-        val l = line ?: return@map 0L
-        val real = l.words.firstOrNull { word.range.first < it.endChar && word.range.last >= it.startChar }
-        (real?.startMs ?: (l.timeMs + (span * word.range.first / text.length).toLong())).coerceIn(l.timeMs, l.timeMs + span.toLong())
-    }
+    val starts = wordStarts(lines, active)
     val since = if (effects && line != null) (now - line.timeMs).toFloat() else 5000f
     fun age(i: Int) = if (effects) (now - starts[i]).toFloat() else 5000f
     Box(Modifier.fillMaxSize().testTag("immersive_lyrics").clickable(onClick = onReveal)) {
@@ -250,12 +270,12 @@ internal fun PopScene(artwork: String, title: String, artist: String, lines: Lis
                 }
             }
             /* Centred rows with one size for the whole line: the position of each word. */
-            fun rows(px: Float, centreY: Float, room: Float): List<Offset> {
+            fun rows(px: Float, centreY: Float, room: Float, shown: List<MatchResult> = words): List<Offset> {
                 paint.textSize = px
                 val gap = px * .3f
                 val all = mutableListOf(mutableListOf<Float>())
                 var used = 0f
-                words.forEach {
+                shown.forEach {
                     val width = min(paint.measureText(if (scene == PHOTO) it.value else it.value.uppercase()), room)
                     if (used + width > room && all.last().isNotEmpty()) { all.add(mutableListOf()); used = 0f }
                     all.last().add(width)
@@ -282,38 +302,63 @@ internal fun PopScene(artwork: String, title: String, artist: String, lines: Lis
                 while (rows.size * px * 1.15f > width * .25f && px > width * .05f) { px *= .9f; rows = wrap() }
                 rows.forEachIndexed { r, row -> word(row, Offset(centre.x, centre.y + (r - (rows.size - 1) / 2f) * px * 1.15f + px * .35f), px, INK, 0) }
             }
+            /* Title and artist, signed by hand across the bottom of a photo. */
+            fun signature(centre: Offset, width: Float, reveal: Float) {
+                if (reveal <= 0f) return
+                val bottom = centre.y + width * paper.height / paper.width * .31f
+                fun sign(value: String, y: Float, base: Float, colour: Int, edge: Int) {
+                    paint.textSize = base
+                    word(value, Offset(centre.x, y), base * min(1f, width * .76f / max(paint.measureText(value), 1f)), colour, edge)
+                }
+                rotate(-5f, Offset(centre.x, bottom - width * .1f)) {
+                    clipRect(centre.x - width / 2, bottom - width * .34f, centre.x - width / 2 + width * reveal, bottom + width * .06f) {
+                        sign(title, bottom - width * .13f, width * .1f, -1, INK)
+                        sign(artist, bottom - width * .04f, width * .062f, 0xFFFFD36B.toInt(), INK)
+                    }
+                }
+            }
             val px = w * when { text.length <= 20 -> .13f; text.length <= 40 -> .105f; else -> .082f }
             when (scene) {
                 PHOTO -> {
                     backdrop(wall, zoom)
-                    // Earlier lines stay pinned to the wall with their lyrics, each in its own place.
-                    for (n in 5 downTo 1) {
-                        val index = active - n
-                        // The fifth one only stays while the newest flies over its place.
-                        if (index < first || (n == 5 && since >= 450f)) continue
-                        val slot = (index - first) % 4
-                        val home = Offset(w * floatArrayOf(.16f, .84f, .23f, .77f)[slot], h * floatArrayOf(.235f, .235f, .865f, .865f)[slot])
-                        val fly = if (n == 1) ease((since / 450f).coerceIn(0f, 1f)) else 1f
+                    val current = shots.indexOfLast { it.line < active || (it.line == active && (it.from == 0 || now >= it.at)) }
+                    val shot = shots.getOrNull(current)
+                    val taken = if (effects && shot != null) (now - shot.at).toFloat() else 5000f
+                    // Every photo already taken stays, dropped anywhere around the newest one.
+                    for (k in 0 until current) {
+                        val old = shots[k]
+                        val dice = Random(k * 7919 + 13)
+                        dice.nextFloat()
+                        val left = k % 4 == 0 || k % 4 == 3
+                        val top = k % 4 == 0 || k % 4 == 2
+                        val x = .05f + dice.nextFloat() * .3f
+                        val home = Offset(w * if (left) x else 1f - x, h * if (top) .15f + dice.nextFloat() * .2f else .79f + dice.nextFloat() * .17f)
+                        val tilt = dice.nextFloat() * 70f - 35f
+                        val small = w * (.3f + dice.nextFloat() * .08f)
+                        val fly = if (k == current - 1 && old.line >= first) ease((taken / 450f).coerceIn(0f, 1f)) else 1f
                         val at = lerp(Offset(w / 2, h * .58f), home, fly)
-                        val width = w * (.84f + ((if (slot < 2) .31f else .38f) - .84f) * fly)
-                        rotate(floatArrayOf(-12f, 11f, 9f, -10f)[slot] * fly, at) {
+                        val width = w * .84f + (small - w * .84f) * fly
+                        rotate(tilt * fly, at) {
                             snapshot(paper, cover, at, width, 1f)
-                            note(lines[index].text, Offset(at.x, at.y + width * paper.height / paper.width * .425f), width * .88f)
+                            signature(at, width, 1f)
+                            note(old.text, Offset(at.x, at.y + width * paper.height / paper.width * .425f), width * .88f)
                         }
                     }
                     val lens = Offset(w / 2, h * .22f)
-                    val eject = ease((since / 550f).coerceIn(0f, 1f))
+                    val eject = ease((taken / 550f).coerceIn(0f, 1f))
                     val width = w * (.42f + .42f * eject)
                     val centre = Offset(w / 2, h * (.24f + .34f * eject))
-                    rotate(sin(since / 130f) * 7f * (1f - (since / 1400f).coerceIn(0f, 1f)) - 2f, centre) {
-                        snapshot(paper, cover, centre, width, ((since - 300f) / 1300f).coerceIn(0f, 1f))
+                    if (shot != null) rotate(sin(taken / 130f) * 7f * (1f - (taken / 1400f).coerceIn(0f, 1f)) - 2f, centre) {
+                        snapshot(paper, cover, centre, width, ((taken - 300f) / 1300f).coerceIn(0f, 1f))
+                        signature(centre, width, ((taken - 900f) / 800f).coerceIn(0f, 1f))
                         val strip = centre.y + width * paper.height / paper.width * .425f
+                        val shown = words.subList(shot.from, shot.to)
                         var size = w * .068f
-                        var places = rows(size, strip, width * .86f)
-                        while (size > w * .035f && places.map { it.y }.distinct().size > 2) { size *= .9f; places = rows(size, strip, width * .86f) }
-                        if (eject > .95f) words.forEachIndexed { i, it ->
+                        var places = rows(size, strip, width * .86f, shown)
+                        while (size > w * .035f && places.map { it.y }.distinct().size > 2) { size *= .9f; places = rows(size, strip, width * .86f, shown) }
+                        if (eject > .95f) shown.forEachIndexed { i, it ->
                             // Marker writing: each word is uncovered from left to right.
-                            val t = (age(i) / 320f).coerceIn(0f, 1f)
+                            val t = (age(shot.from + i) / 320f).coerceIn(0f, 1f)
                             paint.textSize = size
                             val half = paint.measureText(it.value) / 2 + size * .2f
                             if (t > 0f) clipRect(places[i].x - half, places[i].y - size * 1.2f, places[i].x - half + half * 2 * t, places[i].y + size * .6f) {
@@ -321,8 +366,8 @@ internal fun PopScene(artwork: String, title: String, artist: String, lines: Lis
                             }
                         }
                     }
-                    put(camera, lens - Offset(0f, sin((since / 260f).coerceIn(0f, 1f) * PI.toFloat()) * h * .012f), w * .42f)
-                    if (since < 220f) drawCircle(Brush.radialGradient(listOf(Color.White, Color.Transparent), lens, w * .9f), w * .9f, lens, alpha = 1f - since / 220f)
+                    put(camera, lens - Offset(0f, sin((taken / 260f).coerceIn(0f, 1f) * PI.toFloat()) * h * .012f), w * .42f)
+                    if (taken < 220f) drawCircle(Brush.radialGradient(listOf(Color.White, Color.Transparent), lens, w * .9f), w * .9f, lens, alpha = 1f - taken / 220f)
                 }
                 ROOF -> {
                     backdrop(roof, zoom + .05f * ((time * .05f) % 1f))
