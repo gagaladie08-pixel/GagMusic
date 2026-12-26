@@ -31,6 +31,11 @@ import com.gagmusic.app.data.StoredPartySettings
 import com.gagmusic.app.data.TrackInfo
 import com.gagmusic.app.playback.AndroidPartyAudio
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,6 +43,17 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+/** Whether the relay has answered since the tab was opened. */
+enum class RelayStatus { IDLE, CONNECTING, READY, UNREACHABLE }
+
+/** A plain request to the relay: it is enough to wake a sleeping free server. */
+private suspend fun pingRelay(relayUrl: String): Boolean = withContext(Dispatchers.IO) {
+    runCatching {
+        val client = OkHttpClient.Builder().callTimeout(90, TimeUnit.SECONDS).readTimeout(90, TimeUnit.SECONDS).build()
+        client.newCall(Request.Builder().url(relayUrl.replaceFirst("wss://", "https://")).build()).execute().use { it.isSuccessful }
+    }.getOrDefault(false)
+}
 
 /**
  * State of the Listening Party tab. It lives apart from [MainViewModel] so the library code stays untouched.
@@ -51,6 +67,7 @@ class PartyViewModel(
     private val audio: PartyAudio = NoPartyAudio,
     private val injectedScope: CoroutineScope? = null,
     private val nowMs: () -> Long = { android.os.SystemClock.elapsedRealtime() },
+    private val ping: suspend (String) -> Boolean = ::pingRelay,
 ) : ViewModel() {
     private val scope: CoroutineScope by lazy { injectedScope ?: viewModelScope }
     private val mutableState = MutableStateFlow(PartyState())
@@ -61,6 +78,17 @@ class PartyViewModel(
     val relayUrl: StateFlow<String?> = mutableRelayUrl.asStateFlow()
 
     val savedName: String get() = settings.displayName
+
+    private val mutableRelayStatus = MutableStateFlow(RelayStatus.IDLE)
+    val relayStatus: StateFlow<RelayStatus> = mutableRelayStatus.asStateFlow()
+
+    /** Called when the tab opens, so a sleeping server starts waking before anyone taps a button. */
+    fun wakeRelay() {
+        val url = mutableRelayUrl.value ?: return
+        if (mutableRelayStatus.value == RelayStatus.CONNECTING) return
+        mutableRelayStatus.value = RelayStatus.CONNECTING
+        scope.launch { mutableRelayStatus.value = if (ping(url)) RelayStatus.READY else RelayStatus.UNREACHABLE }
+    }
 
     private val mutableGuestNow = MutableStateFlow(GuestNow())
     /** What a guest sees of the host's player, already delayed to match the sound. */
