@@ -302,20 +302,22 @@ internal fun PopScene(artwork: String, title: String, artist: String, lines: Lis
                 while (rows.size * px * 1.15f > width * .25f && px > width * .05f) { px *= .9f; rows = wrap() }
                 rows.forEachIndexed { r, row -> word(row, Offset(centre.x, centre.y + (r - (rows.size - 1) / 2f) * px * 1.15f + px * .35f), px, INK, 0) }
             }
-            /* Title and artist, signed by hand across the bottom of a photo. */
+            /* Title and artist, written by hand on the white strip under a photo. */
             fun signature(centre: Offset, width: Float, reveal: Float) {
                 if (reveal <= 0f) return
-                val bottom = centre.y + width * paper.height / paper.width * .31f
-                fun sign(value: String, y: Float, base: Float, colour: Int, edge: Int) {
+                val face = paint.typeface
+                paint.typeface = marker
+                fun sign(value: String, y: Float, base: Float, colour: Int) {
                     paint.textSize = base
-                    word(value, Offset(centre.x, y), base * min(1f, width * .76f / max(paint.measureText(value), 1f)), colour, edge)
+                    word(value, Offset(centre.x, y), base * min(1f, width * .82f / max(paint.measureText(value), 1f)), colour, 0)
                 }
-                rotate(-5f, Offset(centre.x, bottom - width * .1f)) {
-                    clipRect(centre.x - width / 2, bottom - width * .34f, centre.x - width / 2 + width * reveal, bottom + width * .06f) {
-                        sign(title, bottom - width * .13f, width * .1f, -1, INK)
-                        sign(artist, bottom - width * .04f, width * .062f, 0xFFFFD36B.toInt(), INK)
+                rotate(-3f, Offset(centre.x, centre.y + width * .53f)) {
+                    clipRect(centre.x - width / 2, centre.y + width * .41f, centre.x - width / 2 + width * reveal, centre.y + width * .66f) {
+                        sign(title, centre.y + width * .515f, width * .1f, INK)
+                        sign(artist, centre.y + width * .61f, width * .065f, RED)
                     }
                 }
+                paint.typeface = face
             }
             val px = w * when { text.length <= 20 -> .13f; text.length <= 40 -> .105f; else -> .082f }
             when (scene) {
@@ -340,7 +342,6 @@ internal fun PopScene(artwork: String, title: String, artist: String, lines: Lis
                         val width = w * .84f + (small - w * .84f) * fly
                         rotate(tilt * fly, at) {
                             snapshot(paper, cover, at, width, 1f)
-                            signature(at, width, 1f)
                             note(old.text, Offset(at.x, at.y + width * paper.height / paper.width * .425f), width * .88f)
                         }
                     }
@@ -350,7 +351,6 @@ internal fun PopScene(artwork: String, title: String, artist: String, lines: Lis
                     val centre = Offset(w / 2, h * (.24f + .34f * eject))
                     if (shot != null) rotate(sin(taken / 130f) * 7f * (1f - (taken / 1400f).coerceIn(0f, 1f)) - 2f, centre) {
                         snapshot(paper, cover, centre, width, ((taken - 300f) / 1300f).coerceIn(0f, 1f))
-                        signature(centre, width, ((taken - 900f) / 800f).coerceIn(0f, 1f))
                         val strip = centre.y + width * paper.height / paper.width * .425f
                         val shown = words.subList(shot.from, shot.to)
                         var size = w * .068f
@@ -373,7 +373,11 @@ internal fun PopScene(artwork: String, title: String, artist: String, lines: Lis
                     backdrop(roof, zoom + .05f * ((time * .05f) % 1f))
                     drawRect(Color(0x66101030))
                     val screen = Offset(w / 2, h * .27f)
-                    rotate(sin(time * .9f) * 2f, screen) { snapshot(paper, cover, screen, w * .48f * (1f + energy * .03f), 1f) }
+                    rotate(sin(time * .9f) * 2f, screen) {
+                        val width = w * .48f * (1f + energy * .03f)
+                        snapshot(paper, cover, screen, width, 1f)
+                        signature(screen, width, if (effects) ((now - began - 600f) / 900f).coerceIn(0f, 1f) else 1f)
+                    }
                     repeat(3) {
                         val p = (time * (.07f + .02f * it) + it * .37f) % 1f
                         val body = Offset(w * (-.2f + 1.4f * if (it == 1) 1f - p else p), h * (.14f + .2f * it) + sin(time * 2f + it) * h * .02f)
