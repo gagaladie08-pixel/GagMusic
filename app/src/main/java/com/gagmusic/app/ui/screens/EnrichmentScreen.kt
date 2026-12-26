@@ -197,9 +197,11 @@ private fun LyricsPreviewSheet(track: Track, candidate: LyricCandidate, vm: Main
     val playback by vm.playback.collectAsStateWithLifecycle()
     val automatic by vm.automaticLyrics.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val delay = remember(track.id) { com.gagmusic.app.playback.PlayerPrefs(context).delay(track.id) }
+    val prefs = remember { com.gagmusic.app.playback.PlayerPrefs(context) }
+    val delay = prefs.delay(track.id)
+    val fix = prefs.fix(track.id)
     val saved = remember(candidate) { candidate.asSavedLyrics() }
-    val timed = remember(saved) { LyricTiming.decode(saved.original, saved.originalTiming) }
+    val timed = remember(saved, fix) { LyricFix.of(saved.original, fix).apply(LyricTiming.decode(saved.original, saved.originalTiming)) }
     val current = playback.currentId == track.id
     val position = if (current) playback.position - delay else -1L
     ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {

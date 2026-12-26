@@ -144,6 +144,7 @@ class PlaybackService : MediaSessionService() {
                 positionMs = (player.currentPosition - playerPrefs.delay(item.mediaId)).coerceAtLeast(0),
                 playing = player.isPlaying,
                 lyrics = lyrics,
+                fix = playerPrefs.fix(item.mediaId),
             ),
         )
     }

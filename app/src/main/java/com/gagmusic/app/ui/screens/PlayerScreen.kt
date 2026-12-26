@@ -247,10 +247,17 @@ fun FullPlayer(track: Track, data: LocalData, tracks: List<Track>, vm: MainViewM
         val saved = lyrics
         val showFrench = french && saved.french.isNotBlank()
         val text = if (showFrench) saved.french else saved.original
-        val timed = remember(text, showFrench, saved.originalTiming) { if (showFrench) LrcParser.parse(text) else LyricTiming.decode(text, saved.originalTiming) }
+        val decoded = remember(text, showFrench, saved.originalTiming) { if (showFrench) LrcParser.parse(text) else LyricTiming.decode(text, saved.originalTiming) }
         val delayContext = androidx.compose.ui.platform.LocalContext.current
         val delayStore = remember { com.gagmusic.app.playback.PlayerPrefs(delayContext) }
         val delay = delayStore.delay(track.id)
+        val fix = delayStore.fix(track.id)
+        val timed = remember(decoded, fix) {
+            val stored = com.gagmusic.app.data.LyricFix.of(saved.original, fix)
+            // Single-line moves only make sense on a translation with the same lines.
+            val sameLines = !showFrench || decoded.size == LrcParser.parse(saved.original).size
+            (if (sameLines) stored else stored.copy(offsets = emptyMap())).apply(decoded)
+        }
         val lyricPosition = playback.position - delay
         val active = LrcParser.activeIndex(timed, lyricPosition)
         val immersive = !controls && !lyricsPage

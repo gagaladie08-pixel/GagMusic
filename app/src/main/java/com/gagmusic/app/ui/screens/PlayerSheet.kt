@@ -162,30 +162,48 @@ fun SyncScreen(track: Track, lyrics: SavedLyrics, automatic: AutoLyricState, vm:
     val prefs = remember { PlayerPrefs(context) }
     val universe = LocalUniverse.current
     val playback by vm.playback.collectAsStateWithLifecycle()
-    var delay by remember(track.id) { mutableLongStateOf(prefs.delay(track.id)) }
-    fun change(value: Long) { delay = value; prefs.setDelay(track.id, value) }
-    val timed = remember(lyrics.original, lyrics.originalTiming) { LyricTiming.decode(lyrics.original, lyrics.originalTiming) }
+    val delay = prefs.delay(track.id)
+    val base = remember(lyrics.original, lyrics.originalTiming) { LyricTiming.decode(lyrics.original, lyrics.originalTiming) }
+    val stored = prefs.fix(track.id)
+    val fix = remember(lyrics.original, stored) { LyricFix.of(lyrics.original, stored) }
+    val timed = remember(base, fix) { fix.apply(base) }
+    var oneLine by remember { mutableStateOf(false) }
+    var marked by remember(track.id) { mutableIntStateOf(-1) }
     val position = playback.position - delay
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    fun tap(time: Long) {
+        val index = timed.indexOfFirst { it.timeMs == time }
+        if (index < 0) return
+        if (oneLine) marked = index else {
+            val (next, shift) = fix.calibrate(base, index, playback.position)
+            prefs.setFix(track.id, next.encode()); prefs.setDelay(track.id, shift)
+        }
+    }
+    fun nudge(delta: Long) { if (marked in base.indices) prefs.setFix(track.id, fix.nudge(base, marked, delta).encode()) }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Column(Modifier.fillMaxSize().background(universe.background)
             .background(Brush.verticalGradient(listOf(universe.accent.copy(alpha = .25f), universe.background)))
-            .padding(20.dp).testTag("sync_screen"), horizontalAlignment = Alignment.CenterHorizontally) {
+            .safeDrawingPadding().padding(horizontal = 16.dp, vertical = 8.dp).testTag("sync_screen"), horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(!oneLine, { oneLine = false; marked = -1 }, { Text("Caler") })
+                FilterChip(oneLine, { oneLine = true }, { Text("Une ligne") })
+            }
+            Text(if (oneLine) "Touchez une ligne, puis −0,5 ou +0,5." else "Touchez la ligne au moment où vous l’entendez. Recommencez vers la fin si l’écart revient.",
+                style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
             LyricsBody(track.id, lyrics.original, timed, LrcParser.activeIndex(timed, position), position, playback.playing,
-                automatic, Modifier.weight(1f)) { vm.seek(it + delay) }
+                automatic, Modifier.weight(1f), marked, !oneLine, ::tap)
             val tenths = kotlin.math.abs(delay) / 100
-            Box(Modifier.padding(16.dp).size(150.dp).clip(CircleShape).background(universe.accent.copy(alpha = .12f)), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator({ (tenths % 100) / 100f }, Modifier.fillMaxSize(), color = universe.accent, strokeWidth = 4.dp)
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("${if (delay > 0) "+" else if (delay < 0) "−" else ""}${tenths / 10},${tenths % 10} s", style = MaterialTheme.typography.headlineMedium)
-                    Text("décalage", style = MaterialTheme.typography.labelMedium)
-                }
+            val pace = if (fix.scale != 1.0) " · rythme ajusté" else ""
+            Text("Décalage ${if (delay > 0) "+" else if (delay < 0) "−" else ""}${tenths / 10},${tenths % 10} s$pace", style = MaterialTheme.typography.labelMedium)
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                if (oneLine) Round("−0,5", "Plus tôt", 56) { nudge(-500) }
+                Round("↺5", "Réécouter", 56) { vm.seek((playback.position - 5_000).coerceAtLeast(0)) }
+                Round(if (playback.playing) "❚❚" else "▶", if (playback.playing) "Pause" else "Lecture", 56) { vm.toggle() }
+                if (oneLine) Round("+0,5", "Plus tard", 56) { nudge(500) }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                Round("−0,5", "Plus tôt", 68) { change(delay - 500) }
-                Round("↺", "Comme avant", 80) { change(0) }
-                Round("+0,5", "Plus tard", 68) { change(delay + 500) }
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton({ marked = -1; prefs.setFix(track.id, ""); prefs.setDelay(track.id, 0) }) { Text("Comme avant") }
+                Button(onDismiss) { Text("Terminer") }
             }
-            TextButton(onDismiss, Modifier.padding(top = 10.dp)) { Text("Terminer", color = universe.accent) }
         }
     }
 }

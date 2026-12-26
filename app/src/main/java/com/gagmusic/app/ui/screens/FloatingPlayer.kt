@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gagmusic.app.MainViewModel
 import com.gagmusic.app.data.LrcParser
+import com.gagmusic.app.data.LyricFix
 import com.gagmusic.app.data.LyricTiming
 import com.gagmusic.app.data.Track
 import com.gagmusic.app.playback.PlayerPrefs
@@ -61,8 +62,10 @@ fun FloatingPlayer(vm: MainViewModel, showControls: Boolean) {
 private fun FloatingBody(track: Track, position: Long, saved: com.gagmusic.app.data.SavedLyrics) {
     val t = LocalUniverse.current
     val context = LocalContext.current
-    val delay = remember(track.id) { PlayerPrefs(context).delay(track.id) }
-    val timed = remember(saved.original, saved.originalTiming) { LyricTiming.decode(saved.original, saved.originalTiming) }
+    val prefs = remember { PlayerPrefs(context) }
+    val delay = prefs.delay(track.id)
+    val fix = prefs.fix(track.id)
+    val timed = remember(saved.original, saved.originalTiming, fix) { LyricFix.of(saved.original, fix).apply(LyricTiming.decode(saved.original, saved.originalTiming)) }
     // Untimed lyrics cannot follow the song, so they fall back to the cover too.
     if (timed.isEmpty()) {
         Artwork(track.artwork, track.title, Modifier.fillMaxHeight().aspectRatio(1f, matchHeightConstraintsFirst = true))

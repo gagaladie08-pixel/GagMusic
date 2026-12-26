@@ -6,11 +6,26 @@ import com.gagmusic.app.data.Track
 
 /** Choices made from the player, kept on the phone. The audio files are never touched. */
 class PlayerPrefs(context: Context) {
+    private companion object {
+        /** Read along with the timings, so lyrics on screen redraw on a change even while paused. */
+        val revision = androidx.compose.runtime.mutableIntStateOf(0)
+    }
+
     private val store = context.getSharedPreferences("gagmusic_player", 0)
 
     /** Positive: lyrics come later than their own timing. Negative: earlier. */
-    fun delay(id: String): Long = store.getLong("delay:$id", 0L)
-    fun setDelay(id: String, value: Long) { store.edit().apply { if (value == 0L) remove("delay:$id") else putLong("delay:$id", value) }.apply() }
+    fun delay(id: String): Long { revision.intValue; return store.getLong("delay:$id", 0L) }
+    fun setDelay(id: String, value: Long) {
+        store.edit().apply { if (value == 0L) remove("delay:$id") else putLong("delay:$id", value) }.apply()
+        revision.intValue++
+    }
+
+    /** Line and pace corrections, as encoded by LyricFix. */
+    fun fix(id: String): String { revision.intValue; return store.getString("fix:$id", "").orEmpty() }
+    fun setFix(id: String, value: String) {
+        store.edit().apply { if (value.isEmpty()) remove("fix:$id") else putString("fix:$id", value) }.apply()
+        revision.intValue++
+    }
 
     /** 0 = off, -1 = end of the current track, otherwise the wall-clock time to pause at. */
     var sleepUntil: Long
