@@ -83,6 +83,17 @@ internal fun SignatureScene(velvet: Boolean, title: String, artist: String, line
     val upcoming = (active + 1 until lines.size).firstOrNull { lines[it].text.isNotBlank() }
     val opening = if (velvet || !effects || chorus || upcoming == null || !isChorus(lines, upcoming)) 0f
         else (1f - (lines[upcoming].timeMs - now) / 2000f).coerceIn(0f, 1f)
+    // Which verse is playing, and how far into it (0 to 1).
+    val here = active.coerceIn(0, maxOf(lines.lastIndex, 0))
+    val sung = remember(lines) { List(lines.size) { isChorus(lines, it) } }
+    val verse = (1..minOf(here, sung.lastIndex)).count { sung[it - 1] && !sung[it] }
+    var verseStart = here
+    while (verseStart > 0 && verseStart <= sung.lastIndex && !sung[verseStart - 1]) verseStart--
+    var verseEnd = here
+    while (verseEnd < sung.lastIndex && !sung[verseEnd + 1]) verseEnd++
+    val from = lines.getOrNull(verseStart)?.timeMs ?: 0L
+    val verseUntil = lines.getOrNull(verseEnd + 1)?.timeMs ?: ((lines.getOrNull(verseEnd)?.timeMs ?: 0L) + 4000L)
+    val progress = ((now - from).toFloat() / maxOf(verseUntil - from, 1L)).coerceIn(0f, 1f)
     androidx.compose.runtime.DisposableEffect(velvet) {
         angelImmersive = true
         onDispose { angelImmersive = false }
@@ -91,9 +102,9 @@ internal fun SignatureScene(velvet: Boolean, title: String, artist: String, line
         Canvas(Modifier.fillMaxSize()) {
             when {
                 velvet -> velvetStage(stage!!, chorus, section, time, energy)
-                chorus -> stormStage(art!!, time, energy)
-                opening > 0f -> splitStage(art!!, opening, cracking, time, energy, cover)
-                else -> angelStage(art!!, false, cracking, time, energy, cover)
+                chorus -> stormStage(art!!, time, energy, cover)
+                opening > 0f -> splitStage(art!!, opening, energy, verse, progress, time, cover)
+                else -> verseStage(art!!, verse, progress, time, cover)
             }
         }
         Column(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = if (velvet) 66.dp else 8.dp)

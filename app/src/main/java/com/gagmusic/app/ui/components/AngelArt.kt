@@ -2,6 +2,8 @@ package com.gagmusic.app.ui.components
 
 import androidx.compose.runtime.*
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.res.imageResource
@@ -11,16 +13,14 @@ import com.gagmusic.app.R
 import kotlin.math.*
 import kotlin.random.Random
 
-internal class AngelArt(val horns: ImageBitmap, val feather: ImageBitmap,
-                        val darkFeather: ImageBitmap, val halo: ImageBitmap, val crack: ImageBitmap,
-                        val storm: ImageBitmap, val umbrella: ImageBitmap)
+internal class AngelArt(val crack: ImageBitmap, val storm: ImageBitmap, val umbrella: ImageBitmap,
+                        val doors: ImageBitmap, val confessional: ImageBitmap, val nave: ImageBitmap)
 
 @Composable
 internal fun rememberAngelArt() = AngelArt(
-    ImageBitmap.imageResource(R.drawable.angel_horns), ImageBitmap.imageResource(R.drawable.angel_feather_white),
-    ImageBitmap.imageResource(R.drawable.angel_feather_black), ImageBitmap.imageResource(R.drawable.angel_halo),
     ImageBitmap.imageResource(R.drawable.angel_crack), ImageBitmap.imageResource(R.drawable.angel_storm),
-    ImageBitmap.imageResource(R.drawable.angel_umbrella))
+    ImageBitmap.imageResource(R.drawable.angel_umbrella), ImageBitmap.imageResource(R.drawable.angel_doors),
+    ImageBitmap.imageResource(R.drawable.angel_confessional), ImageBitmap.imageResource(R.drawable.angel_nave))
 
 /** Draws [image] centred on [centre] at the given width, keeping its proportions. */
 private fun DrawScope.art(image: ImageBitmap, centre: Offset, width: Float, alpha: Float = 1f, filter: ColorFilter? = null) {
@@ -31,7 +31,7 @@ private fun DrawScope.art(image: ImageBitmap, centre: Offset, width: Float, alph
 }
 
 /** Chorus, "under the storm": no wings, only the sky, the umbrella, the rain and the lightning. */
-internal fun DrawScope.stormStage(a: AngelArt, time: Float, energy: Float) {
+internal fun DrawScope.stormStage(a: AngelArt, time: Float, energy: Float, cover: ImageBitmap?) {
     val w = size.width
     val h = size.height
     val zoom = 1.04f + .03f * sin(time * .25f)
@@ -50,7 +50,7 @@ internal fun DrawScope.stormStage(a: AngelArt, time: Float, energy: Float) {
     if (flash > 0f) drawRect(Color(0xFFFFD6DC).copy(alpha = flash))
     rain(time, 90, .35f)
     rotate(sin(time * 1.1f) * 3f, Offset(w / 2, h * .42f)) {
-        art(a.umbrella, Offset(w / 2, h * .32f + sin(time * 1.7f) * h * .006f - energy * h * .008f), w * .92f)
+        coverUmbrella(a.umbrella, cover, Offset(w / 2, h * .32f + sin(time * 1.7f) * h * .006f - energy * h * .008f), w * .96f)
     }
     drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .6f)), startY = h * .45f, endY = h))
     rain(time, 45, .55f)
@@ -72,17 +72,17 @@ private fun DrawScope.rain(time: Float, drops: Int, alpha: Float) {
  * The two seconds before a chorus ([opening] 0 to 1): the crack grows, then the verse world splits
  * in two halves that slide apart over the storm.
  */
-internal fun DrawScope.splitStage(a: AngelArt, opening: Float, section: Float, time: Float, energy: Float,
+internal fun DrawScope.splitStage(a: AngelArt, opening: Float, energy: Float, verse: Int, progress: Float, time: Float,
                                   cover: ImageBitmap?) {
     val w = size.width
     val slide = ((opening - .45f) / .55f).coerceIn(0f, 1f)
     val offset = w / 2 * slide * slide
-    if (offset > 0f) stormStage(a, time, energy)
+    if (offset > 0f) stormStage(a, time, energy, cover)
     for (half in 0..1) {
         translate(left = if (half == 0) -offset else offset) {
             clipRect(left = half * w / 2, right = (half + 1) * w / 2) {
                 drawRect(Color(0xFF0B0608))
-                angelStage(a, false, section, time, energy, cover)
+                verseStage(a, verse, progress, time, cover)
             }
         }
     }
@@ -90,40 +90,94 @@ internal fun DrawScope.splitStage(a: AngelArt, opening: Float, section: Float, t
     art(a.crack, Offset(w / 2, size.height * .5f), w * (.35f + 1.1f * grow), (.4f + .6f * grow) * (1f - slide))
 }
 
-internal fun DrawScope.angelStage(a: AngelArt, chorus: Boolean, section: Float, time: Float, energy: Float,
-                                  cover: ImageBitmap? = null) {
-    val w = size.width
-    val h = size.height
-    val demon = if (chorus) section else 1f - section
-    val red = Color(0xFFFF0044)
-    drawRect(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .25f + .25f * demon), Color.Black.copy(alpha = .35f + .25f * demon), Color.Black.copy(alpha = .75f))))
-    val heart = Offset(w / 2, h * .4f)
-    drawRect(Brush.radialGradient(listOf(lerp(Color(0xFFFFE9C0), red, demon).copy(alpha = .3f + energy * .25f), Color.Transparent), heart, w * .85f))
-    if (cover != null) {
-        val crop = minOf(cover.width, cover.height)
-        val edge = (w * .56f).toInt()
-        drawImage(cover, srcOffset = IntOffset((cover.width - crop) / 2, (cover.height - crop) / 2),
-            srcSize = IntSize(crop, crop), dstOffset = IntOffset((w.toInt() - edge) / 2, (h * .4f).toInt() - edge / 2),
-            dstSize = IntSize(edge, edge))
-    }
-    art(a.halo, Offset(w / 2, h * .17f + sin(time * 1.5f) * h * .006f), w * .42f, 1f - demon)
-    art(a.horns, Offset(w / 2, h * .17f + (1f - demon) * h * .08f), w * .4f, demon)
-    val random = Random(5)
-    repeat(11) {
-        val depth = random.nextFloat()
-        val width = w * (.07f + .17f * depth)
-        val y = ((random.nextFloat() + time * (.03f + .05f * depth)) % 1f) * (h * 1.2f) - h * .1f
-        val x = random.nextFloat() * w + sin(time * .8f + it) * w * .08f
-        rotate(sin(time + it) * 50f + it * 33f, Offset(x, y)) {
-            if (chorus) {
-                art(a.darkFeather, Offset(x, y), width * 1.08f, .7f, ColorFilter.tint(red, BlendMode.SrcIn))
-                art(a.darkFeather, Offset(x, y), width, .5f + .5f * depth)
-            } else art(a.feather, Offset(x, y), width, .35f + .65f * depth)
-        }
-    }
-    // The glass breaks where the lyrics are when the world flips.
-    if (section < 1f) {
-        drawRect((if (chorus) red else Color.White).copy(alpha = (1f - section * 3f).coerceAtLeast(0f) * .6f))
-        art(a.crack, Offset(w / 2, h * .62f), w * (1f + section * .6f), 1f - section * section)
+/** The cover becomes the cloth of the umbrella: its folds and drops are multiplied over the picture. */
+private fun DrawScope.coverUmbrella(umbrella: ImageBitmap, cover: ImageBitmap?, centre: Offset, width: Float) {
+    if (cover == null) return art(umbrella, centre, width)
+    val size = Size(width, width * umbrella.height / umbrella.width)
+    val area = Rect(Offset(centre.x - size.width / 2, centre.y - size.height / 2), size)
+    val at = IntOffset(area.left.toInt(), area.top.toInt())
+    val to = IntSize(size.width.toInt(), size.height.toInt())
+    drawIntoCanvas { canvas ->
+        canvas.saveLayer(area, Paint())
+        cropped(cover, area)
+        drawImage(umbrella, dstOffset = at, dstSize = to, blendMode = BlendMode.Multiply)
+        drawImage(umbrella, dstOffset = at, dstSize = to, blendMode = BlendMode.DstIn)
+        canvas.restore()
     }
 }
+
+/** Fills [area] with the middle of [image], without stretching it. */
+private fun DrawScope.cropped(image: ImageBitmap, area: Rect, alpha: Float = 1f) {
+    val scale = maxOf(area.width / image.width, area.height / image.height)
+    val w = (area.width / scale).toInt().coerceIn(1, image.width)
+    val h = (area.height / scale).toInt().coerceIn(1, image.height)
+    drawImage(image, srcOffset = IntOffset((image.width - w) / 2, ((image.height - h) * .3f).toInt()), srcSize = IntSize(w, h),
+        dstOffset = IntOffset(area.left.toInt(), area.top.toInt()),
+        dstSize = IntSize(area.width.toInt(), area.height.toInt()), alpha = alpha)
+}
+
+/** Verse decors: the doors, then the confessional, then the nave for every later verse. */
+internal fun DrawScope.verseStage(a: AngelArt, verse: Int, progress: Float, time: Float, cover: ImageBitmap?) {
+    val image = when (verse) { 0 -> a.doors; 1 -> a.confessional; else -> a.nave }
+    // Positions below are measured on a 1449 x 2576 picture, scaled to cover the screen.
+    val unit = maxOf(size.width / 1449f, size.height / 2576f)
+    val left = (size.width - 1449f * unit) / 2
+    val top = (size.height - 2576f * unit) / 2
+    fun at(x: Float, y: Float) = Offset(left + x * unit, top + y * unit)
+    fun picture() = drawImage(image, dstOffset = IntOffset(left.toInt(), top.toInt()),
+        dstSize = IntSize((1449f * unit).toInt(), (2576f * unit).toInt()))
+    val moving = time != 0f
+    drawRect(Color.Black)
+    when (verse) {
+        0 -> {
+            picture()
+            if (cover != null) {
+                val arch = Path().apply {
+                    moveTo(at(277f, 884f).x, at(277f, 884f).y)
+                    cubicTo(at(290f, 640f).x, at(290f, 640f).y, at(480f, 450f).x, at(480f, 450f).y, at(727f, 332f).x, at(727f, 332f).y)
+                    cubicTo(at(970f, 450f).x, at(970f, 450f).y, at(1160f, 640f).x, at(1160f, 640f).y, at(1173f, 884f).x, at(1173f, 884f).y)
+                    close()
+                }
+                clipPath(arch) { cropped(cover, Rect(at(277f, 332f), at(1173f, 884f))) }
+            }
+            val grow = ((progress - .6f) / .4f).coerceIn(0f, 1f)
+            drawLine(Color(0xFFFFB45A).copy(alpha = .35f + .4f * grow), at(724f, 1005f), at(724f, 2340f), strokeWidth = (8f + 26f * grow) * unit)
+        }
+        1 -> {
+            val sweep = if (moving) (time % 9f) / 9f else .5f
+            val near = 1f + .08f * progress
+            val middle = at(724f, 1300f)
+            val half = Offset(390f * unit * near, 780f * unit * near)
+            if (cover != null) cropped(cover, Rect(middle - half, middle + half))
+            drawRect(Color.Black.copy(alpha = .6f))
+            val x = size.width * (sweep * 1.8f - .4f)
+            val ray = Brush.linearGradient(listOf(Color.Transparent, Color(0x66FFD9A0), Color.Transparent),
+                Offset(x - size.width * .25f, 0f), Offset(x + size.width * .25f, size.height * .12f))
+            drawRect(ray, blendMode = BlendMode.Plus)
+            picture()
+            drawRect(ray, alpha = .4f, blendMode = BlendMode.Plus)
+        }
+        else -> {
+            picture()
+            val red = ((progress - .6f) / .4f).coerceIn(0f, 1f)
+            val flame = lerp(Color(0xFFFFB446), Color(0xFFFF3C19), red)
+            val lit = if (moving) (progress / .55f).coerceIn(0f, 1f) else 1f
+            if (cover != null) cropped(cover, Rect(at(638f, 1149f), at(814f, 1409f)), .1f + .9f * lit)
+            val front = 1415f + 435f * lit
+            for (i in CandleTips.indices step 2) {
+                val y = CandleTips[i + 1].toFloat()
+                if (y > front) continue
+                val near = .65f + .75f * (y - 1415f) / 435f
+                val flicker = if (moving) sin(time * 9f + i) else 0f
+                val tip = at(CandleTips[i].toFloat(), y)
+                val height = (21f + 3f * flicker) * near * unit
+                drawCircle(Brush.radialGradient(listOf(flame.copy(alpha = .45f), Color.Transparent), tip, 34f * near * unit), 34f * near * unit, tip)
+                drawOval(flame, Offset(tip.x - 5f * near * unit, tip.y - height), Size(10f * near * unit, height))
+                drawCircle(Color(0xFFFFF0BE), 3f * near * unit, Offset(tip.x, tip.y - 5f * near * unit))
+            }
+        }
+    }
+    drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .75f)), startY = size.height * .72f, endY = size.height))
+}
+
+private val CandleTips = intArrayOf(1180,1459, 273,1466, 286,1480, 261,1485, 298,1487, 248,1490, 1051,1513, 407,1513, 527,1539, 926,1541, 546,1543, 963,1543, 486,1548, 1055,1551, 508,1556, 1000,1556, 498,1561, 950,1561, 1013,1561, 450,1562, 534,1562, 558,1564, 989,1567, 1111,1567, 360,1568, 1079,1568, 375,1569, 437,1570, 466,1570, 909,1572, 518,1580, 572,1581, 1096,1581, 885,1583, 501,1586, 1017,1587, 972,1589, 486,1590, 1035,1592, 947,1594, 472,1596, 417,1597, 917,1597, 536,1598, 987,1598, 526,1602, 233,1604, 1218,1605, 999,1606, 1104,1606, 462,1607, 1115,1609, 374,1610, 433,1611, 498,1611, 510,1614, 1236,1615, 958,1616, 1293,1619, 250,1619, 141,1623, 208,1628, 1246,1632, 1335,1634, 220,1638, 1224,1638, 180,1638, 1268,1639, 168,1639, 1298,1642, 87,1644, 248,1645, 275,1645, 1257,1648, 1324,1651, 126,1652, 153,1654, 1206,1656, 1312,1657, 194,1657, 27,1658, 232,1659, 1176,1659, 112,1660, 185,1663, 1341,1664, 48,1664, 1368,1665, 1280,1665, 1355,1666, 218,1669, 1263,1672, 259,1673, 1250,1673, 96,1674, 60,1675, 1195,1675, 243,1677, 271,1677, 1331,1678, 150,1679, 205,1679, 26,1681, 140,1684, 86,1688, 312,1688, 1144,1689, 129,1690, 1305,1690, 1223,1690, 47,1691, 190,1696, 1266,1699, 249,1700, 1133,1701, 173,1702, 107,1702, 322,1702, 302,1704, 220,1705, 239,1705, 1283,1705, 24,1710, 157,1714, 1170,1714, 94,1715, 290,1720, 276,1727, 219,1728, 81,1728, 1181,1731, 1196,1732, 1358,1733, 45,1734, 261,1737, 22,1737, 1230,1738, 191,1740, 94,1744, 298,1744, 123,1746, 1248,1750, 165,1752, 220,1753, 233,1753, 108,1761, 190,1769, 208,1773, 1260,1773, 177,1775, 79,1790, 144,1792, 1286,1792, 164,1793, 1300,1797, 190,1800, 130,1803)
