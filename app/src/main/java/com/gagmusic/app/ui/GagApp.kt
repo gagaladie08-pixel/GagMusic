@@ -58,6 +58,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** Read by the activity: only the open player turns into a floating window on leaving. */
+internal val playerVisible = mutableStateOf(false)
+
 private data class MainTab(val name: String, val icon: ImageVector)
 private val mainTabs = listOf(MainTab("Accueil", Icons.Outlined.Home), MainTab("Bibliothèque", Icons.Outlined.LibraryMusic), MainTab("Artistes", Icons.Outlined.PeopleOutline), MainTab("Albums", Icons.Outlined.Album), MainTab("Playlists", Icons.Outlined.QueueMusic), MainTab("Listening Party", Icons.Outlined.Groups), MainTab("YouTube", Icons.Outlined.OndemandVideo), MainTab("Stats", Icons.Outlined.BarChart))
 
@@ -93,6 +96,7 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
         save = { listOf(it.open, it.consumedToken) }, restore = { PlayerPresentation(it[0] as Boolean, it[1] as String) }
     )) { mutableStateOf(PlayerPresentation()) }
     val playerOpen = presentation.open
+    SideEffect { playerVisible.value = playerOpen }
     var menuTrack by remember { mutableStateOf<Track?>(null) }
     var playerMenu by remember { mutableStateOf(false) }
     var syncing by remember { mutableStateOf(false) }
