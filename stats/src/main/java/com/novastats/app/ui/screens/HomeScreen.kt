@@ -157,7 +157,7 @@ fun HomeScreen(onOpenTab: (NovaTab) -> Unit) {
                 Text("$greet ✨", style = MaterialTheme.typography.headlineMedium, color = theme.text, fontWeight = FontWeight.Black)
                 Text(dateLabel.replaceFirstChar { it.uppercase() }, color = theme.textSecondary, style = MaterialTheme.typography.bodyMedium)
             }
-            HomeSpotlightCard(artUrl, weekArtistName, weekArtistPhotoUrl) { onOpenTab(NovaTab.BILLBOARD) }
+            HomeSpotlightCard(artUrl, weekArtistName, weekArtistPhotoUrl, { onOpenTab(NovaTab.BILLBOARD) })
             Spacer(Modifier.height(4.dp))
             HomeQuickActions(onOpenTab)
         }
