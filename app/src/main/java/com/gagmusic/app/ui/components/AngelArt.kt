@@ -15,14 +15,16 @@ import kotlin.random.Random
 
 internal class AngelArt(val crack: ImageBitmap, val storm: ImageBitmap, val umbrella: ImageBitmap,
                         val doors: ImageBitmap, val confessional: ImageBitmap, val nave: ImageBitmap,
-                        val vault: ImageBitmap, val feather: ImageBitmap)
+                        val vault: ImageBitmap, val feather: ImageBitmap,
+                        val cloth: ImageBitmap)
 
 @Composable
 internal fun rememberAngelArt() = AngelArt(
     ImageBitmap.imageResource(R.drawable.angel_crack), ImageBitmap.imageResource(R.drawable.angel_storm),
     ImageBitmap.imageResource(R.drawable.angel_umbrella), ImageBitmap.imageResource(R.drawable.angel_doors),
     ImageBitmap.imageResource(R.drawable.angel_confessional), ImageBitmap.imageResource(R.drawable.angel_nave),
-    ImageBitmap.imageResource(R.drawable.angel_vault), ImageBitmap.imageResource(R.drawable.angel_plume))
+    ImageBitmap.imageResource(R.drawable.angel_vault), ImageBitmap.imageResource(R.drawable.angel_plume),
+    ImageBitmap.imageResource(R.drawable.angel_umbrella_cloth))
 
 /** Draws [image] centred on [centre] at the given width, keeping its proportions. */
 internal fun DrawScope.art(image: ImageBitmap, centre: Offset, width: Float, alpha: Float = 1f, filter: ColorFilter? = null) {
@@ -51,11 +53,13 @@ internal fun DrawScope.stormStage(a: AngelArt, time: Float, energy: Float, cover
     }
     if (flash > 0f) drawRect(Color(0xFFFFD6DC).copy(alpha = flash))
     rain(time, 90, .35f)
-    val gone = ((fly - .3f) / .7f).coerceIn(0f, 1f).let { it * it }
-    translate(w * .75f * gone, -h * .5f * gone) {
-    rotate(sin(time * 1.1f) * 3f - 55f * gone, Offset(w / 2, h * .42f)) {
-        coverUmbrella(a.umbrella, cover, Offset(w / 2, h * .32f + sin(time * 1.7f) * h * .006f - energy * h * .008f), w * .92f)
-    }
+    // Last chorus: the wind tears the umbrella away, up and to the right.
+    val gone = ((fly - .3f) / .7f).coerceIn(0f, 1f).pow(1.6f)
+    val wobble = if (gone > 0f) sin(time * 10f) * w * .012f else 0f
+    val centre = Offset(w / 2 + w * .72f * gone + wobble,
+        h * .35f - h * .47f * gone + sin(time * 1.7f) * h * .006f - energy * h * .008f)
+    rotate(sin(time * 1.1f) * 3f + 55f * gone, centre) {
+        coverUmbrella(a.umbrella, a.cloth, cover, centre, w * .95f * (1f - .35f * gone))
     }
     drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .6f)), startY = h * .45f, endY = h))
     rain(time, 45, .55f)
@@ -95,18 +99,22 @@ internal fun DrawScope.splitStage(a: AngelArt, opening: Float, energy: Float, ve
     art(a.crack, Offset(w / 2, size.height * .5f), w * (.35f + 1.1f * grow), (.4f + .6f * grow) * (1f - slide))
 }
 
-/** The cover becomes the cloth of the umbrella: its folds and drops are multiplied over the picture. */
-private fun DrawScope.coverUmbrella(umbrella: ImageBitmap, cover: ImageBitmap?, centre: Offset, width: Float) {
-    if (cover == null) return art(umbrella, centre, width)
-    val size = Size(width, width * umbrella.height / umbrella.width)
-    val area = Rect(Offset(centre.x - size.width / 2, centre.y - size.height / 2), size)
-    val at = IntOffset(area.left.toInt(), area.top.toInt())
+/** The cover becomes the cloth of the umbrella: ribs, red edge and handle stay. */
+private fun DrawScope.coverUmbrella(umbrella: ImageBitmap, cloth: ImageBitmap, cover: ImageBitmap?, centre: Offset, width: Float) {
+    art(umbrella, centre, width)
+    if (cover == null) return
+    val unit = width / umbrella.width
+    val size = Size(width, umbrella.height * unit)
+    val corner = Offset(centre.x - size.width / 2, centre.y - size.height / 2)
+    // Where the cloth sits in the picture.
+    val area = Rect(corner.x + 0 * unit, corner.y + 70 * unit, corner.x + 900 * unit, corner.y + 443 * unit)
+    val at = IntOffset(corner.x.toInt(), corner.y.toInt())
     val to = IntSize(size.width.toInt(), size.height.toInt())
     drawIntoCanvas { canvas ->
-        canvas.saveLayer(area, Paint())
+        canvas.saveLayer(Rect(corner, size), Paint())
         cropped(cover, area)
-        drawImage(umbrella, dstOffset = at, dstSize = to, blendMode = BlendMode.Multiply)
-        drawImage(umbrella, dstOffset = at, dstSize = to, blendMode = BlendMode.DstIn)
+        drawImage(cloth, dstOffset = at, dstSize = to, blendMode = BlendMode.Multiply)
+        drawImage(cloth, dstOffset = at, dstSize = to, blendMode = BlendMode.DstIn)
         canvas.restore()
     }
 }
