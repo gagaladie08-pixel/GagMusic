@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gagmusic.app.data.ArtistNote
 import com.gagmusic.app.data.Track
+import com.gagmusic.app.playback.PlayerPrefs
 import com.gagmusic.app.ui.GagApp
 import com.novastats.app.ui.navigation.PendingNav
 import kotlinx.coroutines.Dispatchers
@@ -114,7 +115,7 @@ class MainActivity : ComponentActivity() {
             // Kept aside while the window is tiny, so the screens come back as they were.
             val screens = rememberSaveableStateHolder()
             val size = LocalConfiguration.current
-            val small = inPip.value || (isInMultiWindowMode && size.screenHeightDp < 500 && size.screenWidthDp < 500)
+            val small = inPip.value || (PlayerPrefs(this).floatingLyrics && isInMultiWindowMode && size.screenHeightDp < 500 && size.screenWidthDp < 500)
             if (small) FloatingPlayer(vm, showControls = !inPip.value)
             else screens.SaveableStateProvider("app") { GagApp(vm, { audioPermission.launch(vm.repository.audioPermission()) }, ::requestNotifications,
                 { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }, ::requestDeletion,
@@ -129,7 +130,7 @@ class MainActivity : ComponentActivity() {
         unregisterReceiver(pipControls)
         super.onDestroy()
     }
-    private fun pipWanted() = playerVisible.value && vm.playback.value.playing &&
+    private fun pipWanted() = PlayerPrefs(this).floatingLyrics && playerVisible.value && vm.playback.value.playing &&
         packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
     private fun pipParams(): PictureInPictureParams {
         fun action(code: Int, icon: Int, label: String) = RemoteAction(Icon.createWithResource(this, icon), label, label,

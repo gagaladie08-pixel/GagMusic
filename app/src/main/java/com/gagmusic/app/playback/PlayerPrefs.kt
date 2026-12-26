@@ -17,6 +17,11 @@ class PlayerPrefs(context: Context) {
         get() = store.getLong("sleep", 0L)
         set(value) { store.edit().putLong("sleep", value).apply() }
 
+    /** Lyrics in a small window when leaving the player. Off until asked for. */
+    var floatingLyrics: Boolean
+        get() = store.getBoolean("floating_lyrics", false)
+        set(value) { store.edit().putBoolean("floating_lyrics", value).apply() }
+
     /** -1 = equalizer off. */
     var equalizer: Int
         get() = store.getInt("eq", -1)

@@ -94,6 +94,7 @@ fun SettingsScreen(data: LocalData, vm: MainViewModel, onBack: () -> Unit, onApp
         item { SettingsCategory("Apparence") }
         item { SettingRow("Votre univers", LocalUniverse.current.name, Icons.Outlined.Palette, onAppearance) }
         item { SettingRow("Paroles en veille", "Sur l’écran verrouillé, jusqu’à ce que vous arrêtiez", Icons.Outlined.DarkMode, onAmbient) }
+        item { FloatingLyricsSetting() }
         item { SettingsCategory("Bibliothèque") }
         item { SettingRow("Relire la bibliothèque", "Réindexer l’affichage, sans toucher aux fichiers", Icons.Outlined.Refresh) { vm.repository.refresh(); vm.message("Actualisation de la bibliothèque demandée") } }
         item { SettingRow("Morceaux masqués", "${data.hidden.size} référence(s) · fichiers conservés", Icons.Outlined.VisibilityOff, onHidden) }
@@ -186,6 +187,24 @@ fun SettingsScreen(data: LocalData, vm: MainViewModel, onBack: () -> Unit, onApp
         LazyColumn { items(context.assets.list(directory)?.filter { it.endsWith(".txt") }?.toList().orEmpty()) { name -> TextButton({ licenceText = context.assets.open("$directory/$name").bufferedReader().use { it.readText() } }) { Text(name.removeSuffix(".txt")) } } }
     }, confirmButton = { TextButton({ licenceDirectory = null }) { Text("Fermer") } }) }
     licenceText?.let { text -> AlertDialog(onDismissRequest = { licenceText = null }, title = { Text("Licence de la police") }, text = { LazyColumn { item { Text(text, style = MaterialTheme.typography.bodySmall) } } }, confirmButton = { TextButton({ licenceText = null }) { Text("Fermer") } }) }
+}
+
+@Composable
+private fun FloatingLyricsSetting() {
+    val context = LocalContext.current
+    val prefs = remember { com.gagmusic.app.playback.PlayerPrefs(context) }
+    var enabled by remember { mutableStateOf(prefs.floatingLyrics) }
+    fun change(value: Boolean) { enabled = value; prefs.floatingLyrics = value }
+    Row(Modifier.fillMaxWidth().clickable { change(!enabled) }.padding(horizontal = 24.dp, vertical = 12.dp).testTag("settings_floating_lyrics"),
+        verticalAlignment = Alignment.CenterVertically) {
+        GagIcon(Icons.Outlined.PictureInPicture, tint = LocalUniverse.current.accent)
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Fenêtre flottante", style = MaterialTheme.typography.titleSmall)
+            Text("Paroles en petit quand vous quittez le lecteur pendant la lecture", style = MaterialTheme.typography.bodySmall)
+        }
+        Switch(enabled, ::change)
+    }
 }
 
 @Composable
