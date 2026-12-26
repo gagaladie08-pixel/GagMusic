@@ -24,6 +24,7 @@ Le code est dans `app/src/main/java/com/gagmusic/app/ui/components/`.
 | Thème | Fichier | ADN et ce qui marche |
 |---|---|---|
 | Neon Disco | `DiscoScene.kt` | Tout part de la boule à facettes ; la caméra y plonge avant le refrain ; tunnel de la pochette ; couleurs tirées de la pochette |
+| Cyber Nova | `CyberScene.kt` | La pochette est une IA qui s’éveille ; transitions au laser ; drone sur sol mouillé, mosaïque, supernova qui reconstruit puis désintègre la pochette ; ville habillée de ses morceaux |
 | Slay Queen | `QueenScene.kt` | Miroirs et bijoux en couplet, ruche et défilé en refrain, couronnement dans les silences ; or liquide entre les mondes |
 | Rainbow Pop | `RainbowScene.kt` | Planète bonbon en couplet, diamant-puzzle en refrain, un seul vol continu entre les deux ; planète manipulable au doigt |
 | Survivor | `SurvivorScene.kt` | La pochette déchirée se recolle au fil des couplets et se déplie en affiche ; rien ne coupe, tout bouge à la main |
