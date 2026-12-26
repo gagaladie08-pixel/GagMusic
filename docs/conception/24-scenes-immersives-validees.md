@@ -1,0 +1,34 @@
+# Scènes immersives : thèmes validés et critères
+
+## Règles pour chaque Claude qui travaille sur un thème
+
+1. **Avant de proposer quoi que ce soit** pour le thème à améliorer, analyse bien **chacun des thèmes validés** ci-dessous, en lisant son code et pas seulement ce résumé.
+2. Aucun code sans l’accord explicite de l’utilisateur.
+3. Reprends le niveau d’exigence des références, pas leurs effets : chaque thème reste dans son ADN.
+4. Seul l’utilisateur valide un thème. Quand il le valide clairement, ajoute-le ici (ADN et ce qui a marché).
+5. Note aussi en une ligne ce qu’il refuse, pour éviter à un autre Claude de le reproposer.
+6. Actualise la branche `arena/player-puzzle-immersif` avant de lire ce fichier et avant de l’écrire. Reste bref.
+
+## Critères communs
+
+- Une idée forte par thème, reconnaissable en deux secondes.
+- Une scène qui évolue au fil de la chanson : pas de couplets monotones.
+- Pochette, titre et paroles intégrés au décor, pas simplement posés par-dessus.
+- Matières crédibles et lisibles (scotch, papier, lumière).
+- Mouvements calés sur le rythme ou les phrases.
+
+## Thèmes validés
+
+Le code est dans `app/src/main/java/com/gagmusic/app/ui/components/`.
+
+| Thème | Fichier | ADN et ce qui marche |
+|---|---|---|
+| Neon Disco | `DiscoScene.kt` | Tout part de la boule à facettes ; la caméra y plonge avant le refrain ; tunnel de la pochette ; couleurs tirées de la pochette |
+| Slay Queen | `QueenScene.kt` | Miroirs et bijoux en couplet, ruche et défilé en refrain, couronnement dans les silences ; or liquide entre les mondes |
+| Rainbow Pop | `RainbowScene.kt` | Planète bonbon en couplet, diamant-puzzle en refrain, un seul vol continu entre les deux ; planète manipulable au doigt |
+| Survivor | `SurvivorScene.kt` | La pochette déchirée se recolle au fil des couplets et se déplie en affiche ; rien ne coupe, tout bouge à la main |
+| Pop Revolution | `PopScene.kt` | Monde 1989 et monde BABYMONSTER en alternance : polaroïds, toit, scène, arène, jukebox ; écriture au marqueur |
+
+## Refus notés
+
+- Villain Era : le serpent animé sur le téléphone n’a pas convaincu ; il a été remplacé par le mur qui se fissure.
