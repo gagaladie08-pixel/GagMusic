@@ -35,14 +35,38 @@ fun SettingsScreen(data: LocalData, vm: MainViewModel, onBack: () -> Unit, onApp
     var licenceDirectory by remember { mutableStateOf<String?>(null) }
     var artistSplitOpen by remember { mutableStateOf(false) }
     var licenceText by remember { mutableStateOf<String?>(null) }
-    LazyColumn(Modifier.fillMaxSize(), state = rememberKeptListState("settings"), contentPadding = PaddingValues(bottom = 24.dp)) {
-        item { PageTitle("Réglages", "GagMusic ${BuildConfig.VERSION_NAME} · version de test") { IconButton(onBack) { Icon(Icons.Outlined.ArrowBack, "Retour") } } }
-        item { SettingRow("API et clés", "Paroles automatiques · autres recherches sur demande · clés chiffrées", Icons.Outlined.Key, onApi) }
+    LazyColumn(Modifier.fillMaxSize().testTag("settings_list"), state = rememberKeptListState("settings"), contentPadding = PaddingValues(bottom = 24.dp)) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onBack, Modifier.padding(start = 4.dp)) { Icon(Icons.Outlined.ArrowBack, "Retour") }
+                PageTitle("Réglages", "GagMusic ${BuildConfig.VERSION_NAME} · version de test", Modifier.weight(1f))
+            }
+        }
+        item { SettingsCategory("Apparence") }
         item { SettingRow("Votre univers", LocalUniverse.current.name, Icons.Outlined.Palette, onAppearance) }
+        item { SettingRow("Paroles en veille", "Sur l’écran verrouillé, jusqu’à ce que vous arrêtiez", Icons.Outlined.DarkMode, onAmbient) }
+        item { SettingsCategory("Bibliothèque") }
+        item { SettingRow("Relire la bibliothèque", "Réindexer l’affichage, sans toucher aux fichiers", Icons.Outlined.Refresh) { vm.repository.refresh(); vm.message("Actualisation de la bibliothèque demandée") } }
+        item { SettingRow("Morceaux masqués", "${data.hidden.size} référence(s) · fichiers conservés", Icons.Outlined.VisibilityOff, onHidden) }
         item { SettingRow("Crédits d’artistes", artistSplit.label, Icons.Outlined.PeopleOutline) { artistSplitOpen = true } }
         // A reading tool, not a repair: it shows why a name produces a second card instead of
         // letting the cause be guessed from a screenshot.
         item { SettingRow("Diagnostic des artistes", "Caractères invisibles, espaces, noms inversés", Icons.Outlined.Info, onDiagnostic) }
+        item { SettingsCategory("Écoute et historique") }
+        item { SettingRow("Historique local", "Une minute réellement jouée par écoute", Icons.Outlined.History, onHistory) }
+        item { SettingsCategory("Connexions et autorisations") }
+        item { SettingRow("API et clés", "Paroles automatiques · autres recherches sur demande · clés chiffrées", Icons.Outlined.Key, onApi) }
+        item { SettingRow("Autorisation de notification", "Commandes de lecture et écran verrouillé", Icons.Outlined.NotificationsNone, onNotifications) }
+        item { SettingRow("Autorisations Android", "Gérer l’accès à votre musique", Icons.Outlined.Security, onSystem) }
+        item { SettingsCategory("À propos") }
+        item { SectionHeader("Privé par construction") }
+        item { Notice("La lecture reste locale et sans compte obligatoire. Si l’option est activée, les paroles du morceau écouté sont cherchées à partir de son titre, artiste, album et durée ; vos versions sauvegardées ont priorité. Les autres recherches restent sur demande. Aucun audio, collection ou historique n’est transmis. Azure n’envoie les paroles qu’après confirmation dédiée. ML Kit peut émettre les diagnostics Google déclarés après activation. Les sauvegardes automatiques Android sont désactivées.") }
+        item { SectionHeader("Fonctions et limites actuelles") }
+        item { Notice("Paroles du morceau écouté automatiques, remplacement dans les trois points. Références de métadonnées, biographies, photos et pochettes sur commande ; traduction locale ML Kit et Azure F0 volontaire. Onze playlists intelligentes se calculent dès maintenant ; Fil Rouge, Passerelle, Odyssée Nova, Caméléon, Atlas Nova et Résonance restent au concept faute de méthode validée, et l’éditeur de règles personnalisées n’est pas encore là. L’édition des tags dans l’audio et la fusion d’albums ne sont pas intégrées non plus. Listening Party et YouTube restent à concevoir.") }
+        item { SettingRow("Licences des polices", "25 familles embarquées · OFL / Ubuntu Font Licence", Icons.Outlined.Description) { licenceDirectory = "font-licenses" } }
+        item { SettingRow("Licences des bibliothèques principales", "AndroidX, Media3, Kotlin, Coil et Guava", Icons.Outlined.Description) { licenceDirectory = "third-party" } }
+        item { Notice("APK de test signé automatiquement, pas une version de production. Les signatures des compilations peuvent différer ; conservez vos données avant toute désinstallation. Les réglages et enrichissements sont stockés seulement dans GagMusic.") }
+        item { SettingsCategory("Développeur") }
         // A visible, reversible switch: the queue can be tried without audio, on an empty
         // library or in a browser preview. Nothing is hidden and nothing plays.
         item {
@@ -60,19 +84,6 @@ fun SettingsScreen(data: LocalData, vm: MainViewModel, onBack: () -> Unit, onApp
                 Switch(demo, { vm.useSandbox(it) }, modifier = Modifier.testTag("settings_demo_mode"))
             }
         }
-        item { SettingRow("Morceaux masqués", "${data.hidden.size} référence(s) · fichiers conservés", Icons.Outlined.VisibilityOff, onHidden) }
-        item { SettingRow("Historique local", "Une minute réellement jouée par écoute", Icons.Outlined.History, onHistory) }
-        item { SettingRow("Paroles en veille", "Sur l’écran verrouillé, jusqu’à ce que vous arrêtiez", Icons.Outlined.DarkMode, onAmbient) }
-        item { SettingRow("Relire la bibliothèque", "Réindexer l’affichage, sans toucher aux fichiers", Icons.Outlined.Refresh) { vm.repository.refresh(); vm.message("Actualisation de la bibliothèque demandée") } }
-        item { SettingRow("Autorisation de notification", "Commandes de lecture et écran verrouillé", Icons.Outlined.NotificationsNone, onNotifications) }
-        item { SettingRow("Autorisations Android", "Gérer l’accès à votre musique", Icons.Outlined.Security, onSystem) }
-        item { SectionHeader("Privé par construction") }
-        item { Notice("La lecture reste locale et sans compte obligatoire. Si l’option est activée, les paroles du morceau écouté sont cherchées à partir de son titre, artiste, album et durée ; vos versions sauvegardées ont priorité. Les autres recherches restent sur demande. Aucun audio, collection ou historique n’est transmis. Azure n’envoie les paroles qu’après confirmation dédiée. ML Kit peut émettre les diagnostics Google déclarés après activation. Les sauvegardes automatiques Android sont désactivées.") }
-        item { SectionHeader("Fonctions et limites actuelles") }
-        item { Notice("Paroles du morceau écouté automatiques, remplacement dans les trois points. Références de métadonnées, biographies, photos et pochettes sur commande ; traduction locale ML Kit et Azure F0 volontaire. Onze playlists intelligentes se calculent dès maintenant ; Fil Rouge, Passerelle, Odyssée Nova, Caméléon, Atlas Nova et Résonance restent au concept faute de méthode validée, et l’éditeur de règles personnalisées n’est pas encore là. L’édition des tags dans l’audio et la fusion d’albums ne sont pas intégrées non plus. Listening Party et YouTube restent à concevoir.") }
-        item { SettingRow("Licences des polices", "25 familles embarquées · OFL / Ubuntu Font Licence", Icons.Outlined.Description) { licenceDirectory = "font-licenses" } }
-        item { SettingRow("Licences des bibliothèques principales", "AndroidX, Media3, Kotlin, Coil et Guava", Icons.Outlined.Description) { licenceDirectory = "third-party" } }
-        item { Notice("APK de test signé automatiquement, pas une version de production. Les signatures des compilations peuvent différer ; conservez vos données avant toute désinstallation. Les réglages et enrichissements sont stockés seulement dans GagMusic.") }
     }
     if (artistSplitOpen) AlertDialog(
         onDismissRequest = { artistSplitOpen = false },
@@ -108,8 +119,13 @@ fun SettingsScreen(data: LocalData, vm: MainViewModel, onBack: () -> Unit, onApp
 }
 
 @Composable
+private fun SettingsCategory(title: String) {
+    Text(title, Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 4.dp), style = MaterialTheme.typography.labelLarge, color = LocalUniverse.current.accent)
+}
+
+@Composable
 private fun SettingRow(title: String, subtitle: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
-    ListItem(headlineContent = { Text(title, style = MaterialTheme.typography.titleMedium) }, supportingContent = { Text(subtitle, style = MaterialTheme.typography.bodySmall) }, leadingContent = { GagIcon(icon, tint = LocalUniverse.current.accent) }, trailingContent = { Icon(Icons.Outlined.ChevronRight, null) }, modifier = Modifier.clickable(onClick = onClick).padding(horizontal = 8.dp), colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent))
+    ListItem(headlineContent = { Text(title, style = MaterialTheme.typography.titleSmall) }, supportingContent = { Text(subtitle, style = MaterialTheme.typography.bodySmall) }, leadingContent = { GagIcon(icon, tint = LocalUniverse.current.accent) }, trailingContent = { Icon(Icons.Outlined.ChevronRight, null) }, modifier = Modifier.clickable(onClick = onClick).padding(horizontal = 8.dp), colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent))
 }
 
 @Composable

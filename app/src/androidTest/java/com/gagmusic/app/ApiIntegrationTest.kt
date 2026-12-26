@@ -29,6 +29,7 @@ class ApiIntegrationTest {
         val http = app.remote.transport as RemoteHttp
         val before = http.requestCount
         compose.onNodeWithContentDescription("Réglages").performClick()
+        compose.onNodeWithTag("settings_list").performScrollToNode(hasText("API et clés"))
         compose.onNodeWithText("API et clés").performClick()
         compose.onNodeWithTag("api_settings").performScrollToNode(hasTestTag("credential_LASTFM"))
         compose.onNodeWithTag("credential_edit_LASTFM").performClick()
@@ -50,6 +51,7 @@ class ApiIntegrationTest {
     }
     @Test fun unsavedCredentialIsNotRestoredAcrossRecreation() {
         compose.onNodeWithContentDescription("Réglages").performClick()
+        compose.onNodeWithTag("settings_list").performScrollToNode(hasText("API et clés"))
         compose.onNodeWithText("API et clés").performClick()
         compose.onNodeWithTag("api_settings").performScrollToNode(hasTestTag("credential_GENIUS"))
         compose.onNodeWithTag("credential_edit_GENIUS").performClick()
@@ -141,6 +143,7 @@ class ApiIntegrationTest {
     @Test fun automaticLyricsPreferenceIsPersistentAndDoesNotEnableTranslationOrCallAService() {
         val before = (app.remote.transport as RemoteHttp).requestCount
         compose.onNodeWithContentDescription("Réglages").performClick()
+        compose.onNodeWithTag("settings_list").performScrollToNode(hasText("API et clés"))
         compose.onNodeWithText("API et clés").performClick()
         compose.onNodeWithTag("api_settings").performScrollToNode(hasTestTag("automatic_lyrics"))
         compose.onNodeWithTag("automatic_lyrics").assertIsOff().performClick().assertIsOn()
