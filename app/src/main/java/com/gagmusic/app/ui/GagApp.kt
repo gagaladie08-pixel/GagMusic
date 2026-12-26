@@ -299,7 +299,7 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                                 } else if (library.error != null && activeTab < 5) {
                                     EmptyState("Bibliothèque indisponible", library.error!!, Icons.Outlined.ErrorOutline, Modifier.fillMaxSize(), action = { Button({ vm.repository.refresh() }) { Text("Réessayer") } })
                                 } else when (activeTab) {
-                                    0 -> HomeScreen(playable, data, vm, onStats = { tab = mainTabs.lastIndex }, onLibrary = { tab = 1 }, onFavorites = { routeParent = ""; route = "favorites" }, onHistory = { routeParent = ""; route = "history" }, onPlaylist = ::openPlaylist)
+                                    0 -> HomeScreen(playable, data, vm, onStats = { tab = mainTabs.lastIndex }, onLibrary = { tab = 1 }, onFavorites = { routeParent = ""; route = "favorites" }, onHistory = { routeParent = ""; route = "history" }, onPlaylist = ::openPlaylist, onTrackMenu = { menuTrack = it })
                                     1 -> TrackListScreen("Bibliothèque", visible, data, playback, vm, actions)
                                     2 -> {
                                         val artist = artists.find { it.id == artistId }
