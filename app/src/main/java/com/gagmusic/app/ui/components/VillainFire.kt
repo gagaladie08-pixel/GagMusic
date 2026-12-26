@@ -116,3 +116,22 @@ internal fun DrawScope.blaze(centre: Offset, wide: Float, tall: Float, heat: Flo
             wide * .008f, StrokeCap.Round, alpha = heat * (1f - p))
     }
 }
+
+/** Fire filling the screen then drawing back downwards: it uncovers the chorus. [progress] goes from 0 to 1. */
+internal fun DrawScope.fireWipe(progress: Float, time: Float) {
+    if (progress >= 1f) return
+    val w = size.width
+    val line = size.height * (-.1f + 1.25f * progress)
+    val fade = ((1f - progress) * 4f).coerceAtMost(1f)
+    if (line < size.height) drawRect(
+        Brush.verticalGradient(listOf(Color(0xFFFF7A10), Color(0xFF7A1200), Color(0xFF0B0503)), line, size.height + w * .3f),
+        Offset(0f, line.coerceAtLeast(0f)), Size(w, size.height - line.coerceAtLeast(0f)), alpha = fade)
+    repeat(70) { i ->
+        val p = (time * (1.1f + random(i)) + random(i + 9)) % 1f
+        val at = Offset(w * random(i * 3 + 2) + sin(time * 4f + i) * w * .03f * p, line + w * .08f - w * .42f * p)
+        val radius = w * .1f * (1f - .6f * p)
+        ball(Deep, at, radius * 1.3f, 1.7f, fade * (1f - p))
+        ball(Flame, at, radius * .85f, 1.9f, fade * (1f - p))
+        if (p < .3f) ball(Core, at, radius * .5f, 1.6f, fade * .8f)
+    }
+}

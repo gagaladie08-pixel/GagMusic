@@ -53,38 +53,53 @@ private const val STENCIL = 3
 private const val FRONT = 4
 private const val WALL = 5
 private const val SILENCE = 6
+private const val DARKROOM = 7
+private const val KIOSK = 8
+private const val FINALE = 9
 
 // Dark newsprint for the sheet and the tears.
 private val Newsprint = Color(0xFF3F3A32)
 private val NewsEdge = Color(0xFF6E6555)
 
-private fun chorusLook(world: Int) = world == FRONT || world == WALL
+private fun chorusLook(world: Int) = world == FRONT || world == WALL || world == FINALE
+private fun onPage(world: Int) = world == FRONT || world == KIOSK || world == FINALE
+private val Lipstick = Color(0xFFD6001C)
 private fun ease(t: Float) = t.coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
 private fun noise(i: Int) = (i * .6180339f + .137f) % 1f
 
 private fun villainWorlds(lines: List<LyricLine>): IntArray {
     val chorus = BooleanArray(lines.size) { lines[it].text.isNotBlank() && isChorus(lines, it) }
     val worlds = IntArray(lines.size) { SILENCE }
+    // Verses move house in turn: taped wall, darkroom, newsstand.
     var verses = 0
-    var choruses = -1
-    var wasChorus = false
+    var choruses = 0
+    var lastChorus = -1
     var i = 0
     while (i < lines.size) {
         if (lines[i].text.isBlank()) { i++; continue }
         var end = i + 1
         while (end < lines.size && lines[end].text.isNotBlank() && chorus[end] == chorus[i]) end++
         if (chorus[i]) {
-            if (!wasChorus) choruses++
             for (k in i until end) worlds[k] = FRONT + choruses % 2
+            choruses++
+            lastChorus = i
         } else {
-            // A long verse changes look every four to six lines.
             val count = end - i
+            // On the wall, a long verse still changes its lettering every four to six lines.
             val parts = (count + 5) / 6
-            for (k in 0 until count) worlds[i + k] = (verses + k * parts / count) % 4
-            verses += parts
+            for (k in 0 until count) worlds[i + k] = when (verses % 3) {
+                1 -> DARKROOM
+                2 -> KIOSK
+                else -> (verses / 3 + k * parts / count) % 4
+            }
+            verses++
         }
-        wasChorus = chorus[i]
         i = end
+    }
+    // The last chorus, when there are several: the whole wall is hers.
+    if (choruses > 1) {
+        var k = lastChorus
+        while (k < lines.size && chorus[k]) worlds[k++] = FINALE
     }
     return worlds
 }
@@ -95,7 +110,14 @@ private class Frame(val x: Float, val y: Float, val wide: Float, val tall: Float
         tall + (o.tall - tall) * t, round + (o.round - round) * t, tilt + (o.tilt - tilt) * t)
 }
 
-private fun frame(world: Int, w: Float, h: Float): Frame = when (world) {
+/** The window of a front page [page] wide whose centre is at ([x], [y]). */
+private fun pageFrame(page: Float, x: Float, y: Float, tilt: Float) =
+    Frame(x + page * .011f, y - page * 1.44f * .0365f, page * .626f, page * 1.44f * .486f, 0f, tilt)
+
+private fun frame(world: Int, w: Float, h: Float, film: Film): Frame = when (world) {
+    DARKROOM -> Frame(w * .5f, film.middle, w * .4f, w * .4f, 0f, 0f)
+    KIOSK -> pageFrame(w * .62f, w * .5f, h * .36f, -3f)
+    FINALE -> pageFrame(w * .7f, w * .5f, h * .39f, -2f)
     // The window of the front page picture (page 86 % of the screen, centred at 42 % of its height).
     FRONT -> Frame(w * .509f, h * .42f - w * .86f * 1.44f * .0365f, w * .86f * .626f, w * .86f * 1.44f * .486f, 0f, 0f)
     WALL -> Frame(w * .5f, h * .27f, w * .56f, w * .56f, 0f, 4f)
@@ -129,13 +151,9 @@ private fun DrawScope.photo(cover: ImageBitmap?, haze: ImageBitmap?, f: Frame, a
     }
 }
 
-/** The song's headline: initials beyond three words, without brackets or featured artists. */
-private fun headlineOf(title: String): String {
-    val plain = title.replace(Regex("\\([^)]*\\)|\\[[^\\]]*\\]"), " ")
-        .replace(Regex("(?i)\\b(feat|ft)\\.?\\s.*$"), " ").trim().ifEmpty { title }
-    val words = plain.split(Regex("\\s+")).filter { word -> word.any { it.isLetterOrDigit() } }
-    return (if (words.size > 3) words.joinToString("") { word -> word.first { it.isLetterOrDigit() }.toString() } else words.joinToString(" ").ifEmpty { plain }).uppercase()
-}
+/** The song's title without brackets or featured artists. */
+private fun headlineOf(title: String): String = title.replace(Regex("\\([^)]*\\)|\\[[^\\]]*\\]"), " ")
+    .replace(Regex("(?i)\\b(feat|ft)\\.?\\s.*$"), " ").trim().replace(Regex("\\s+"), " ").ifEmpty { title }
 
 /** One artist per bottom column (a lone one takes the middle); beyond three, the rest share the last. */
 private fun columnsOf(artist: String): List<Pair<Int, String>> {
@@ -164,6 +182,12 @@ internal fun VillainScene(artwork: String, title: String, artist: String, lines:
     val page = ImageBitmap.imageResource(R.drawable.villain_front)
     val strip = ImageBitmap.imageResource(R.drawable.villain_strip)
     val tape = ImageBitmap.imageResource(R.drawable.villain_tape)
+    val darkroom = ImageBitmap.imageResource(R.drawable.villain_darkroom)
+    val clothesLine = ImageBitmap.imageResource(R.drawable.villain_line)
+    val tray = ImageBitmap.imageResource(R.drawable.villain_tray)
+    val kiosk = ImageBitmap.imageResource(R.drawable.villain_kiosk)
+    val kiss = ImageBitmap.imageResource(R.drawable.villain_kiss)
+    val lipstick = ImageBitmap.imageResource(R.drawable.villain_lipstick)
     val context = LocalContext.current
     val cover by produceState<ImageBitmap?>(null, artwork) {
         value = null
@@ -172,6 +196,7 @@ internal fun VillainScene(artwork: String, title: String, artist: String, lines:
             value = ((result as? SuccessResult)?.drawable as? BitmapDrawable)?.bitmap?.asImageBitmap()
         }
     }
+    val cursive = remember { FontFamily(android.graphics.Typeface.createFromAsset(context.assets, "scene-fonts/pacifico.ttf")) }
     val haze = remember(cover) { cover?.let { android.graphics.Bitmap.createScaledBitmap(it.asAndroidBitmap(), 18, 18, true).asImageBitmap() } }
     DisposableEffect(Unit) { angelImmersive = true; onDispose { angelImmersive = false } }
     val effects = LocalEffects.current
@@ -202,7 +227,7 @@ internal fun VillainScene(artwork: String, title: String, artist: String, lines:
             val finish = lines.lastOrNull()?.let { it.endMs ?: (it.timeMs + 6_000L) } ?: Long.MAX_VALUE
             val ended = active >= lines.lastIndex && now > finish
             val intro = line == null && lines.isNotEmpty() && now < lines.first().timeMs
-            val world = when { intro -> FRONT; ended -> SILENCE; else -> worlds.getOrNull(active) ?: SILENCE }
+            val world = when { intro -> FRONT; ended -> FRONT; else -> worlds.getOrNull(active) ?: SILENCE }
             var first = active.coerceAtLeast(0)
             while (first > 0 && worlds.getOrNull(first - 1) == worlds.getOrNull(first)) first--
             // The first line takes over from the freshly printed front page.
@@ -227,11 +252,46 @@ internal fun VillainScene(artwork: String, title: String, artist: String, lines:
             val press = h * (1f - printed)
 
             // Cover, then the page built around it.
-            val moved = frame(previous, w, h).towards(frame(world, w, h), step)
+            val film = Film(w, clothesLine)
+            val moved = frame(previous, w, h, film).towards(frame(world, w, h, film), step)
+            fun share(r: Int) = (if (previous == r) 1f - step else 0f) + (if (world == r) step else 0f)
+            val dark = share(DARKROOM)
+            val street = share(KIOSK)
+            // How far the verse in progress has gone, to develop the picture.
+            var last = active.coerceAtLeast(0)
+            while (last < lines.lastIndex && worlds.getOrNull(last + 1) == world) last++
+            val span = (lines.getOrNull(last + 1)?.timeMs ?: finish) - began
+            val developed = if (!effects) 1f else ((now - began) / (span.coerceAtLeast(1L) * .8f)).coerceIn(0f, 1f)
             val here = if (intro) Frame(moved.x, moved.y + press, moved.wide, moved.tall, 0f, 0f) else moved
-            val paged = (if (previous == FRONT) 1f - step else 0f) + (if (world == FRONT) step else 0f)
+            val paged = (if (onPage(previous)) 1f - step else 0f) + (if (onPage(world)) step else 0f)
             val coiled = (if (previous == SILENCE) 1f - step else 0f) + (if (world == SILENCE) step else 0f)
             val centre = Offset(here.x, here.y)
+
+            room(darkroom, 1.02f, dark)
+            room(kiosk, 1.03f + .02f * sin(time * .25f), street)
+            if (street > 0f && effects) repeat(70) { i ->
+                val at = Offset(w * noise(i * 3), h * ((noise(i * 7 + 1) + time * .9f) % 1f))
+                drawLine(Color(0xFFB9AEC0), at, at + Offset(-w * .008f, h * .02f), 1.5f, alpha = .35f * street)
+            }
+
+            // Her front pages take over the wall, from the middle outwards.
+            val finale = share(FINALE)
+            if (finale > 0f) {
+                val spots = (0..14).map { Offset(w * (.14f + .36f * (it % 3)), h * (.1f + .2f * (it / 3))) }
+                    .sortedBy { (it - Offset(w / 2, h * .4f)).getDistance() }
+                var start = active.coerceAtLeast(0)
+                while (start > 0 && worlds[start - 1] == FINALE) start--
+                val age = if (ended || !effects) 60_000L else now - (lines.getOrNull(start)?.timeMs ?: now)
+                spots.forEachIndexed { i, at ->
+                    val slam = ease((age - i * 260L) / 240f)
+                    val pageWidth = w * .36f * (1.7f - .7f * slam)
+                    if (slam > 0f) rotate((noise(i * 3 + 2) - .5f) * 18f, at) {
+                        picture(page, at, pageWidth, pageWidth * 1.44f, finale * slam)
+                        photo(cover, haze, pageFrame(pageWidth, at.x, at.y, 0f), finale * slam)
+                    }
+                }
+                drawRect(Color(0xFF200000), alpha = .4f * finale)
+            }
 
             // Posters slapped over one another, one per chorus line.
             val wall = (if (previous == WALL) 1f - step else 0f) + (if (world == WALL) step else 0f)
@@ -244,8 +304,8 @@ internal fun VillainScene(artwork: String, title: String, artist: String, lines:
                     val at = Offset(w * (.18f + .64f * noise(i * 3 + 1)), h * (.16f + .7f * noise(i * 5 + 2)))
                     val width = w * .46f * (1.5f - .5f * slam)
                     rotate((noise(i) - .5f) * 24f, at) {
-                        picture(page, at, width, width * 1.44f, wall * slam * .5f)
-                        photo(cover, haze, Frame(at.x + width * .011f, at.y - width * .053f, width * .626f, width * .7f, 0f, 0f), wall * slam * .5f)
+                        picture(page, at, width, width * 1.44f, wall * slam)
+                        photo(cover, haze, Frame(at.x + width * .011f, at.y - width * .053f, width * .626f, width * .7f, 0f, 0f), wall * slam)
                     }
                 }
             }
@@ -256,14 +316,17 @@ internal fun VillainScene(artwork: String, title: String, artist: String, lines:
             var run = if (verse(world)) active.coerceAtLeast(0) else (first - 1).coerceAtLeast(0)
             while (run > 0 && verse(worlds.getOrNull(run - 1) ?: SILENCE)) run--
             val hung = if (!effects) 0f else ((if (verse(world)) now else began) - (lines.getOrNull(run)?.timeMs ?: 0L)).coerceAtLeast(0L).toFloat()
-            val released = (hung / 4_000f).toInt().coerceIn(0, 3)
-            val after = (hung - released * 4_000f) / 1_000f
+            var runEnd = run
+            while (runEnd < lines.lastIndex && verse(worlds[runEnd + 1])) runEnd++
+            val give = (((lines.getOrNull(runEnd + 1)?.timeMs ?: finish) - (lines.getOrNull(run)?.timeMs ?: 0L)) / 4f).coerceIn(2_000f, 9_000f)
+            val released = (hung / give).toInt().coerceIn(0, 3)
+            val after = (hung - released * give) / 1_000f
             val leans = floatArrayOf(0f, 2.5f, 8f, 25f)
             val settle = if (released == 0) 1f else 1f - exp(-4f * after) * cos(10f * after)
             val lean = if (released == 0) 0f else leans[released - 1] + (leans[released] - leans[released - 1]) * settle
             val sway = sin(time * 2.1f - .6f) * floatArrayOf(.3f, .8f, 1.8f, 3.5f)[released] + energy * released * 1.2f
             // On the last tape it slips down by jerks.
-            val slips = if (released == 3) ((hung - 12_000f) / 2_500f).coerceAtLeast(0f) else 0f
+            val slips = if (released == 3) ((hung - 3f * give) / 2_500f).coerceAtLeast(0f) else 0f
             val slipped = min(4f, floor(slips) + ease((slips - floor(slips)) * 6f))
             val hang = (sway - lean) * taped
             val pivot = centre + Offset(here.wide * .46f, -here.tall * .46f)
@@ -272,7 +335,8 @@ internal fun VillainScene(artwork: String, title: String, artist: String, lines:
             // The chorus is announced by four seconds of fire on the cover.
             var chorusAt = active + 1
             while (chorusAt < lines.size && !chorusLook(worlds[chorusAt])) chorusAt++
-            val heat = if (!effects || intro || !verse(world) || chorusAt >= lines.size) 0f
+            fun anyVerse(it: Int) = !chorusLook(it) && it != SILENCE
+            val heat = if (!effects || intro || ended || !anyVerse(world) || chorusAt >= lines.size) 0f
                 else ((now - (lines[chorusAt].timeMs - 4_000L)) / 4_000f).coerceIn(0f, 1f)
 
             // During a pause the wall cracks behind the cover.
@@ -280,11 +344,13 @@ internal fun VillainScene(artwork: String, title: String, artist: String, lines:
             val pause = if (ended) 7_000f else (next - began).toFloat()
             if (silent) wallCracks(centre, here.wide, (now - began).toFloat(), pause, energy)
 
+            filmStrip(cover, film, dark)
+
             translate(ride.x, ride.y) {
                 rotate(here.tilt, centre) {
                     rotate(hang, pivot) {
                         if (paged > 0f) {
-                            val bounce = if (surging && world == FRONT) 1f + .1f * sin(step * PI.toFloat()) else 1f
+                            val bounce = if (surging && onPage(world)) 1f + .1f * sin(step * PI.toFloat()) else 1f
                             val pageWidth = here.wide / .626f * (.92f + .08f * paged) * bounce
                             val pageHeight = pageWidth * 1.44f
                             val middle = Offset(here.x - pageWidth * .011f, here.y + pageHeight * .0365f)
@@ -300,6 +366,7 @@ internal fun VillainScene(artwork: String, title: String, artist: String, lines:
                             }
                         }
                         photo(cover, haze, here)
+                        if (dark > 0f) developing(centre, here.wide, developed, dark)
                         blaze(centre, here.wide, here.tall, heat, time)
                         // A corner comes unstuck and lifts with the beat.
                         if (taped > 0f && heat == 0f) {
@@ -314,7 +381,7 @@ internal fun VillainScene(artwork: String, title: String, artist: String, lines:
                         val corners = listOf(Offset(1f, 1f), Offset(-1f, 1f), Offset(-1f, -1f), Offset(1f, -1f))
                         corners.forEachIndexed { rank, side ->
                             val strength = if (rank >= released) taped else 0f
-                            val posters = if (side.y < 0f) (1f - paged) * (1f - coiled) * (1f - taped) else 0f
+                            val posters = if (side.y < 0f) (1f - paged) * (1f - coiled) * (1f - taped) * (1f - dark) else 0f
                             val spot = centre + Offset(side.x * here.wide * .47f, side.y * here.tall * .47f)
                             val stretch = if (rank == 3 && released == 3) 1f + .15f * slipped / 4f else 1f
                             rotate(side.x * side.y * -42f, spot) { paperTape(spot, w * .27f * stretch, w * .072f, max(strength, posters)) }
@@ -328,6 +395,12 @@ internal fun VillainScene(artwork: String, title: String, artist: String, lines:
                     val spot = centre + Offset(side.x * here.wide * .47f + side.x * w * .07f * after, side.y * here.tall * .47f + h * .45f * after * after)
                     rotate(side.x * side.y * -42f + 220f * after, spot) { paperTape(spot, w * .27f, w * .072f, 1f - after / 1.1f) }
                 }
+            }
+
+            if (dark > 0f) {
+                prop(clothesLine, Offset(w / 2, film.lineTop + film.lineHeight / 2), film.lineWidth, dark)
+                prop(tray, Offset(w / 2, h * .74f), w * 1.08f, dark)
+                ripples(Offset(w / 2, h * .74f), time, dark)
             }
 
             // Text tools.
@@ -374,16 +447,87 @@ internal fun VillainScene(artwork: String, title: String, artist: String, lines:
                 write(slot.look, at, ink, alpha)
             }
 
-            // Headline on the front page: the star word of the chorus, or the song while printing.
-            if (paged > 0f && !(world != FRONT && step > .5f)) {
-                val text = headlineOf(title)
+            /** A strong word on a smear of lipstick. */
+            fun smear(slot: Slot, at: Offset, alpha: Float) {
+                val tall = slot.look.size.height.toFloat()
+                picture(lipstick, at, slot.look.size.width + tall * 1.1f, tall * 1.35f, alpha)
+                write(slot.look, at + Offset(tall * .04f, tall * .05f), Black, alpha * .7f)
+                write(slot.look, at, Color(0xFFFFF4E8), alpha)
+            }
+
+            // The title on the front page: printed in black at first, rewritten in lipstick from her first chorus.
+            val firstChorus = worlds.indexOfFirst { chorusLook(it) }
+            val hers = !intro && firstChorus >= 0 && (ended || active >= firstChorus)
+            if (paged > 0f) {
                 val pageWidth = here.wide / .626f
-                val top = here.y + pageWidth * 1.44f * .0365f - pageWidth * .72f
-                var look = measure(text, pageWidth * .13f)
-                if (look.size.width > pageWidth * .72f) look = measure(text, pageWidth * .13f * pageWidth * .72f / look.size.width)
-                val slam = if (effects && !intro && world == FRONT) ease((now - (line?.timeMs ?: 0L)) / 220f) else 1f
-                val at = Offset(w / 2, top + pageWidth * 1.44f * .15f)
-                scale(1.5f - .5f * slam, 1.5f - .5f * slam, at) { write(look, at, Black, paged * slam) }
+                val pageHeight = pageWidth * 1.44f
+                val top = here.y + pageHeight * .0365f - pageHeight / 2
+                val at = Offset(here.x - pageWidth * .011f, top + pageHeight * .113f)
+                val room = pageWidth * .72f
+                /** One line if it fits, else two, and only then an ellipsis. */
+                fun fitted(text: String, family: FontFamily?, start: Float): List<TextLayoutResult> {
+                    val small = start * .55f
+                    val one = measure(text, start, family)
+                    if (one.size.width <= room) return listOf(one)
+                    val shrunk = measure(text, start * room / one.size.width, family)
+                    if (start * room / one.size.width >= start * .7f) return listOf(shrunk)
+                    val parts = text.split(" ")
+                    val rows = if (parts.size < 2) listOf(text) else (1 until parts.size)
+                        .map { listOf(parts.take(it).joinToString(" "), parts.drop(it).joinToString(" ")) }
+                        .minBy { pair -> max(pair[0].length, pair[1].length) }
+                    val longest = rows.maxOf { measure(it, small, family).size.width }
+                    val px = if (longest <= room) small else max(small * room / longest, start * .34f)
+                    return rows.map { row ->
+                        var shown = row
+                        while (shown.length > 2 && measure(shown, px, family).size.width > room) shown = shown.dropLast(2).trimEnd() + "…"
+                        measure(shown, px, family)
+                    }
+                }
+                fun stack(rows: List<TextLayoutResult>, colour: Color, alpha: Float, shift: Float = 0f) = rows.forEachIndexed { i, look ->
+                    write(look, at + Offset(shift, (i - (rows.size - 1) / 2f) * pageHeight * .046f + shift), colour, alpha)
+                }
+                val name = headlineOf(title)
+                val since = if (ended || !effects) 5_000L else now - (lines.getOrNull(firstChorus)?.timeMs ?: now)
+                val redrawn = if (hers) ease((since - 350L) / 700f) else 0f
+                val tilted = surging && world == FRONT && active == firstChorus
+                if (!hers || (tilted && redrawn <= 0f)) stack(fitted(name.uppercase(), headline, pageHeight * .075f), Black, paged)
+                if (hers) {
+                    if (redrawn < 1f && tilted) drawLine(Lipstick, at - Offset(room / 2, 0f), at + Offset(-room / 2 + room * ease(since / 300f), -pageHeight * .01f),
+                        pageHeight * .022f, StrokeCap.Round, alpha = paged * (1f - redrawn))
+                    // Cursive for a short title, heavy capitals for a long one so that it stays readable.
+                    val red = if (name.length <= 14) fitted(name, cursive, pageHeight * .068f) else fitted(name.uppercase(), headline, pageHeight * .072f)
+                    clipRect(at.x - room, at.y - pageHeight * .1f, at.x - room / 2 + room * 1.05f * redrawn, at.y + pageHeight * .1f) {
+                        stack(red, Black, .35f * paged, pageHeight * .003f)
+                        stack(red, Lipstick, paged)
+                    }
+                }
+                // The stamp slams under the picture.
+                val pressed = if (!intro || !effects) 1f else ease((now - lines.first().timeMs * .8f) / 220f)
+                if (pressed > 0f) {
+                    val spot = Offset(here.x, top + pageHeight * .87f)
+                    val stamp = measure("VILLAIN ERA", pageWidth * .105f)
+                    rotate(-11f, spot) {
+                        scale(2f - pressed, 2f - pressed, spot) {
+                            val box = Size(stamp.size.width * 1.14f, stamp.size.height * 1.12f)
+                            drawRect(Red, spot - Offset(box.width / 2, box.height / 2), box, alpha = paged * pressed * .85f, style = Stroke(pageWidth * .012f))
+                            write(stamp, spot, Red, paged * pressed * .9f)
+                        }
+                    }
+                }
+            }
+
+            // The last word is a kiss.
+            if (ended) {
+                val since = if (effects) now - finish else 10_000L
+                val kissed = ease((since - 1_500L) / 250f)
+                if (kissed > 0f) rotate(-14f, Offset(w * .73f, h * .57f)) {
+                    prop(kiss, Offset(w * .73f, h * .57f), w * .3f * (1.6f - .6f * kissed), kissed)
+                }
+                val signed = ease((since - 3_000L) / 300f)
+                if (signed > 0f) {
+                    val look = measure("DERNIÈRE ÉDITION", w * .075f)
+                    label(Slot(look, Offset(w / 2, h * .76f)), Offset(w / 2, h * .76f), Color.White, Black, signed)
+                }
             }
 
             val words = line?.text?.let { Regex("\\S+").findAll(it).toList() }.orEmpty()
@@ -464,8 +608,10 @@ internal fun VillainScene(artwork: String, title: String, artist: String, lines:
                     }
                     FRONT -> layout(words.map { it.value.uppercase() }, h * .81f, w * .085f, h * .19f).forEachIndexed { i, slot ->
                         val t = age(i, 220f)
-                        if (t > 0f) label(slot, slot.at + away + Offset(0f, (1f - ease(t)) * h * .03f), if (i == strong) Red else Color.White,
-                            if (i == strong) Color.White else Black, ease(t) * alive)
+                        if (t > 0f) {
+                            val at = slot.at + away + Offset(0f, (1f - ease(t)) * h * .03f)
+                            if (i == strong) smear(slot, at, ease(t) * alive) else label(slot, at, Color.White, Black, ease(t) * alive)
+                        }
                     }
                     WALL -> layout(words.map { it.value.uppercase() }, h * .66f, w * .15f, h * .42f).forEachIndexed { i, slot ->
                         val t = age(i, 240f)
@@ -473,11 +619,43 @@ internal fun VillainScene(artwork: String, title: String, artist: String, lines:
                             val at = slot.at + away
                             val pop = 1f + 1.2f * (1f - ease(t)) + if (i == strong) .06f * energy else 0f
                             rotate((noise(i * 7 + active) - .5f) * 8f, at) {
-                                scale(pop, pop, at) { label(slot, at, if (i == strong) Red else Color.White, if (i == strong) Color.White else Black, alive) }
+                                scale(pop, pop, at) { if (i == strong) smear(slot, at, alive) else label(slot, at, Color.White, Black, alive) }
                             }
                         }
                     }
+                    // The words surface in the bath, wavering until they settle.
+                    DARKROOM -> layout(words.map { it.value.uppercase() }, h * .74f, w * .09f, h * .14f).forEachIndexed { i, slot ->
+                        val t = age(i, 800f)
+                        if (t > 0f) {
+                            val wave = (1f - ease(t)) * w * .02f + w * .003f
+                            val at = slot.at + away + Offset(sin(time * 3f + i) * wave, sin(time * 4f + i * 1.7f) * wave)
+                            write(slot.look, at + Offset(w * .004f, w * .006f), Black, ease(t) * alive)
+                            write(slot.look, at, if (i == strong) Color(0xFFFF6A5A) else Color(0xFFFFE8DC), ease(t) * alive)
+                        }
+                    }
+                    // Headlines thrown onto the stacks of the newsstand.
+                    KIOSK -> layout(words.map { it.value.uppercase() }, h * .7f, w * .11f, h * .26f).forEachIndexed { i, slot ->
+                        val t = age(i, 240f)
+                        if (t > 0f) {
+                            val at = slot.at + away + Offset((1f - ease(t)) * w * .5f, 0f)
+                            rotate((noise(i + active) - .5f) * 7f, at) {
+                                label(slot, at, if (i == strong) Red else Color.White, if (i == strong) Color.White else Black, ease(t) * alive)
+                            }
+                        }
+                    }
+                    FINALE -> layout(words.map { it.value.uppercase() }, h * .77f, w * .14f, h * .28f).forEachIndexed { i, slot ->
+                        val t = age(i, 220f)
+                        if (t > 0f) {
+                            val at = slot.at + away
+                            val pop = 1f + .8f * (1f - ease(t)) + .05f * energy
+                            scale(pop, pop, at) { if (i == strong) smear(slot, at, alive) else label(slot, at, Color.White, Black, alive) }
+                        }
+                    }
                 }
+                // Paparazzi on the newsstand, on the strong beats.
+                if (world == KIOSK && effects && energy > .55f) drawCircle(
+                    Brush.radialGradient(listOf(Color.White, Color.Transparent), Offset(w * noise(active), h * .34f), w * .4f),
+                    w * .4f, Offset(w * noise(active), h * .34f), alpha = (energy - .55f).coerceAtMost(.45f))
                 // Three claw marks lacerate the wall before the next line.
                 if (world == WALL && leaving > 0f) repeat(3) { k ->
                     val from = Offset(w * (.12f + .22f * k), h * .2f)
@@ -506,7 +684,7 @@ internal fun VillainScene(artwork: String, title: String, artist: String, lines:
 
             // Between verses and after a chorus: a sheet rises, then is torn in two.
             if (effects && !intro) {
-                fun turns(a: Int, b: Int) = chorusLook(a) && verse(b)
+                fun turns(a: Int, b: Int) = chorusLook(a) && anyVerse(b)
                 val rising = if (turns(world, coming)) leaving else 0f
                 val apart = if (first > 0 && turns(previous, world)) ease((now - began) / 650f) else 1f
                 fun sheet(side: Float) {
@@ -526,6 +704,10 @@ internal fun VillainScene(artwork: String, title: String, artist: String, lines:
                     rotate(side * apart * 9f, Offset(w / 2, h)) { sheet(side) }
                 }
             }
+
+            if (effects && surging && !intro && !ended) fireWipe((now - began) / 1_100f, time)
+            // In the darkroom, the light goes out before the red bulb comes on.
+            if (effects && world == DARKROOM && previous != DARKROOM) drawRect(Black, alpha = 1f - ease((now - began) / 900f))
 
             if (silent && !ended) wallBurst(centre, (now - began).toFloat(), pause)
 
