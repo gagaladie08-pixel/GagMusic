@@ -84,38 +84,32 @@ fun SettingsScreen(data: LocalData, vm: MainViewModel, onBack: () -> Unit, onApp
             }.onFailure { error -> vm.message("Import impossible : ${error.message ?: "fichier invalide"}") }
         }
     }
-    LazyColumn(Modifier.fillMaxSize(), state = rememberKeptListState("settings"), contentPadding = PaddingValues(bottom = 24.dp)) {
-        item { PageTitle("Réglages", "GagMusic ${BuildConfig.VERSION_NAME} · version de test") { IconButton(onBack) { Icon(Icons.Outlined.ArrowBack, "Retour") } } }
-        items(com.gagmusic.app.data.WrappedCalendar.settingsEditions(java.time.LocalDate.now())) { year ->
-            SettingRow("Gag Wrapped $year", "Revivre votre année", Icons.Outlined.AutoAwesome, { onWrapped(year) })
+    LazyColumn(Modifier.fillMaxSize().testTag("settings_list"), state = rememberKeptListState("settings"), contentPadding = PaddingValues(bottom = 24.dp)) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onBack, Modifier.padding(start = 4.dp)) { Icon(Icons.Outlined.ArrowBack, "Retour") }
+                PageTitle("Réglages", "GagMusic ${BuildConfig.VERSION_NAME} · version de test", Modifier.weight(1f))
+            }
         }
-        item { SettingRow("API et clés", "Enrichissement automatique sur Internet · clés chiffrées", Icons.Outlined.Key, onApi) }
+        item { SettingsCategory("Apparence") }
         item { SettingRow("Votre univers", LocalUniverse.current.name, Icons.Outlined.Palette, onAppearance) }
+        item { SettingRow("Paroles en veille", "Sur l’écran verrouillé, jusqu’à ce que vous arrêtiez", Icons.Outlined.DarkMode, onAmbient) }
+        item { SettingsCategory("Bibliothèque") }
+        item { SettingRow("Relire la bibliothèque", "Réindexer l’affichage, sans toucher aux fichiers", Icons.Outlined.Refresh) { vm.repository.refresh(); vm.message("Actualisation de la bibliothèque demandée") } }
+        item { SettingRow("Morceaux masqués", "${data.hidden.size} référence(s) · fichiers conservés", Icons.Outlined.VisibilityOff, onHidden) }
         item { SettingRow("Crédits d’artistes", artistSplit.label, Icons.Outlined.PeopleOutline) { artistSplitOpen = true } }
         // A reading tool, not a repair: it shows why a name produces a second card instead of
         // letting the cause be guessed from a screenshot.
         item { SettingRow("Diagnostic des artistes", "Caractères invisibles, espaces, noms inversés", Icons.Outlined.Info, onDiagnostic) }
-        // A visible, reversible switch: the queue can be tried without audio, on an empty
-        // library or in a browser preview. Nothing is hidden and nothing plays.
-        item {
-            val demo by vm.demoMode.collectAsStateWithLifecycle()
-            Row(Modifier.fillMaxWidth().clickable { vm.useSandbox(!demo) }.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.SmartToy, null, Modifier.size(22.dp), tint = LocalUniverse.current.accent)
-                Spacer(Modifier.width(16.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Mode démo de la file", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        "Sans audio : la file, ses gestes et ses repères fonctionnent même sans bibliothèque.",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-                Switch(demo, { vm.useSandbox(it) }, modifier = Modifier.testTag("settings_demo_mode"))
-            }
+        item { SettingsCategory("Écoute et historique") }
+        items(com.gagmusic.app.data.WrappedCalendar.settingsEditions(java.time.LocalDate.now())) { year ->
+            SettingRow("Gag Wrapped $year", "Revivre votre année", Icons.Outlined.AutoAwesome, { onWrapped(year) })
         }
-        item { SettingRow("Morceaux masqués", "${data.hidden.size} référence(s) · fichiers conservés", Icons.Outlined.VisibilityOff, onHidden) }
+        item { ListenThresholdSetting() }
+        item { SettingRow("Historique local", "Vos écoutes validées", Icons.Outlined.History, onHistory) }
         item {
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
-                Text("Sauvegarder l’historique", style = MaterialTheme.typography.titleMedium)
+                Text("Sauvegarder l’historique", style = MaterialTheme.typography.titleSmall)
                 Text(
                     "${data.events.size} écoute(s) · fichier JSON non chiffré, à l’emplacement de votre choix. L’import fusionne l’historique, ignore les doublons et ne remplace rien.",
                     style = MaterialTheme.typography.bodySmall,
@@ -133,19 +127,36 @@ fun SettingsScreen(data: LocalData, vm: MainViewModel, onBack: () -> Unit, onApp
                 }
             }
         }
-        item { ListenThresholdSetting() }
-        item { SettingRow("Historique local", "Vos écoutes validées", Icons.Outlined.History, onHistory) }
-        item { SettingRow("Paroles en veille", "Sur l’écran verrouillé, jusqu’à ce que vous arrêtiez", Icons.Outlined.DarkMode, onAmbient) }
-        item { SettingRow("Relire la bibliothèque", "Réindexer l’affichage, sans toucher aux fichiers", Icons.Outlined.Refresh) { vm.repository.refresh(); vm.message("Actualisation de la bibliothèque demandée") } }
+        item { SettingsCategory("Connexions et autorisations") }
+        item { SettingRow("API et clés", "Enrichissement automatique sur Internet · clés chiffrées", Icons.Outlined.Key, onApi) }
         item { SettingRow("Autorisation de notification", "Commandes de lecture et écran verrouillé", Icons.Outlined.NotificationsNone, onNotifications) }
         item { SettingRow("Autorisations Android", "Gérer l’accès à votre musique", Icons.Outlined.Security, onSystem) }
+        item { SettingsCategory("À propos") }
         item { SectionHeader("Privé par construction") }
         item { Notice("La lecture reste locale et sans compte obligatoire. Les recherches activées démarrent automatiquement quand Internet est disponible ; seuls les champs nécessaires sont envoyés au service concerné. Aucun audio, historique ni bibliothèque complète n’est transmis. ML Kit peut émettre les diagnostics Google déclarés après activation. Les sauvegardes automatiques Android sont désactivées.") }
         item { SectionHeader("Fonctions et limites actuelles") }
-        item { Notice("Paroles, biographies et portraits peuvent s’enrichir automatiquement selon vos réglages. Les autres références, pochettes et traductions restent à votre initiative. Panorama est abandonnée ; plusieurs recettes avancées, l’éditeur de règles, l’écriture des tags audio, la fusion d’albums, Listening Party et YouTube ne sont pas intégrés.") }
+        item { Notice("Paroles, biographies et portraits peuvent s’enrichir automatiquement selon vos réglages. Les autres références, pochettes et traductions restent à votre initiative. Panorama, plusieurs recettes avancées, l’éditeur de règles, l’écriture des tags audio, la fusion d’albums, Listening Party et YouTube ne sont pas intégrés.") }
         item { SettingRow("Licences des polices", "25 familles embarquées · OFL / Ubuntu Font Licence", Icons.Outlined.Description) { licenceDirectory = "font-licenses" } }
         item { SettingRow("Licences des bibliothèques principales", "AndroidX, Media3, Kotlin, Coil et Guava", Icons.Outlined.Description) { licenceDirectory = "third-party" } }
         item { Notice("APK de test signé automatiquement, pas une version de production. Les signatures des compilations peuvent différer ; conservez vos données avant toute désinstallation. Les réglages et enrichissements sont stockés seulement dans GagMusic.") }
+        item { SettingsCategory("Développeur") }
+        // A visible, reversible switch: the queue can be tried without audio, on an empty
+        // library or in a browser preview. Nothing is hidden and nothing plays.
+        item {
+            val demo by vm.demoMode.collectAsStateWithLifecycle()
+            Row(Modifier.fillMaxWidth().clickable { vm.useSandbox(!demo) }.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.SmartToy, null, Modifier.size(22.dp), tint = LocalUniverse.current.accent)
+                Spacer(Modifier.width(16.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Mode démo de la file", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "Sans audio : la file, ses gestes et ses repères fonctionnent même sans bibliothèque.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Switch(demo, { vm.useSandbox(it) }, modifier = Modifier.testTag("settings_demo_mode"))
+            }
+        }
     }
     if (artistSplitOpen) AlertDialog(
         onDismissRequest = { artistSplitOpen = false },
@@ -181,12 +192,17 @@ fun SettingsScreen(data: LocalData, vm: MainViewModel, onBack: () -> Unit, onApp
 }
 
 @Composable
+private fun SettingsCategory(title: String) {
+    Text(title, Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 4.dp), style = MaterialTheme.typography.labelLarge, color = LocalUniverse.current.accent)
+}
+
+@Composable
 private fun ListenThresholdSetting() {
     val app = LocalContext.current.applicationContext as? com.gagmusic.app.GagApplication ?: return
     val selected by app.settings.thresholdSec.collectAsStateWithLifecycle(initialValue = ScrobbleRules.DEFAULT_THRESHOLD_SEC)
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
-        Text("Durée pour compter une écoute", style = MaterialTheme.typography.titleMedium)
+        Text("Durée pour compter une écoute", style = MaterialTheme.typography.titleSmall)
         Text(
             "Même règle pour GagMusic et Stats, pour les prochaines écoutes. Un titre plus court compte s’il est écouté jusqu’au bout.",
             style = MaterialTheme.typography.bodySmall,
@@ -207,7 +223,7 @@ private fun ListenThresholdSetting() {
 
 @Composable
 private fun SettingRow(title: String, subtitle: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
-    ListItem(headlineContent = { Text(title, style = MaterialTheme.typography.titleMedium) }, supportingContent = { Text(subtitle, style = MaterialTheme.typography.bodySmall) }, leadingContent = { GagIcon(icon, tint = LocalUniverse.current.accent) }, trailingContent = { Icon(Icons.Outlined.ChevronRight, null) }, modifier = Modifier.clickable(onClick = onClick).padding(horizontal = 8.dp), colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent))
+    ListItem(headlineContent = { Text(title, style = MaterialTheme.typography.titleSmall) }, supportingContent = { Text(subtitle, style = MaterialTheme.typography.bodySmall) }, leadingContent = { GagIcon(icon, tint = LocalUniverse.current.accent) }, trailingContent = { Icon(Icons.Outlined.ChevronRight, null) }, modifier = Modifier.clickable(onClick = onClick).padding(horizontal = 8.dp), colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent))
 }
 
 @Composable
