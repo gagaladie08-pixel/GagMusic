@@ -29,6 +29,7 @@ Le code est dans `app/src/main/java/com/gagmusic/app/ui/components/`.
 | Rainbow Pop | `RainbowScene.kt` | Planète bonbon en couplet, diamant-puzzle en refrain, un seul vol continu entre les deux ; planète manipulable au doigt |
 | Survivor | `SurvivorScene.kt` | La pochette déchirée se recolle au fil des couplets et se déplie en affiche ; rien ne coupe, tout bouge à la main |
 | Pop Revolution | `PopScene.kt` | Monde 1989 et monde BABYMONSTER en alternance : polaroïds, toit, scène, arène, jukebox ; écriture au marqueur |
+| Villain Era | `VillainScene.kt` | « La revanche en une » : la presse l’attaque, elle reprend sa une ; couplets en trois lieux (mur scotché, chambre noire, kiosque) ; titre barré puis réécrit au rouge à lèvres ; le feu ouvre les refrains ; mur de unes au final, baiser en outro |
 
 ## Refus notés
 
