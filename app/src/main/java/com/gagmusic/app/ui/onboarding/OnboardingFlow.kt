@@ -1,6 +1,7 @@
 package com.gagmusic.app.ui.onboarding
 
 import android.content.Context
+import android.media.ToneGenerator
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
