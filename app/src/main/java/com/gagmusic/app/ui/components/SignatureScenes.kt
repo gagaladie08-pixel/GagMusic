@@ -85,7 +85,7 @@ internal fun SignatureScene(velvet: Boolean, title: String, artist: String, line
         else (1f - (lines[upcoming].timeMs - now) / 2000f).coerceIn(0f, 1f)
     // Which verse is playing, and how far into it (0 to 1).
     val here = active.coerceIn(0, maxOf(lines.lastIndex, 0))
-    val sung = remember(lines) { List(lines.size) { isChorus(lines, it) } }
+    val sung = androidx.compose.runtime.remember(lines) { List(lines.size) { isChorus(lines, it) } }
     val verse = (1..minOf(here, sung.lastIndex)).count { sung[it - 1] && !sung[it] }
     var verseStart = here
     while (verseStart > 0 && verseStart <= sung.lastIndex && !sung[verseStart - 1]) verseStart--
