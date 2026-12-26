@@ -81,6 +81,7 @@ class MainActivity : ComponentActivity() {
         legacyDeleted = savedInstanceState?.getInt("legacy_deleted") ?: 0
         enableEdgeToEdge()
         PendingNav.handle(intent)
+        handleInvite(intent)
         setContent {
             val theme by vm.themes.state.collectAsStateWithLifecycle()
             // Read during composition, not only inside SideEffect, so a theme
@@ -92,11 +93,18 @@ class MainActivity : ComponentActivity() {
                 { kind, id -> imageKind = kind; imageId = id; imagePicker.launch(arrayOf("image/*")) })
         }
     }
+    private fun handleInvite(intent: Intent?) {
+        val code = com.gagmusic.app.data.PartyInvite.codeIn(intent?.dataString ?: return) ?: return
+        com.gagmusic.app.data.PartyInvite.code.value = code
+        intent.data = null
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         // A Stats notification (new certification, weekly charts…) opens the Stats tab on the right page.
         PendingNav.handle(intent)
+        handleInvite(intent)
     }
     override fun onResume() {
         super.onResume()

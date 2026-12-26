@@ -154,6 +154,11 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
     // Terrain d'Entente: the session drives this phone's player when one of its titles is on.
     val ententeVm: com.gagmusic.app.EntenteViewModel = viewModel()
     var ententeShown by rememberSaveable { mutableStateOf(false) }
+    // An invitation link opens the Listening Party tab.
+    val invite by com.gagmusic.app.data.PartyInvite.code.collectAsStateWithLifecycle()
+    LaunchedEffect(invite) {
+        if (invite != null) { tab = 5; route = ""; routeParent = ""; ententeShown = false; presentation = presentation.dismiss() }
+    }
     ententeVm.player = remember(vm) {
         com.gagmusic.app.EntentePlayer(
             tracks = vm::ententeTracks,

@@ -28,6 +28,7 @@ import com.gagmusic.app.data.PartyTransport
 import com.gagmusic.app.data.RelayPartyTransport
 import com.gagmusic.app.data.RelayUrl
 import com.gagmusic.app.data.StoredPartySettings
+import com.gagmusic.app.data.PartyPreview
 import com.gagmusic.app.data.TrackInfo
 import com.gagmusic.app.playback.AndroidPartyAudio
 import kotlinx.coroutines.CoroutineScope
@@ -92,6 +93,22 @@ class PartyViewModel(
         mutableRelayUrl.value = url
         mutableState.update { it.copy(message = null) }
         return true
+    }
+
+    private val mutablePreview = MutableStateFlow<PartyPreview?>(null)
+    val preview: StateFlow<PartyPreview?> = mutablePreview.asStateFlow()
+    private var previewJob: Job? = null
+
+    /** Looks at the session behind a complete code, without joining it. */
+    fun peek(rawCode: String) {
+        previewJob?.cancel()
+        mutablePreview.value = null
+        val code = PartyRules.normalizeCode(rawCode)
+        if (!PartyRules.isValidCode(code)) return
+        previewJob = scope.launch {
+            val link = transportFor(mutableRelayUrl.value)
+            try { mutablePreview.value = link.peek(code) } finally { link.close() }
+        }
     }
 
     fun create(name: String, password: String) {

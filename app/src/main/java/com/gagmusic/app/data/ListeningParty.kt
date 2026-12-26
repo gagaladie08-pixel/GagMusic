@@ -42,6 +42,18 @@ data class PartySession(val code: String, val role: PartyRole, val members: List
 
 enum class PartyMessage { INVALID_CODE, NOT_FOUND, WRONG_PASSWORD, UNREACHABLE, SESSION_FULL, INVALID_SERVER, ENDED, CONNECTION_LOST }
 
+/** A look at a session before joining. A protected one only says that it is [protected]. */
+data class PartyPreview(val protected: Boolean, val host: String, val members: Int, val title: String, val artist: String)
+
+/** A code received through an invitation link, waiting for the Listening Party tab. */
+object PartyInvite {
+    val code = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    private val LINK = Regex("(?:/j/|gagmusic://join/)([A-Za-z0-9]{$PARTY_CODE_LENGTH})(?![A-Za-z0-9])")
+
+    fun codeIn(text: String): String? =
+        LINK.find(text)?.groupValues?.get(1)?.uppercase()?.takeIf { PartyRules.isValidCode(it) }
+}
+
 data class PartyState(
     val session: PartySession? = null,
     val joining: Boolean = false,
@@ -89,6 +101,8 @@ sealed interface PartyEvent {
 
 /** How phones reach each other. One transport serves one session: it is closed when the session ends. */
 interface PartyTransport {
+    /** What a session looks like before joining it; null when unknown. */
+    suspend fun peek(code: String): PartyPreview? = null
     val events: Flow<PartyEvent>
     suspend fun create(name: String, password: String): Result<PartyEntry>
     suspend fun join(code: String, name: String, password: String): Result<PartyEntry>

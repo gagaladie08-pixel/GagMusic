@@ -55,6 +55,14 @@ class RelayPartyTransport(
 
     override suspend fun join(code: String, name: String, password: String): Result<PartyEntry> = request(PartyProtocol.join(code, name, password, mode))
 
+    override suspend fun peek(code: String): PartyPreview? {
+        val answer = CompletableDeferred<RelayMessage>()
+        reply = answer
+        pendingFirst = PartyProtocol.peek(code)
+        socket = client.newWebSocket(Request.Builder().url(url).build(), listener)
+        return (withTimeoutOrNull(REPLY_TIMEOUT_MS) { answer.await() } as? RelayMessage.Peek)?.preview
+    }
+
     override fun publishTrack(info: TrackInfo) {
         if (open) socket?.send(PartyProtocol.track(info))
     }
@@ -134,7 +142,7 @@ class RelayPartyTransport(
 
         override fun onMessage(webSocket: WebSocket, text: String) {
             when (val message = PartyProtocol.parse(text) ?: return) {
-                is RelayMessage.Created, is RelayMessage.Joined, is RelayMessage.Error -> {
+                is RelayMessage.Created, is RelayMessage.Joined, is RelayMessage.Error, is RelayMessage.Peek -> {
                     // Who broadcasts is part of the answer: it must reach the session like any later change.
                     val dj = (message as? RelayMessage.Created)?.dj ?: (message as? RelayMessage.Joined)?.dj
                     if (!dj.isNullOrEmpty()) mutableEvents.tryEmit(PartyEvent.Entente(EntenteMessage.Dj(dj)))

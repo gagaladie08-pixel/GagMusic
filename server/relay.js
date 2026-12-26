@@ -97,6 +97,13 @@ export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now } = {}) 
   const rooms = new Map(); // code -> { code, host: client, guests: Map(id -> client), seq }
 
   const httpServer = http.createServer((req, res) => {
+    // Lien d'invitation : une adresse https, cliquable dans les messageries, qui ouvre l'application.
+    const invite = /^\/j\/([A-Za-z0-9]{5})\/?$/.exec(req.url ?? '');
+    const code = invite?.[1].toUpperCase();
+    if (isValidCode(code)) {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      return res.end(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>GagMusic</title><body style="font-family:sans-serif;text-align:center;padding:48px 16px"><h1>${code}</h1><p><a href="gagmusic://join/${code}" style="font-size:20px">Ouvrir dans GagMusic</a></p><script>location.href='gagmusic://join/${code}'</script>`);
+    }
     // Les hébergeurs interrogent souvent "/" pour savoir si le service est vivant.
     res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
     res.end('GagMusic relay ok - messages\n');
@@ -194,6 +201,19 @@ export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now } = {}) 
       rooms.set(code, room);
       client.room = room;
       return send(client, { t: 'created', code, id: client.id, members: membersOf(room), ...(room.entente && { mode: 'entente', dj: client.id }) });
+    }
+
+    // Aperçu avant de rejoindre. Une session protégée ne dit rien de plus que « protégée ».
+    if (message.t === 'peek') {
+      const code = typeof message.code === 'string' ? message.code.toUpperCase() : '';
+      const room = rooms.get(code);
+      if (!room || room.entente) {
+        send(client, { t: 'error', reason: 'not_found' });
+        if (++client.failedJoins >= MAX_FAILED_JOINS) client.ws.close(1008, 'trop d\'essais');
+        return;
+      }
+      if (room.password) return send(client, { t: 'peek', protected: true });
+      return send(client, { t: 'peek', protected: false, host: room.host.name, members: 1 + room.guests.size, title: room.track?.title ?? '', artist: room.track?.artist ?? '' });
     }
 
     if (message.t === 'join') {

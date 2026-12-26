@@ -26,6 +26,7 @@ sealed interface RelayMessage {
     data class Joined(val code: String, val selfId: String, val members: List<PartyMember>, val dj: String = "") : RelayMessage
     data class Members(val members: List<PartyMember>) : RelayMessage
     object Ended : RelayMessage
+    data class Peek(val preview: PartyPreview) : RelayMessage
     data class Pong(val clientTimeMs: Long, val serverTimeMs: Long) : RelayMessage
     data class Track(val serverTimeMs: Long, val info: TrackInfo) : RelayMessage
     data class Playback(val serverTimeMs: Long, val info: PlaybackInfo) : RelayMessage
@@ -50,6 +51,7 @@ object PartyProtocol {
         .put("lyrics", info.lyrics).put("timing", info.timing).toString()
     fun playback(info: PlaybackInfo): String = JSONObject().put("t", "playback").put("playing", info.playing)
         .put("positionMs", info.positionMs).put("durationMs", info.durationMs).toString()
+    fun peek(code: String): String = JSONObject().put("t", "peek").put("code", code).toString()
     fun chat(text: String): String = JSONObject().put("t", "chat").put("text", text).toString()
     fun ping(clientTimeMs: Long): String = JSONObject().put("t", "ping").put("c", clientTimeMs).toString()
 
@@ -61,6 +63,7 @@ object PartyProtocol {
             "joined" -> RelayMessage.Joined(json.getString("code"), json.getString("id"), members(json.getJSONArray("members")), json.optString("dj"))
             "members" -> RelayMessage.Members(members(json.getJSONArray("members")))
             "ended" -> RelayMessage.Ended
+            "peek" -> RelayMessage.Peek(PartyPreview(json.optBoolean("protected"), json.optString("host"), json.optInt("members"), json.optString("title"), json.optString("artist")))
             "pong" -> RelayMessage.Pong(json.optLong("c"), json.getLong("s"))
             "error" -> RelayMessage.Error(json.optString("reason", "unknown"))
             "track" -> RelayMessage.Track(json.getLong("s"), TrackInfo(

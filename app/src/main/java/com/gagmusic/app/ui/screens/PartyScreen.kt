@@ -51,8 +51,6 @@ import com.gagmusic.app.data.PartySession
 import com.gagmusic.app.data.PartyState
 import com.gagmusic.app.data.SavedLyrics
 import com.gagmusic.app.data.Track
-import com.gagmusic.app.playback.AudioTap
-import com.gagmusic.app.playback.TapStats
 import com.gagmusic.app.ui.components.Artwork
 import com.gagmusic.app.ui.components.GagCard
 import com.gagmusic.app.ui.components.LyricsWindowView
@@ -83,121 +81,19 @@ fun PartyScreen(vm: PartyViewModel, host: HostPlayer, modifier: Modifier = Modif
     val state by vm.state.collectAsStateWithLifecycle()
     val session = state.session
     when {
-        session == null -> EntryScreen(vm, state, modifier)
+        session == null -> EntryScreen(vm, state, host, modifier)
         !state.live -> LobbyScreen(vm, session, modifier)
         else -> SessionScreen(vm, session, host, modifier)
     }
 }
 
-private enum class EntryForm { HOME, CREATE, JOIN }
-
-@Composable
-private fun EntryScreen(vm: PartyViewModel, state: PartyState, modifier: Modifier) {
-    val relayUrl by vm.relayUrl.collectAsStateWithLifecycle()
-    var form by rememberSaveable { mutableStateOf(EntryForm.HOME) }
-    var name by rememberSaveable { mutableStateOf(vm.savedName) }
-    var password by rememberSaveable { mutableStateOf("") }
-    var code by rememberSaveable { mutableStateOf("") }
-    var server by rememberSaveable { mutableStateOf(vm.relayUrl.value?.removePrefix("wss://") ?: "") }
-    BackHandler(enabled = form != EntryForm.HOME) { form = EntryForm.HOME }
-    val side = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)
-    LazyColumn(modifier.fillMaxSize().testTag("party_screen"), state = rememberKeptListState("party"), contentPadding = PaddingValues(bottom = 24.dp)) {
-        item { PageTitle("Listening Party", "Le même morceau, en même temps · $PARTY_MAX_MEMBERS personnes au maximum") }
-        // Without a relay address nothing can leave this phone: say it instead of letting a code look useful.
-        if (relayUrl == null) item { Notice("Aucun serveur n’est réglé : une session reste sur cet appareil et personne ne peut la rejoindre. Entrez l’adresse du serveur en bas de la page.", Modifier.testTag("party_offline_notice")) }
-        state.message?.let { message -> item { Notice(messageText(message), Modifier.testTag("party_message")) } }
-        when (form) {
-            EntryForm.HOME -> {
-                item {
-                    Text("Créez une session pour partager ce que vous écoutez, ou rejoignez celle d’un proche avec son code.",
-                        Modifier.padding(horizontal = 20.dp, vertical = 4.dp), style = MaterialTheme.typography.bodyMedium)
-                }
-                item {
-                    Button({ form = EntryForm.CREATE }, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).height(60.dp).testTag("party_home_create")) {
-                        Icon(Icons.Outlined.Add, null, Modifier.size(22.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Text("Créer une session")
-                    }
-                }
-                item {
-                    OutlinedButton({ form = EntryForm.JOIN }, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp).height(60.dp).testTag("party_home_join")) {
-                        Icon(Icons.Outlined.Groups, null, Modifier.size(22.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Text("Rejoindre une session")
-                    }
-                }
-                item { SectionTitle("Avancé") }
-                item {
-                    OutlinedTextField(server, { server = it.trim() }, side.testTag("party_server"),
-                        singleLine = true, label = { Text("Adresse du serveur") }, placeholder = { Text("mon-relais.onrender.com") },
-                        supportingText = { Text(if (relayUrl == null) "Aucune adresse enregistrée" else "Enregistrée : $relayUrl") })
-                }
-                item {
-                    OutlinedButton({ vm.saveRelayUrl(server) }, Modifier.padding(horizontal = 20.dp, vertical = 4.dp).testTag("party_server_save")) {
-                        Text("Enregistrer l’adresse")
-                    }
-                }
-                item { CaptureCard() }
-            }
-            EntryForm.CREATE -> {
-                item { SectionTitle("Créer une session") }
-                item {
-                    OutlinedTextField(name, { name = it.take(24) }, side.testTag("party_name"), singleLine = true, label = { Text("Nom d’utilisateur") })
-                }
-                item {
-                    OutlinedTextField(password, { password = it.take(PARTY_MAX_PASSWORD) }, side.testTag("party_password"), singleLine = true,
-                        label = { Text("Mot de passe de la session (facultatif)") },
-                        visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        supportingText = { Text("Seuls ceux qui le connaissent pourront rejoindre. Laissez vide pour une session ouverte.") })
-                }
-                item {
-                    Button({ vm.create(name, password) }, Modifier.padding(horizontal = 20.dp, vertical = 12.dp).testTag("party_create"), enabled = !state.joining) {
-                        Text(if (state.joining) "Connexion…" else "Créer la session")
-                    }
-                }
-                if (state.joining) item { SleepingServerNote() }
-                item { TextButton({ form = EntryForm.HOME }, Modifier.padding(horizontal = 12.dp).testTag("party_back")) { Text("Retour") } }
-            }
-            EntryForm.JOIN -> {
-                item { SectionTitle("Rejoindre une session") }
-                item {
-                    OutlinedTextField(code, { code = PartyRules.normalizeCode(it) }, side.testTag("party_code"), singleLine = true,
-                        label = { Text("Code de la session") }, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters))
-                }
-                item {
-                    OutlinedTextField(name, { name = it.take(24) }, side.testTag("party_name"), singleLine = true, label = { Text("Nom d’utilisateur") })
-                }
-                item {
-                    OutlinedTextField(password, { password = it.take(PARTY_MAX_PASSWORD) }, side.testTag("party_password"), singleLine = true,
-                        label = { Text("Mot de passe (si la session en a un)") },
-                        visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
-                }
-                item {
-                    Button({ vm.join(code, name, password) }, Modifier.padding(horizontal = 20.dp, vertical = 12.dp).testTag("party_join"),
-                        enabled = code.length == PARTY_CODE_LENGTH && !state.joining) {
-                        Text(if (state.joining) "Connexion…" else "Rejoindre")
-                    }
-                }
-                if (state.joining) item { SleepingServerNote() }
-                item { TextButton({ form = EntryForm.HOME }, Modifier.padding(horizontal = 12.dp).testTag("party_back")) { Text("Retour") } }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SleepingServerNote() {
-    Text("Un serveur gratuit endormi peut mettre environ une minute à répondre.", Modifier.padding(horizontal = 20.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall)
-}
-
-/** The host waits here until the first guest arrives; then the player opens by itself. */
 @Composable
 private fun LobbyScreen(vm: PartyViewModel, session: PartySession, modifier: Modifier) {
     val relayUrl by vm.relayUrl.collectAsStateWithLifecycle()
     LazyColumn(modifier.fillMaxSize().testTag("party_lobby"), contentPadding = PaddingValues(bottom = 24.dp)) {
         item { PageTitle("Votre session", "En attente d’invités") }
         if (relayUrl == null) item { Notice("Aucun serveur n’est réglé : personne ne peut rejoindre cette session.", Modifier.testTag("party_offline_notice")) }
-        item { SessionCard(session) }
+        item { SessionCard(session, relayUrl) }
         item {
             Text("Dès que quelqu’un rejoint, le lecteur s’ouvre. En attendant, choisissez votre musique dans la bibliothèque.",
                 Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium)
@@ -423,68 +319,11 @@ private fun clockLabel(ms: Long): String {
 }
 
 @Composable
-private fun SectionTitle(text: String) {
+internal fun SectionTitle(text: String) {
     Text(text, Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 6.dp), style = MaterialTheme.typography.titleMedium)
 }
 
-@Composable
-private fun SessionCard(session: PartySession) {
-    val clipboard = LocalClipboardManager.current
-    GagCard(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
-        Column(Modifier.padding(18.dp)) {
-            Text("Code de la session", style = MaterialTheme.typography.labelLarge)
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(session.code, Modifier.weight(1f).testTag("party_session_code"), style = MaterialTheme.typography.headlineLarge, letterSpacing = 6.sp)
-                IconButton({ clipboard.setText(AnnotatedString(session.code)) }, Modifier.testTag("party_copy")) {
-                    Icon(Icons.Outlined.ContentCopy, "Copier le code")
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-            Text("${session.members.size} sur $PARTY_MAX_MEMBERS personnes", style = MaterialTheme.typography.bodySmall)
-            Spacer(Modifier.height(8.dp))
-            Text("Donnez ce code à vos proches (et le mot de passe, s’il y en a un) : ils rejoignent et entendent ce que vous écoutez.", style = MaterialTheme.typography.bodyMedium)
-        }
-    }
-}
-
-/**
- * Proof that the host's sound can be read from the player, before any network exists.
- * Play a track: the rate should sit near 172 Ko/s for CD-quality stereo and the bar should move.
- */
-@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-@Composable
-private fun CaptureCard() {
-    var stats by remember { mutableStateOf(TapStats()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            stats = AudioTap.poll()
-            delay(500)
-        }
-    }
-    val format = stats.format
-    val line = when {
-        !stats.supported -> "Ce morceau est en haute résolution : son format ne peut pas encore être capté."
-        format == null -> "Lancez un morceau pour tester la capture."
-        stats.bytesPerSecond == 0 -> "Lecteur en pause : rien n’est capté."
-        else -> "${format.sampleRate} Hz · ${if (format.channelCount == 2) "stéréo" else "${format.channelCount} canaux"} · ${stats.bytesPerSecond / 1024} Ko/s capté"
-    }
-    GagCard(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp).testTag("party_capture")) {
-        Column(Modifier.padding(18.dp)) {
-            Text("Son capté sur ce téléphone", style = MaterialTheme.typography.labelLarge)
-            Spacer(Modifier.height(6.dp))
-            Text(line, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("party_capture_line"))
-            Spacer(Modifier.height(10.dp))
-            Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(LocalUniverse.current.primary.copy(alpha = .15f))) {
-                Box(Modifier.fillMaxWidth(stats.peak).fillMaxHeight().background(LocalUniverse.current.accent))
-            }
-            Spacer(Modifier.height(8.dp))
-            Text("Test seulement : cette mesure ne sert qu’à vérifier la capture, rien n’est envoyé par elle.", style = MaterialTheme.typography.bodySmall)
-        }
-    }
-}
-
-private fun messageText(message: PartyMessage): String = when (message) {
+internal fun messageText(message: PartyMessage): String = when (message) {
     PartyMessage.INVALID_CODE -> "Ce code n’est pas valide : il compte $PARTY_CODE_LENGTH caractères, lettres et chiffres."
     PartyMessage.NOT_FOUND -> "Aucune session ne correspond à ce code. Vérifiez-le avec l’hôte."
     PartyMessage.WRONG_PASSWORD -> "Mot de passe incorrect. Demandez-le à l’hôte."
