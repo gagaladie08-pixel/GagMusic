@@ -17,7 +17,7 @@ class NewRecipesTest {
         return ListenEvent(0, id, at, zone.id, today.minusDays(days).toString(), 12)
     }
     private val songs = (1..12).map { track("$it", "Artiste $it") }
-    private val heard = songs.flatMap { s -> listOf(1L, 2L, 20L).map { event(s.id, it) } }
+    private val heard = songs.flatMap { s -> listOf(1L, 2L, 14L).map { event(s.id, it) } }
     private val library = SmartLibrary(songs, emptySet(), heard, emptyList(), today = today, zone = zone)
 
     @Test fun moinsDeCeTitreLeRetire() {
