@@ -3,27 +3,33 @@ package com.gagmusic.app.ui.components
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
 import kotlin.math.*
 
 private fun random(i: Int) = (i * .7548777f + .281f) % 1f
 
-/** One tongue of flame from [base], leaning with the wind. */
-private fun DrawScope.tongue(base: Offset, width: Float, height: Float, sway: Float, colour: Color, alpha: Float) {
-    if (height < 1f || alpha <= 0f) return
-    val path = Path().apply {
-        moveTo(base.x - width / 2, base.y)
-        cubicTo(base.x - width * .6f, base.y - height * .4f, base.x + sway * .2f - width * .1f, base.y - height * .55f, base.x + sway, base.y - height)
-        cubicTo(base.x + sway * .3f + width * .25f, base.y - height * .55f, base.x + width * .65f, base.y - height * .35f, base.x + width / 2, base.y)
-        quadraticBezierTo(base.x, base.y + width * .35f, base.x - width / 2, base.y)
-        close()
+/** A soft ball of light or smoke of radius one: moved and stretched to build the fire. */
+private fun puff(colour: Color) = Brush.radialGradient(
+    0f to colour, .45f to colour.copy(alpha = colour.alpha * .55f), 1f to Color.Transparent,
+    center = Offset.Zero, radius = 1f,
+)
+
+private val Core = puff(Color(0xFFFFE9A8))
+private val Flame = puff(Color(0xFFFF7A10))
+private val Deep = puff(Color(0xFFC81E00))
+private val Smoke = puff(Color(0xFF17110F))
+
+private fun DrawScope.ball(brush: Brush, at: Offset, radius: Float, stretch: Float, alpha: Float, blend: BlendMode = BlendMode.Plus) {
+    if (radius < 1f || alpha <= 0f) return
+    withTransform({ translate(at.x, at.y); scale(radius, radius * stretch, Offset.Zero) }) {
+        drawCircle(brush, 1f, Offset.Zero, alpha.coerceAtMost(1f), blendMode = blend)
     }
-    drawPath(path, colour, alpha = alpha.coerceAtMost(1f))
 }
 
 /**
- * The cover catching fire: its edges char unevenly, flames climb and sparks fly.
+ * The cover catching fire: its edges char unevenly, flames climb, smoke and sparks fly.
  * [heat] goes from 0 (first spark) to 1 (the blaze just before the chorus).
  */
 internal fun DrawScope.blaze(centre: Offset, wide: Float, tall: Float, heat: Float, time: Float) {
@@ -55,32 +61,52 @@ internal fun DrawScope.blaze(centre: Offset, wide: Float, tall: Float, heat: Flo
         addRect(Rect(left, top, right, bottom))
         addPath(inner)
     }
-    drawPath(burnt, Color(0xFF0B0503), alpha = .94f)
     clipRect(left, top, right, bottom) {
-        drawPath(inner, Color(0xFFCC2200), alpha = heat, style = Stroke(wide * .045f, join = StrokeJoin.Round))
-        drawPath(inner, Color(0xFFFF7A1A), alpha = heat, style = Stroke(wide * .018f, join = StrokeJoin.Round))
-        drawPath(inner, Color(0xFFFFE08A), alpha = heat * (.6f + .4f * sin(time * 11f)), style = Stroke(wide * .006f, join = StrokeJoin.Round))
+        // Scorched paper: brown fading into the picture, then black.
+        listOf(.17f to .16f, .11f to .28f, .06f to .5f).forEach { (width, alpha) ->
+            drawPath(inner, Color(0xFF3A1A06), alpha = alpha, style = Stroke(wide * width, join = StrokeJoin.Round))
+        }
+        drawPath(burnt, Color(0xFF0B0503), alpha = .96f)
+        drawPath(inner, Color(0xFFB32400), alpha = heat * .9f, style = Stroke(wide * .014f, join = StrokeJoin.Round))
     }
-    drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color(0x99FF4A00)), centre.y, bottom), Offset(left, centre.y), Size(wide, tall / 2), alpha = heat)
+    // Embers glowing here and there along the burnt edge.
+    val edge = PathMeasure().apply { setPath(inner, false) }
+    repeat(36) { i ->
+        val at = edge.getPosition(edge.length * random(i + 5))
+        val glow = .5f + .5f * sin(time * (3f + 6f * random(i)) + i)
+        if (at.isSpecified) ball(Flame, at, wide * (.012f + .022f * random(i + 2)), 1f, heat * glow)
+    }
 
-    // Flames: the bottom edge burns highest, then the sides, then small ones along the top.
+    // Flames: many soft puffs rising and thinning, their light adding up.
     val roots = buildList {
-        for (i in 0 until 14) add(Offset(left + wide * (i + .5f) / 14f, bottom) to .5f)
-        for (i in 0 until 8) {
-            add(Offset(left, top + tall * (i + .7f) / 8f) to .28f)
-            add(Offset(right, top + tall * (i + .7f) / 8f) to .28f)
+        for (i in 0 until 12) add(Offset(left + wide * (i + .5f) / 12f, bottom) to .55f)
+        for (i in 0 until 6) {
+            add(Offset(left, top + tall * (i + .7f) / 6f) to .3f)
+            add(Offset(right, top + tall * (i + .7f) / 6f) to .3f)
         }
-        for (i in 0 until 10) add(Offset(left + wide * (i + .5f) / 10f, top) to .3f)
+        for (i in 0 until 8) add(Offset(left + wide * (i + .5f) / 8f, top) to .34f)
     }
-    listOf(Triple(Color(0xFFC11400), 1f, .85f), Triple(Color(0xFFFF6A00), .7f, .9f), Triple(Color(0xFFFFD24A), .4f, .95f)).forEachIndexed { layer, (colour, scale, opacity) ->
-        roots.forEachIndexed { i, (base, reach) ->
-            // Flames catch one after another.
-            val caught = ((heat * 1.7f - random(i) * .7f) * 2f).coerceIn(0f, 1f)
-            val flicker = .75f + .25f * sin(time * (9f + 5f * random(i + 7)) + i * 2.1f + layer)
-            val height = tall * reach * (.25f + .75f * heat) * (.55f + .45f * random(i + 3)) * flicker * scale * caught
-            val sway = sin(time * 4.3f + i * 1.7f) * wide * .045f * scale
-            tongue(base, wide * .13f * (.5f + .5f * scale), height, sway, colour, opacity * caught)
+    roots.forEachIndexed { i, (base, reach) ->
+        // Flames catch one after another.
+        val caught = ((heat * 1.7f - random(i) * .7f) * 2f).coerceIn(0f, 1f)
+        if (caught <= 0f) return@forEachIndexed
+        val height = tall * reach * (.3f + .7f * heat) * (.6f + .4f * random(i + 3))
+        for (k in 0 until 6) {
+            val p = (time * (1.1f + .7f * random(i + 7)) + k / 6f + random(i * 7 + k)) % 1f
+            val wind = sin(time * 4.3f + i * 1.7f + p * 5f) * wide * .05f * p
+            val at = Offset(base.x + wind, base.y - height * p)
+            val radius = wide * .085f * (1f - .65f * p)
+            val fade = caught * (1f - p) * min(1f, p * 5f + .3f)
+            ball(Deep, at, radius * 1.25f, 1.7f, fade * .75f)
+            ball(Flame, at, radius * .8f, 1.9f, fade * .8f)
+            if (p < .35f) ball(Core, at, radius * .45f, 1.6f, fade * .8f)
         }
+    }
+    // Dark smoke above the fire.
+    repeat(16) { i ->
+        val p = (random(i + 21) + time * (.16f + .14f * random(i))) % 1f
+        val at = Offset(left + wide * random(i * 3 + 4) + sin(time + i) * wide * .12f * p, top + tall * .2f - tall * .9f * p)
+        ball(Smoke, at, wide * (.08f + .2f * p), 1f, heat * .55f * sin(p * PI.toFloat()), BlendMode.SrcOver)
     }
     // Sparks are short streaks rising with the heat.
     repeat(60) { i ->

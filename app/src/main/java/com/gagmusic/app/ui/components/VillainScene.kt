@@ -49,26 +49,44 @@ private val Ember = Color(0xFFFF6A1A)
 private const val CUTOUT = 0
 private const val TYPEWRITER = 1
 private const val CENSOR = 2
-private const val FRONT = 3
-private const val WALL = 4
-private const val SILENCE = 5
+private const val STENCIL = 3
+private const val FRONT = 4
+private const val WALL = 5
+private const val SILENCE = 6
+
+// Dark newsprint for the sheet and the tears.
+private val Newsprint = Color(0xFF3F3A32)
+private val NewsEdge = Color(0xFF6E6555)
 
 private fun chorusLook(world: Int) = world == FRONT || world == WALL
 private fun ease(t: Float) = t.coerceIn(0f, 1f).let { it * it * (3f - 2f * it) }
 private fun noise(i: Int) = (i * .6180339f + .137f) % 1f
 
 private fun villainWorlds(lines: List<LyricLine>): IntArray {
-    var verses = -1
+    val chorus = BooleanArray(lines.size) { lines[it].text.isNotBlank() && isChorus(lines, it) }
+    val worlds = IntArray(lines.size) { SILENCE }
+    var verses = 0
     var choruses = -1
-    var last: Boolean? = null
-    return IntArray(lines.size) { i ->
-        if (lines[i].text.isBlank()) SILENCE else {
-            val chorus = isChorus(lines, i)
-            if (chorus != last) if (chorus) choruses++ else verses++
-            last = chorus
-            if (chorus) FRONT + choruses % 2 else verses % 3
+    var wasChorus = false
+    var i = 0
+    while (i < lines.size) {
+        if (lines[i].text.isBlank()) { i++; continue }
+        var end = i + 1
+        while (end < lines.size && lines[end].text.isNotBlank() && chorus[end] == chorus[i]) end++
+        if (chorus[i]) {
+            if (!wasChorus) choruses++
+            for (k in i until end) worlds[k] = FRONT + choruses % 2
+        } else {
+            // A long verse changes look every four to six lines.
+            val count = end - i
+            val parts = (count + 5) / 6
+            for (k in 0 until count) worlds[i + k] = (verses + k * parts / count) % 4
+            verses += parts
         }
+        wasChorus = chorus[i]
+        i = end
     }
+    return worlds
 }
 
 /** Where the cover sits in a given look: it travels between these, so it never jumps. */
@@ -146,9 +164,6 @@ internal fun VillainScene(artwork: String, title: String, artist: String, lines:
     val page = ImageBitmap.imageResource(R.drawable.villain_front)
     val strip = ImageBitmap.imageResource(R.drawable.villain_strip)
     val tape = ImageBitmap.imageResource(R.drawable.villain_tape)
-    val snake = SnakeSkin(ImageBitmap.imageResource(R.drawable.villain_body), ImageBitmap.imageResource(R.drawable.villain_head_top),
-        ImageBitmap.imageResource(R.drawable.villain_head_closed), ImageBitmap.imageResource(R.drawable.villain_head_half),
-        ImageBitmap.imageResource(R.drawable.villain_head_open))
     val context = LocalContext.current
     val cover by produceState<ImageBitmap?>(null, artwork) {
         value = null
@@ -236,7 +251,7 @@ internal fun VillainScene(artwork: String, title: String, artist: String, lines:
             }
 
             // Taped to the wall: one of the four tapes gives way every four seconds, down to a single one.
-            fun verse(it: Int) = it <= CENSOR
+            fun verse(it: Int) = it <= STENCIL
             val taped = (if (verse(previous) && !intro) 1f - step else 0f) + (if (verse(world)) step else 0f)
             var run = if (verse(world)) active.coerceAtLeast(0) else (first - 1).coerceAtLeast(0)
             while (run > 0 && verse(worlds.getOrNull(run - 1) ?: SILENCE)) run--
@@ -259,6 +274,11 @@ internal fun VillainScene(artwork: String, title: String, artist: String, lines:
             while (chorusAt < lines.size && !chorusLook(worlds[chorusAt])) chorusAt++
             val heat = if (!effects || intro || !verse(world) || chorusAt >= lines.size) 0f
                 else ((now - (lines[chorusAt].timeMs - 4_000L)) / 4_000f).coerceIn(0f, 1f)
+
+            // During a pause the wall cracks behind the cover.
+            val silent = world == SILENCE && effects && !intro
+            val pause = if (ended) 7_000f else (next - began).toFloat()
+            if (silent) wallCracks(centre, here.wide, (now - began).toFloat(), pause, energy)
 
             translate(ride.x, ride.y) {
                 rotate(here.tilt, centre) {
@@ -297,7 +317,7 @@ internal fun VillainScene(artwork: String, title: String, artist: String, lines:
                             val posters = if (side.y < 0f) (1f - paged) * (1f - coiled) * (1f - taped) else 0f
                             val spot = centre + Offset(side.x * here.wide * .47f, side.y * here.tall * .47f)
                             val stretch = if (rank == 3 && released == 3) 1f + .15f * slipped / 4f else 1f
-                            rotate(side.x * side.y * -42f, spot) { picture(tape, spot, w * .2f * stretch, w * .046f, max(strength, posters)) }
+                            rotate(side.x * side.y * -42f, spot) { paperTape(spot, w * .27f * stretch, w * .072f, max(strength, posters)) }
                         }
                     }
                 }
@@ -306,7 +326,7 @@ internal fun VillainScene(artwork: String, title: String, artist: String, lines:
                     val rank = released - 1
                     val side = listOf(Offset(1f, 1f), Offset(-1f, 1f), Offset(-1f, -1f))[rank]
                     val spot = centre + Offset(side.x * here.wide * .47f + side.x * w * .07f * after, side.y * here.tall * .47f + h * .45f * after * after)
-                    rotate(side.x * side.y * -42f + 220f * after, spot) { picture(tape, spot, w * .2f, w * .046f, 1f - after / 1.1f) }
+                    rotate(side.x * side.y * -42f + 220f * after, spot) { paperTape(spot, w * .27f, w * .072f, 1f - after / 1.1f) }
                 }
             }
 
@@ -425,6 +445,23 @@ internal fun VillainScene(artwork: String, title: String, artist: String, lines:
                             rotate(side * 30f * pull, tile) { picture(tape, tile, wide * 1.05f, tall * 1.05f, (1f - pull * pull) * alive) }
                         }
                     }
+                    // Sprayed through a stencil: each word is swept onto the wall and drips.
+                    STENCIL -> layout(words.map { it.value.uppercase() }, h * .68f, w * .14f, h * .36f).forEachIndexed { i, slot ->
+                        val t = age(i, 260f)
+                        if (t > 0f) {
+                            val at = slot.at + away
+                            val left = at.x - slot.look.size.width / 2f
+                            val tall = slot.look.size.height.toFloat()
+                            val ink = if (i == strong) Color(0xFFFF2A2A) else Color.White
+                            clipRect(left - tall, at.y - tall, left + (slot.look.size.width + tall) * t, at.y + tall) {
+                                write(slot.look, at + Offset(tall * .06f, tall * .07f), Black, .9f * alive)
+                                write(slot.look, at, ink, alive)
+                            }
+                            val drip = tall * (.2f + .5f * noise(i + active)) * age(i, 1_400f)
+                            val x = left + slot.look.size.width * (.15f + .7f * noise(i * 5 + active))
+                            drawLine(ink, Offset(x, at.y + tall * .25f), Offset(x, at.y + tall * .25f + drip), tall * .05f, StrokeCap.Round, alpha = .8f * alive)
+                        }
+                    }
                     FRONT -> layout(words.map { it.value.uppercase() }, h * .81f, w * .085f, h * .19f).forEachIndexed { i, slot ->
                         val t = age(i, 220f)
                         if (t > 0f) label(slot, slot.at + away + Offset(0f, (1f - ease(t)) * h * .03f), if (i == strong) Red else Color.White,
@@ -469,7 +506,7 @@ internal fun VillainScene(artwork: String, title: String, artist: String, lines:
 
             // Between verses and after a chorus: a sheet rises, then is torn in two.
             if (effects && !intro) {
-                fun turns(a: Int, b: Int) = a != b && !chorusLook(b) && a != SILENCE && b != SILENCE
+                fun turns(a: Int, b: Int) = chorusLook(a) && verse(b)
                 val rising = if (turns(world, coming)) leaving else 0f
                 val apart = if (first > 0 && turns(previous, world)) ease((now - began) / 650f) else 1f
                 fun sheet(side: Float) {
@@ -477,12 +514,12 @@ internal fun VillainScene(artwork: String, title: String, artist: String, lines:
                         val edge = if (side < 0) -w * .05f else w * 1.05f
                         moveTo(edge, 0f); lineTo(w / 2, 0f); ragged(w / 2, h, w, true); lineTo(edge, h); close()
                     }
-                    drawPath(half, Paper)
+                    drawPath(half, Newsprint)
                     clipPath(half) {
                         for (row in 0..38) for (column in 0..2) drawRect(Black, Offset(w * (.06f + .31f * column), h * (.03f + row * .025f)),
-                            Size(w * (.2f + .06f * noise(row * 3 + column)), h * .007f), alpha = .28f)
+                            Size(w * (.2f + .06f * noise(row * 3 + column)), h * .007f), alpha = .6f)
                     }
-                    drawPath(half, Color.White, style = Stroke(w * .012f))
+                    drawPath(half, NewsEdge, style = Stroke(w * .012f))
                 }
                 if (rising > 0f) translate(top = h * (1f - rising)) { sheet(-1f); sheet(1f) }
                 else if (apart < 1f) for (side in listOf(-1f, 1f)) translate(side * apart * w * .72f, apart * h * .06f) {
@@ -490,10 +527,7 @@ internal fun VillainScene(artwork: String, title: String, artist: String, lines:
                 }
             }
 
-            if (world == SILENCE && effects) {
-                val duration = if (ended) 7_000f else (next - began).toFloat()
-                snakeAct(snake, centre, here.wide, (now - began).toFloat(), duration, time, energy, leaps = !ended)
-            }
+            if (silent && !ended) wallBurst(centre, (now - began).toFloat(), pause)
 
             // The tear opened by the finger, with the whole cover underneath.
             val open = rip.value
@@ -509,7 +543,7 @@ internal fun VillainScene(artwork: String, title: String, artist: String, lines:
                     drawRect(Black)
                     photo(cover, haze, Frame(w / 2, h / 2, w, w, 0f, 0f))
                 }
-                drawPath(hole, Paper, style = Stroke(w * .025f))
+                drawPath(hole, NewsEdge, style = Stroke(w * .025f))
             }
         }
         Column(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp, start = 24.dp, end = 24.dp)
