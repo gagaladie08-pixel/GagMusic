@@ -121,7 +121,7 @@ class MainActivity : ComponentActivity() {
             // The phone's reduced window (about 60 % of the screen) or split screen. Without a
             // track there is nothing to follow, so the app stays usable to pick one.
             val hasTrack by remember { vm.playback.map { it.currentId != null }.distinctUntilChanged() }
-                .collectAsStateWithLifecycle(vm.playback.value.currentId != null)
+                .collectAsStateWithLifecycle(initialValue = false)
             val small = inPip.value || (inSmallScreen.value && hasTrack && PlayerPrefs(this).floatingLyrics)
             if (small) FloatingPlayer(vm, showControls = !inPip.value)
             else screens.SaveableStateProvider("app") { GagApp(vm, { audioPermission.launch(vm.repository.audioPermission()) }, ::requestNotifications,
