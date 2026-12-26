@@ -74,7 +74,7 @@ internal fun ImmersiveLyrics(title: String, artist: String, lines: List<LyricLin
         return
     }
     if (spec.id == "cyber") {
-        CyberScene(title, artist, lines, active, now, onReveal)
+        CyberScene(artwork, title, artist, lines, active, now, onReveal)
         return
     }
     if (spec.id == "cloud") {

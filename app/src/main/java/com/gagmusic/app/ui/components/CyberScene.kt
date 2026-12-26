@@ -35,6 +35,19 @@ import androidx.compose.ui.unit.sp
 import com.gagmusic.app.data.LyricLine
 import com.gagmusic.app.playback.AudioTap
 import com.gagmusic.app.ui.theme.LocalEffects
+import android.graphics.drawable.BitmapDrawable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import coil.imageLoader
+import coil.request.ImageRequest
+import coil.request.SuccessResult
 import kotlin.math.*
 import kotlin.random.Random
 
@@ -64,27 +77,48 @@ internal fun decodeWord(word: String, progress: Float, seed: Int): String {
     }
 }
 
-/** Cyber Nova, "Protocole Nova": verses are decoded above the city, the chorus dives into the system's core. */
+/** Cyber Nova, "l'Éveil": a system wakes up, from the first scan of the cover to the disconnection. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-internal fun CyberScene(title: String, artist: String, lines: List<LyricLine>, active: Int, now: Long, onReveal: () -> Unit) {
+internal fun CyberScene(artwork: String, title: String, artist: String, lines: List<LyricLine>, active: Int, now: Long, onReveal: () -> Unit) {
     DisposableEffect(Unit) { angelImmersive = true; onDispose { angelImmersive = false } }
+    val context = LocalContext.current
+    val cover by produceState<ImageBitmap?>(null, artwork) {
+        value = null
+        if (artwork.isNotEmpty()) {
+            val result = context.imageLoader.execute(ImageRequest.Builder(context).data(artwork).size(600).allowHardware(false).build())
+            value = ((result as? SuccessResult)?.drawable as? BitmapDrawable)?.bitmap?.asImageBitmap()
+        }
+    }
     val effects = LocalEffects.current
     val line = lines.getOrNull(active)
-    val chorus = isChorus(lines, active)
-    var first = active
-    while (first > 0 && isChorus(lines, first - 1) == chorus) first--
-    val section = if (effects) ((now - (lines.getOrNull(first)?.timeMs ?: 0L)) / 900f).coerceIn(0f, 1f) else 1f
-    val eased = 1f - (1f - section).pow(3)
-    // Short glitch, only when passing between verse and chorus.
-    val glitch = if (effects && line != null && active > 0 && first == active) ((now - line.timeMs) / 280f).coerceIn(0f, 1f) else 1f
+    val plan = remember(lines) { cyberPlan(lines, BooleanArray(lines.size) { isChorus(lines, it) }) }
+    val first0 = lines.firstOrNull()?.timeMs ?: 0L
+    val finish = lines.lastOrNull()?.let { it.endMs ?: (it.timeMs + 6000L) } ?: Long.MAX_VALUE
+    val ended = active >= lines.lastIndex && now > finish
+    val intro = lines.isNotEmpty() && now < first0
+    val world = when { ended -> Nova.OFF; intro -> Nova.INTRO; else -> plan.getOrNull(active) ?: Nova.PAUSE }
+    val chorus = world == Nova.CORE || world == Nova.CIRCUIT || world == Nova.STAR
+    // The block of lines that share this world.
+    var from = active.coerceAtLeast(0)
+    while (from > 0 && plan.getOrNull(from - 1) == world) from--
+    var last = active.coerceAtLeast(0)
+    while (last < lines.lastIndex && plan.getOrNull(last + 1) == world) last++
+    val began = when (world) { Nova.INTRO -> 0L; Nova.OFF -> finish; else -> lines.getOrNull(from)?.timeMs ?: 0L }
+    val closes = when (world) { Nova.INTRO -> first0; Nova.OFF -> finish + 5000L; else -> lines.getOrNull(last + 1)?.timeMs ?: finish }
+    val progress01 = ((now - began).toFloat() / (closes - began).coerceAtLeast(1L)).coerceIn(0f, 1f)
+    // The laser starts half a second early, so that the new world lands on its line.
+    val coming = when { intro -> plan.firstOrNull(); ended -> null; else -> plan.getOrNull(active + 1) ?: Nova.OFF }
+    val changeAt = if (intro) first0 else lines.getOrNull(active + 1)?.timeMs ?: finish
+    val sweep = if (effects && coming != null && coming != world && changeAt - now in 0L..500L) 1f - (changeAt - now) / 500f else 0f
+    val glitch = if (effects && !intro && now - began in 0L..280L) (now - began) / 280f else 1f
     val energy = if (effects) AudioTap.energy else 0f
     val time = if (effects) now / 1000f else 0f
+    val song = if (finish == Long.MAX_VALUE) 0f else (now.toFloat() / finish).coerceIn(0f, 1f)
+    var pivot by remember { mutableStateOf(0f) }
     val font = MaterialTheme.typography.titleLarge.fontFamily
-    // Camera move between the two worlds: 0 when the section has just changed, 1 once arrived.
-    val dive = if (effects && line != null && first > 0) ((now - lines[first].timeMs) / 650f).coerceIn(0f, 1f) else 1f
 
-    val text = line?.text.orEmpty()
+    val text = if (ended || intro) "" else line?.text.orEmpty()
     val words = Regex("\\S+").findAll(text).toList()
     val nextAt = lines.getOrNull(active + 1)?.timeMs ?: line?.endMs ?: ((line?.timeMs ?: 0L) + 4000L)
     val span = ((nextAt - (line?.timeMs ?: 0L)) * .7f).coerceIn(300f, 4000f)
@@ -93,43 +127,61 @@ internal fun CyberScene(title: String, artist: String, lines: List<LyricLine>, a
         val real = l.words.firstOrNull { word.range.first < it.endChar && word.range.last >= it.startChar }
         (real?.startMs ?: (l.timeMs + (span * word.range.first / text.length).toLong())).coerceIn(l.timeMs, l.timeMs + span.toLong())
     }
-    // The line is sliced away during its last 220 ms.
     val leaving = if (effects && line != null) (1f - (nextAt - now) / 220f).coerceIn(0f, 1f) else 0f
 
-    BoxWithConstraints(Modifier.fillMaxSize().testTag("immersive_lyrics").clickable(onClick = onReveal)) {
+    BoxWithConstraints(Modifier.fillMaxSize().testTag("immersive_lyrics").clickable(onClick = onReveal)
+        // In the pauses: hold, then drag to turn the city.
+        .holdThenDrag(accepts = { _, _ -> world == Nova.PAUSE }, onStart = {},
+            onDrag = { pivot = (pivot + it.positionChange().x / 1200f).coerceIn(-.45f, .45f) }, onEnd = {})) {
         val screen = maxWidth.value
         Canvas(Modifier.fillMaxSize()) {
-            val horizon = Offset(size.width / 2, size.height * .72f)
-            val smooth = dive * dive * (3f - 2f * dive)
-            if (chorus) {
-                tunnel(time, energy)
-                // Entering the chorus: the camera rushes through the city towards the horizon.
-                if (dive < 1f) faded(1f - smooth) { scale(1f + smooth * 3f, horizon) { cityWorld(time, energy) } }
-            } else {
-                // Back to the verse: the camera comes down on the city again.
-                scale(1f + (1f - smooth) * 1.5f, horizon) { cityWorld(time, energy) }
-                if (dive < 1f) faded(1f - smooth) { tunnel(time, energy) }
+            fun show(kind: Nova, p: Float) {
+                val turn = if (kind == Nova.PAUSE) pivot else 0f
+                when (kind) {
+                    Nova.INTRO -> { cityWorld(time, energy, 0f); drawIntro(cover, if (effects) p else 1f) }
+                    Nova.VERSE -> { cityWorld(time, energy, 0f); hologram(cover, size.width * .36f, size.height * .24f, size.width * .28f, .55f - .4f * song, time) }
+                    Nova.DRONE -> { drone(cover, time); hologram(cover, size.width * .39f, size.height * .2f, size.width * .22f, .55f - .4f * song, time) }
+                    Nova.CORE -> { tunnel(time, energy); heart(cover, energy); rings(time, energy, 1f, Offset(size.width / 2, size.height * .5f)) }
+                    Nova.CIRCUIT -> circuit(cover, if (effects) p else 1f, time)
+                    Nova.STAR -> supernova(cover, if (effects) p else .5f, time, energy)
+                    Nova.PAUSE -> {
+                        cityWorld(time, energy, turn)
+                        val wide = size.width * .5f * abs(cos(time * .7f)).coerceAtLeast(.08f)
+                        hologram(cover, (size.width - wide) / 2 + turn * size.width * .2f, size.height * .22f, wide, .4f - .3f * song, time, size.width * .5f)
+                    }
+                    Nova.OFF -> {
+                        cityWorld(time, energy, 0f)
+                        // The pieces come back together, then the districts go dark one by one.
+                        hologram(cover, size.width * .25f, size.height * .24f, size.width * .5f, if (effects) .8f * (1f - p * 3f).coerceAtLeast(0f) else 0f, time)
+                        val off = if (effects) ((p - .25f) / .75f).coerceIn(0f, 1f) * 9f else 0f
+                        listOf(0, 7, 2, 5, 1, 6, 3, 4).forEachIndexed { n, district ->
+                            val dark = (off - n).coerceIn(0f, 1f)
+                            drawRect(Night, Offset(district * size.width / 8, 0f), Size(size.width / 8 + 1f, size.height), alpha = dark * .93f)
+                        }
+                    }
+                }
             }
-            if (chorus) {
-                dataRain(time, eased)
-                rings(time, energy, eased, Offset(size.width / 2, size.height * .5f))
-            } else if (text.isBlank()) {
-                // Instrumental: the core waits, breathing with the real sound only.
-                rings(time, energy, .6f, Offset(size.width / 2, size.height * .5f))
-            }
+            if (sweep > 0f && coming != null) {
+                val cut = size.height * sweep
+                clipRect(top = cut) { show(world, progress01) }
+                clipRect(bottom = cut) { show(coming, 0f) }
+                drawRect(Brush.verticalGradient(listOf(Color.Transparent, Cyan, Color.Transparent), cut - 30f, cut + 30f), Offset(0f, cut - 30f), Size(size.width, 60f))
+                drawLine(Frost, Offset(0f, cut), Offset(size.width, cut), 2.dp.toPx())
+            } else show(world, progress01)
             scanlines(time)
         }
+        if (intro) Text("CONNEXION…  ${(progress01 * 100).toInt()} %", Modifier.align(BiasAlignment(0f, .3f)),
+            style = TextStyle(fontFamily = font, fontSize = 16.sp, fontWeight = FontWeight.Black, color = Cyan))
         if (text.isNotBlank()) {
             val longest = words.maxOfOrNull { it.value.length } ?: 1
             val base = when { text.length <= 20 -> 38f; text.length <= 40 -> 31f; text.length <= 70 -> 25f; else -> 20f } + if (chorus) 4f else 0f
-            // Orbitron is wide: the longest word must fit, whatever the system font size.
             val points = minOf(base, (screen - 76f) / (longest * .9f) / LocalDensity.current.fontScale)
             val style = TextStyle(fontFamily = font, fontWeight = FontWeight.Black, fontSize = points.sp,
                 lineHeight = (points * 1.45f).sp, textAlign = TextAlign.Center)
             val shown = starts.count { now >= it }
             val progress = if (!effects || words.isEmpty()) 1f else shown.toFloat() / words.size
-            Column(Modifier.align(BiasAlignment(0f, .05f)).fillMaxWidth().padding(horizontal = 18.dp)
-                .drawBehind { if (!chorus) viewfinder(progress) }
+            Column(Modifier.align(BiasAlignment(0f, when (world) { Nova.DRONE -> .5f; Nova.CIRCUIT, Nova.STAR -> .66f; else -> .05f })).fillMaxWidth().padding(horizontal = 18.dp)
+                .drawBehind { if (world == Nova.VERSE) viewfinder(progress) }
                 .background(Brush.radialGradient(listOf(Night.copy(alpha = .8f), Color.Transparent)))
                 .padding(horizontal = 16.dp, vertical = 22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
@@ -152,13 +204,14 @@ internal fun CyberScene(title: String, artist: String, lines: List<LyricLine>, a
                         val t = if (effects) ((now - starts[i]) / 260f).coerceIn(0f, 1f) else 1f
                         val value = if (chorus) word.value.uppercase() else word.value
                         val singing = effects && t > 0f && i == shown - 1
-                        Box(Modifier.padding(horizontal = 6.dp).graphicsLayer {
+                        Box(Modifier.padding(horizontal = if (world == Nova.DRONE) 3.dp else 6.dp).graphicsLayer {
                             alpha = if (t > 0f) 1f else .12f
                             if (chorus) {
                                 scaleX = 1f + (1f - t) * .6f + if (singing) energy * .08f else 0f
                                 scaleY = scaleX
                             }
-                        }) {
+                        }.then(if (world == Nova.DRONE) Modifier.padding(vertical = 3.dp).background(Panel.copy(alpha = .9f))
+                            .border(1.dp, if (t > 0f) Pink else Purple).padding(horizontal = 8.dp) else Modifier)) {
                             if (chorus) {
                                 // Split hologram: fuchsia and cyan ghosts drift apart with the sound.
                                 val split = when {
@@ -197,21 +250,161 @@ internal fun CyberScene(title: String, artist: String, lines: List<LyricLine>, a
     }
 }
 
-/** Draws [block] as one translucent layer. */
-private fun DrawScope.faded(opacity: Float, block: DrawScope.() -> Unit) {
-    val paint = Paint().apply { alpha = opacity.coerceIn(0f, 1f) }
-    drawContext.canvas.saveLayer(Rect(Offset.Zero, size), paint)
-    block()
-    drawContext.canvas.restore()
+
+/** The cover, or a neon square while it is missing. [src] and [dst] are in pixels. */
+private fun DrawScope.piece(cover: ImageBitmap?, column: Int, row: Int, count: Int, x: Float, y: Float, wide: Float, tall: Float, alpha: Float = 1f) {
+    if (wide < 1f || tall < 1f || alpha <= 0f) return
+    if (cover == null) {
+        drawRect(if ((column + row) % 2 == 0) Purple else Blue, Offset(x, y), Size(wide, tall), alpha = alpha * .6f)
+        return
+    }
+    val w = (cover.width / count).coerceAtLeast(1)
+    val h = (cover.height / count).coerceAtLeast(1)
+    drawImage(cover, IntOffset(column * w, row * h), IntSize(w, h), IntOffset(x.toInt(), y.toInt()),
+        IntSize(ceil(wide).toInt(), ceil(tall).toInt()), alpha = alpha.coerceIn(0f, 1f))
+}
+
+/** The cover as a hologram: sliced and noisy while the system is still waking up. */
+private fun DrawScope.hologram(cover: ImageBitmap?, x: Float, y: Float, wide: Float, noise: Float, time: Float, tall: Float = wide) {
+    val slices = 24
+    val random = Random((time * 8f).toInt())
+    for (i in 0 until slices) {
+        val shift = if (random.nextFloat() < noise) (random.nextFloat() - .5f) * wide * noise * .4f else 0f
+        val top = y + i * tall / slices
+        if (cover == null) drawRect(Blue, Offset(x + shift, top), Size(wide, tall / slices), alpha = .3f)
+        else drawImage(cover, IntOffset(0, i * cover.height / slices), IntSize(cover.width, cover.height / slices),
+            IntOffset((x + shift).toInt(), top.toInt()), IntSize(wide.toInt().coerceAtLeast(1), ceil(tall / slices).toInt()), alpha = .95f - noise * .4f)
+    }
+    drawRect(Cyan, Offset(x, y), Size(wide, tall), alpha = .8f, style = Stroke(2.dp.toPx()))
+}
+
+private fun DrawScope.drawIntro(cover: ImageBitmap?, progress: Float) {
+    val side = size.width * .72f
+    val left = (size.width - side) / 2
+    val top = size.height * .17f
+    val scanned = top + side * (progress * 1.15f).coerceAtMost(1f)
+    drawRect(Night, Offset(left, top), Size(side, side), alpha = .8f)
+    clipRect(bottom = scanned) { hologram(cover, left, top, side, .5f * (1f - progress), progress * 6f) }
+    for (i in 1 until 12) drawLine(Cyan, Offset(left, top + i * side / 12), Offset(left + side, top + i * side / 12), 1f, alpha = .2f)
+    drawRect(Cyan, Offset(left, top), Size(side, side), alpha = .5f, style = Stroke(2.dp.toPx()))
+    drawLine(Cyan, Offset(left - side * .08f, scanned), Offset(left + side * 1.08f, scanned), 3.dp.toPx())
+}
+
+/** The cover at the heart of the tunnel, behind the words. */
+private fun DrawScope.heart(cover: ImageBitmap?, energy: Float) {
+    val side = size.width * (.46f + energy * .04f)
+    piece(cover, 0, 0, 1, (size.width - side) / 2, size.height * .5f - side / 2, side, side, .5f)
+}
+
+/** Flying between towers whose walls carry the scanned cover. */
+private fun DrawScope.drone(cover: ImageBitmap?, time: Float) {
+    val w = size.width
+    val h = size.height
+    drawRect(Brush.verticalGradient(listOf(Night, Panel, Color(0xFF230838))))
+    val eye = Offset(w / 2, h * .42f)
+    for (i in -5..5) drawLine(Cyan, eye, Offset(w / 2 + i * w * .36f, h), 2f, alpha = .3f)
+    val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+    val step = 1.1f
+    val travel = (time * .45f) % step
+    for (i in 5 downTo 0) {
+        val near = (.75f + i * step - travel).coerceAtLeast(.3f)
+        val far = near + step * .8f
+        for (side in listOf(-1f, 1f)) {
+            fun at(z: Float, y: Float) = Offset(eye.x + side * w * .5f / z, eye.y + h * y / z)
+            val corners = if (side < 0) listOf(at(near, -.4f), at(far, -.4f), at(far, .45f), at(near, .45f))
+                else listOf(at(far, -.4f), at(near, -.4f), at(near, .45f), at(far, .45f))
+            val path = Path().apply { moveTo(corners[0].x, corners[0].y); corners.drop(1).forEach { lineTo(it.x, it.y) }; close() }
+            drawPath(path, Night)
+            if (cover != null) {
+                val bitmap = cover.asAndroidBitmap()
+                val bw = bitmap.width.toFloat()
+                val bh = bitmap.height.toFloat()
+                val matrix = android.graphics.Matrix()
+                matrix.setPolyToPoly(floatArrayOf(0f, 0f, bw, 0f, bw, bh, 0f, bh), 0,
+                    corners.flatMap { listOf(it.x, it.y) }.toFloatArray(), 0, 4)
+                // Only the nearest walls are in full colour, so the words stay readable.
+                paint.alpha = (220 / (1f + (near - .75f).coerceAtLeast(0f) * 1.4f)).toInt()
+                drawIntoCanvas { it.nativeCanvas.drawBitmap(bitmap, matrix, paint) }
+            }
+            drawPath(path, if (side < 0) Cyan else Pink, style = Stroke(2.dp.toPx()))
+        }
+    }
+    val beam = h * ((time * .4f) % 1f)
+    drawLine(Cyan, Offset(0f, beam), Offset(w * .22f, beam), 3f, alpha = .8f)
+    drawLine(Cyan, Offset(w * .78f, beam), Offset(w, beam), 3f, alpha = .8f)
+}
+
+/** The city from above is a circuit board; its tiles flip in a diagonal wave into one giant cover. */
+private fun DrawScope.circuit(cover: ImageBitmap?, progress: Float, time: Float) {
+    val w = size.width
+    drawRect(Brush.verticalGradient(listOf(Night, Color(0xFF0E0420))))
+    for (i in 0 until 6) {
+        val x = w * (i + .5f) / 6
+        drawLine(Blue, Offset(x, 0f), Offset(x, size.height), 2.dp.toPx(), alpha = .3f)
+        val y = size.height * ((time * .35f + i * .37f) % 1f)
+        drawLine(Frost, Offset(x, y), Offset(x, y + w * .08f), 4.dp.toPx(), alpha = .9f)
+    }
+    val n = 6
+    val tile = w / n
+    val top = size.height * .15f
+    // The whole cover is there at 80 % of the refrain.
+    val done = (progress / .8f).coerceIn(0f, 1f)
+    for (row in 0 until n) for (column in 0 until n) {
+        val flip = ((done * 1.6f - (column + row) / (2f * n - 2f) * .6f) * 1.4f).coerceIn(0f, 1f)
+        val mixed = (row * n + column) * 17 % (n * n)
+        val gap = if (done >= 1f) 0f else tile * .05f
+        val wide = (tile - 2 * gap) * abs(cos(flip * PI.toFloat()))
+        val x = column * tile + (tile - wide) / 2
+        val y = top + row * tile + gap
+        piece(cover, if (flip > .5f) column else mixed % n, if (flip > .5f) row else mixed / n, n, x, y, wide, tile - 2 * gap, if (flip > .5f) 1f else .55f)
+        if (done < 1f) drawRect(if (flip > 0f && flip < 1f) Cyan else Blue, Offset(x, y), Size(wide, tile - 2 * gap), alpha = .8f, style = Stroke(1.5f * density))
+    }
+    if (done >= 1f) drawRect(Pink, Offset(0f, top), Size(w, w), style = Stroke(3.dp.toPx()))
+}
+
+/** The city rebuilds the cover (first 40 %), then the star takes it apart, piece by piece. */
+private fun DrawScope.supernova(cover: ImageBitmap?, progress: Float, time: Float, energy: Float) {
+    val w = size.width
+    val h = size.height
+    drawRect(Brush.verticalGradient(listOf(Night, Color(0xFF28002D))))
+    city(time, energy, 0f)
+    val centre = Offset(w / 2, h * .36f)
+    val burst = ((progress - .5f) / .5f).coerceIn(0f, 1f)
+    drawCircle(Brush.radialGradient(listOf(Pink.copy(alpha = .35f + .4f * burst + energy * .2f), Color.Transparent), centre, w * .8f), w * .8f, centre)
+    for (i in 0 until 40) {
+        val angle = i * .157f + time * .1f
+        val way = Offset(cos(angle), sin(angle))
+        drawLine(if (i % 3 == 0) Cyan else Purple, centre + way * (w * .34f), centre + way * (w * (.5f + (i * .37f % 1f) * .6f)), 2.dp.toPx(), alpha = .35f)
+    }
+    val n = 18
+    val side = w * .7f
+    val tile = side / n
+    val random = Random(5)
+    for (row in 0 until n) for (column in 0 until n) {
+        val u = (column + .5f) / n - .5f
+        val v = (row + .5f) / n - .5f
+        val order = random.nextFloat()
+        val home = centre + Offset(u * side - tile / 2, v * side - tile / 2)
+        val build = ((progress / .4f) * 1.5f - order * .5f).coerceIn(0f, 1f)
+        // The edges leave first.
+        val gone = (burst * 1.6f - (.75f - hypot(u, v) - order * .4f).coerceAtLeast(0f)).coerceIn(0f, 1f)
+        val start = Offset(random.nextFloat() * w, h * (.62f + random.nextFloat() * .2f))
+        val eased = 1f - (1f - build) * (1f - build)
+        val at = start + (home - start) * eased + Offset(u * w * 1.8f * gone * (.4f + order), v * w * 1.8f * gone * (.4f + order) + h * .06f * gone * gone)
+        val shrink = (1f - gone * .6f) * (.4f + .6f * eased)
+        if (gone == 0f && build >= 1f) piece(cover, column, row, n, home.x, home.y, tile, tile)
+        else rotate(gone * (order - .5f) * 260f, at + Offset(tile / 2, tile / 2)) {
+            piece(cover, column, row, n, at.x, at.y, tile * shrink, tile * shrink, 1f - gone * .25f)
+        }
+    }
 }
 
 /** The verse world: moon, traffic, holograms, skyline and floor. */
-private fun DrawScope.cityWorld(time: Float, energy: Float) {
+private fun DrawScope.cityWorld(time: Float, energy: Float, pivot: Float) {
     sky(time, energy)
-    moon(time)
-    holograms(time)
+    translate(left = pivot * size.width * .25f) { moon(time); holograms(time) }
     traffic(time)
-    city(time, energy)
+    city(time, energy, pivot)
     grid(time)
 }
 
@@ -318,14 +511,18 @@ private fun DrawScope.hexagon(center: Offset, radius: Float, degrees: Float, col
 }
 
 /** A virtual skyline standing on the horizon; a few windows blink. */
-private fun DrawScope.city(time: Float, energy: Float) {
+private fun DrawScope.city(time: Float, energy: Float, pivot: Float) {
     val w = size.width
     val horizon = size.height * .72f
     val random = Random(7)
-    var x = 0f
-    while (x < w) {
+    var x = -w * .6f
+    while (x < w * 1.6f) {
         val width = w * (.07f + random.nextFloat() * .08f)
         val height = size.height * (.04f + random.nextFloat() * .13f) * (1f + energy * .06f)
+        // Turning the city: near towers slide more than far ones, and show a side face.
+        val slide = pivot * w * (.3f + random.nextFloat() * .5f)
+        translate(left = slide) {
+        if (pivot != 0f) drawRect(Panel, Offset(if (pivot > 0f) x - width * abs(pivot) else x + width, horizon - height), Size(width * abs(pivot), height))
         drawRect(Night, Offset(x, horizon - height), Size(width, height))
         drawLine(Cyan, Offset(x, horizon - height), Offset(x + width, horizon - height), 2f, alpha = .7f)
         val window = width / 7f
@@ -335,6 +532,7 @@ private fun DrawScope.city(time: Float, energy: Float) {
             if (lit < .3f && y < horizon - window) drawRect(if (lit < .1f) Pink else Blue,
                 Offset(x + window * (1f + column * 2f), y), Size(window, window * .7f),
                 alpha = .3f + .5f * abs(sin(time * .7f + lit * 40f)))
+        }
         }
         x += width + w * .008f
     }
