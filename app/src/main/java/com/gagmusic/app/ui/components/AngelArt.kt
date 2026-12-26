@@ -14,16 +14,18 @@ import kotlin.math.*
 import kotlin.random.Random
 
 internal class AngelArt(val crack: ImageBitmap, val storm: ImageBitmap, val umbrella: ImageBitmap,
-                        val doors: ImageBitmap, val confessional: ImageBitmap, val nave: ImageBitmap)
+                        val doors: ImageBitmap, val confessional: ImageBitmap, val nave: ImageBitmap,
+                        val vault: ImageBitmap, val feather: ImageBitmap)
 
 @Composable
 internal fun rememberAngelArt() = AngelArt(
     ImageBitmap.imageResource(R.drawable.angel_crack), ImageBitmap.imageResource(R.drawable.angel_storm),
     ImageBitmap.imageResource(R.drawable.angel_umbrella), ImageBitmap.imageResource(R.drawable.angel_doors),
-    ImageBitmap.imageResource(R.drawable.angel_confessional), ImageBitmap.imageResource(R.drawable.angel_nave))
+    ImageBitmap.imageResource(R.drawable.angel_confessional), ImageBitmap.imageResource(R.drawable.angel_nave),
+    ImageBitmap.imageResource(R.drawable.angel_vault), ImageBitmap.imageResource(R.drawable.angel_plume))
 
 /** Draws [image] centred on [centre] at the given width, keeping its proportions. */
-private fun DrawScope.art(image: ImageBitmap, centre: Offset, width: Float, alpha: Float = 1f, filter: ColorFilter? = null) {
+internal fun DrawScope.art(image: ImageBitmap, centre: Offset, width: Float, alpha: Float = 1f, filter: ColorFilter? = null) {
     if (alpha <= .01f) return
     val height = width * image.height / image.width
     drawImage(image, dstOffset = IntOffset((centre.x - width / 2).toInt(), (centre.y - height / 2).toInt()),
@@ -31,7 +33,7 @@ private fun DrawScope.art(image: ImageBitmap, centre: Offset, width: Float, alph
 }
 
 /** Chorus, "under the storm": no wings, only the sky, the umbrella, the rain and the lightning. */
-internal fun DrawScope.stormStage(a: AngelArt, time: Float, energy: Float, cover: ImageBitmap?) {
+internal fun DrawScope.stormStage(a: AngelArt, time: Float, energy: Float, cover: ImageBitmap?, fly: Float = 0f) {
     val w = size.width
     val h = size.height
     val zoom = 1.04f + .03f * sin(time * .25f)
@@ -49,8 +51,11 @@ internal fun DrawScope.stormStage(a: AngelArt, time: Float, energy: Float, cover
     }
     if (flash > 0f) drawRect(Color(0xFFFFD6DC).copy(alpha = flash))
     rain(time, 90, .35f)
-    rotate(sin(time * 1.1f) * 3f, Offset(w / 2, h * .42f)) {
+    val gone = ((fly - .3f) / .7f).coerceIn(0f, 1f).let { it * it }
+    translate(w * .75f * gone, -h * .5f * gone) {
+    rotate(sin(time * 1.1f) * 3f - 55f * gone, Offset(w / 2, h * .42f)) {
         coverUmbrella(a.umbrella, cover, Offset(w / 2, h * .32f + sin(time * 1.7f) * h * .006f - energy * h * .008f), w * .96f)
+    }
     }
     drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .6f)), startY = h * .45f, endY = h))
     rain(time, 45, .55f)
@@ -107,7 +112,7 @@ private fun DrawScope.coverUmbrella(umbrella: ImageBitmap, cover: ImageBitmap?, 
 }
 
 /** Fills [area] with the middle of [image], without stretching it. */
-private fun DrawScope.cropped(image: ImageBitmap, area: Rect, alpha: Float = 1f) {
+internal fun DrawScope.cropped(image: ImageBitmap, area: Rect, alpha: Float = 1f) {
     val scale = maxOf(area.width / image.width, area.height / image.height)
     val w = (area.width / scale).toInt().coerceIn(1, image.width)
     val h = (area.height / scale).toInt().coerceIn(1, image.height)
@@ -139,6 +144,20 @@ internal fun DrawScope.verseStage(a: AngelArt, verse: Int, progress: Float, time
                     close()
                 }
                 clipPath(arch) { cropped(cover, Rect(at(277f, 332f), at(1173f, 884f))) }
+            }
+            val cracks = ((progress - .55f) / .45f).coerceIn(0f, 1f)
+            val random = Random(7)
+            repeat(7) { branch ->
+                var x = 724f
+                var y = 1200f + branch * 150f
+                val side = if (branch % 2 == 0) -1f else 1f
+                repeat((10 * cracks).toInt()) {
+                    val nx = x + side * (10f + 24f * random.nextFloat())
+                    val ny = y - 34f + 58f * random.nextFloat()
+                    drawLine(Color(0xFFFFCD82), at(x, y), at(nx, ny), strokeWidth = 4f * unit)
+                    x = nx
+                    y = ny
+                }
             }
             val grow = ((progress - .6f) / .4f).coerceIn(0f, 1f)
             drawLine(Color(0xFFFFB45A).copy(alpha = .35f + .4f * grow), at(724f, 1005f), at(724f, 2340f), strokeWidth = (8f + 26f * grow) * unit)

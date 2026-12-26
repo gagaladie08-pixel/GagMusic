@@ -79,6 +79,18 @@ internal fun SignatureScene(velvet: Boolean, title: String, artist: String, line
             value = ((result as? SuccessResult)?.drawable as? BitmapDrawable)?.bitmap?.asImageBitmap()
         }
     }
+    // Where we are in the song: intro, bridge, last chorus or outro.
+    val heard = active.coerceIn(0, maxOf(lines.lastIndex, 0))
+    val refrains = androidx.compose.runtime.remember(lines) { List(lines.size) { isChorus(lines, it) } }
+    val firstAt = lines.firstOrNull()?.timeMs ?: 0L
+    val songEnd = lines.lastOrNull()?.let { it.endMs ?: (it.timeMs + 4000L) } ?: 0L
+    val intro = !velvet && lines.isNotEmpty() && now < firstAt
+    val outro = !velvet && lines.isNotEmpty() && now > songEnd + 1000L
+    var block = heard
+    while (block > 0 && block <= refrains.lastIndex && refrains[block - 1]) block--
+    val finale = !velvet && chorus && (heard..refrains.lastIndex).all { refrains[it] }
+    val finaleFrom = lines.getOrNull(block)?.timeMs ?: 0L
+    val finaleProgress = if (finale && effects) ((now - finaleFrom).toFloat() / maxOf(songEnd - finaleFrom, 1L)).coerceIn(0f, 1f) else 0f
     // Bad Angel: the screen starts opening 2 s before a chorus.
     val upcoming = (active + 1 until lines.size).firstOrNull { lines[it].text.isNotBlank() }
     val opening = if (velvet || !effects || chorus || upcoming == null || !isChorus(lines, upcoming)) 0f
@@ -94,6 +106,8 @@ internal fun SignatureScene(velvet: Boolean, title: String, artist: String, line
     val from = lines.getOrNull(verseStart)?.timeMs ?: 0L
     val verseUntil = lines.getOrNull(verseEnd + 1)?.timeMs ?: ((lines.getOrNull(verseEnd)?.timeMs ?: 0L) + 4000L)
     val progress = ((now - from).toFloat() / maxOf(verseUntil - from, 1L)).coerceIn(0f, 1f)
+    val bridge = !velvet && !chorus && verse >= 3 && verseEnd < refrains.lastIndex &&
+        (verseEnd + 1..refrains.lastIndex).all { refrains[it] }
     androidx.compose.runtime.DisposableEffect(velvet) {
         angelImmersive = true
         onDispose { angelImmersive = false }
@@ -102,7 +116,13 @@ internal fun SignatureScene(velvet: Boolean, title: String, artist: String, line
         Canvas(Modifier.fillMaxSize()) {
             when {
                 velvet -> velvetStage(stage!!, chorus, section, time, energy)
-                chorus -> stormStage(art!!, time, energy, cover)
+                intro -> introStage(art!!, if (effects) (now.toFloat() / maxOf(firstAt, 1L)).coerceIn(0f, 1f) else 1f, cover)
+                outro -> outroStage(art!!, if (effects) ((now - songEnd - 1000L) / 6000f).coerceIn(0f, 1f) else 0f, time, cover)
+                chorus -> {
+                    stormStage(art!!, time, energy, cover, finaleProgress)
+                    if (finale && effects) embers(time)
+                }
+                bridge -> vaultStage(art!!, progress, time, cover)
                 opening > 0f -> splitStage(art!!, opening, energy, verse, progress, time, cover)
                 else -> verseStage(art!!, verse, progress, time, cover)
             }
@@ -115,11 +135,11 @@ internal fun SignatureScene(velvet: Boolean, title: String, artist: String, line
                 modifier = Modifier.titleMarquee().testTag("immersive_title"))
             Text(artist, style = MaterialTheme.typography.bodySmall, color = if (velvet) Gold else Color(0xFFFF9DB4), maxLines = 1)
         }
-        if (line == null || line.text.isBlank()) return@Box
+        if (intro || outro || line == null || line.text.isBlank()) return@Box
         val words = Regex("\\S+").findAll(line.text).toList()
         val span = ((nextAt - line.timeMs) * .7f).coerceIn(300f, 4000f)
         val base = if (velvet) when { line.text.length <= 18 -> 48; line.text.length <= 32 -> 38; line.text.length <= 50 -> 30; else -> 25 }
-            else (if (words.size <= 5) (if (velvet) 50 else 66) else if (words.size <= 11) (if (velvet) 38 else 50) else (if (velvet) 29 else 38)) + if (chorus) 4 else 0
+            else (if (words.size <= 5) (if (velvet) 50 else 66) else if (words.size <= 11) (if (velvet) 38 else 50) else (if (velvet) 29 else 38)) + if (finale) 14 else if (chorus) 4 else 0
         FlowRow(Modifier.align(if (velvet) Alignment.Center else androidx.compose.ui.BiasAlignment(0f, if (velvet) 0f else .55f)).fillMaxWidth().padding(horizontal = if (velvet) 52.dp else 18.dp)
             .background(Brush.radialGradient(listOf(Color.Black.copy(alpha = if (velvet) 0f else .6f), Color.Transparent)))
             .padding(vertical = 40.dp).graphicsLayer {
@@ -137,7 +157,10 @@ internal fun SignatureScene(velvet: Boolean, title: String, artist: String, line
                 val color = when {
                     velvet -> if (chorus) { if (singing) Color.White else Gold } else { if (singing) Gold else Cream }
                     chorus -> if (index % 2 == 0) Red else Color.White
-                    else -> Color.White
+                    // Flame words in the nave: ash, then fire, then gold turning to embers.
+                    verse >= 2 && !bridge -> if (now < start) Color(0xFF8A827C) else if (singing) Color(0xFFFF9A2E)
+                        else lerp(Color(0xFFE2BC50), Color(0xFFD9401E), progress)
+                    else -> if (singing) Color(0xFFE2BC50) else Color(0xFFFFF8E7)
                 }
                 // Velvet chorus: the marquee lights the word letter by letter.
                 val lit = if (velvet && chorus && effects) (((now - start) / 60).toInt()).coerceIn(0, word.value.length) else word.value.length
@@ -165,6 +188,13 @@ internal fun SignatureScene(velvet: Boolean, title: String, artist: String, line
                                 scaleX = 1f + sin(t * PI.toFloat()) * .25f + if (singing) energy * .1f else 0f
                                 scaleY = scaleX
                                 translationX = sin(time * 40f + index) * energy * 6f
+                            }
+                            bridge -> {
+                                // Each word falls with the rain once it has been sung.
+                                val drop = ((now - end - 300L) / 900f).coerceIn(0f, 1f)
+                                translationY = drop * drop * 500f
+                                rotationZ = drop * ((index % 3) - 1) * 35f
+                                alpha = (.55f + .45f * t) * (1f - drop)
                             }
                             else -> { scaleX = 1f + sin(t * PI.toFloat()) * .15f; scaleY = scaleX }
                         }
