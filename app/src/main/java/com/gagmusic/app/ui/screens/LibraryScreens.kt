@@ -52,6 +52,7 @@ fun TrackListScreen(
      * arbitrary in the library. The caller knows which screen it is; the component does not.
      */
     screenKey: String = ListScreenKeys.LIBRARY,
+    below: @Composable (Track) -> Unit = {},
 ) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("gagmusic_lists", 0) }
@@ -153,6 +154,7 @@ fun TrackListScreen(
                 onPlay = { vm.play(playQueue, track, sourcePlaylist = sourcePlaylist) }, onFavorite = { vm.favorite(track) },
                 onMenu = { actions.menu(track) }, onNext = { vm.next(listOf(track)) }, onInfo = { actions.info(track) },
                 selected = track.id in selected, selecting = selected.isNotEmpty(), onSelect = { select(track) })
+            below(track)
         }
         item { Spacer(Modifier.height(24.dp)) }
     }
