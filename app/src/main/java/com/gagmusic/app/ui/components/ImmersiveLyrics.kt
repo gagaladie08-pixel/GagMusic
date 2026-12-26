@@ -58,7 +58,7 @@ internal fun ImmersiveLyrics(title: String, artist: String, lines: List<LyricLin
     val accent = if (spec.id == "villain") Blood else spec.primary
     val line = lines.getOrNull(active)
     if (spec.id == "velvet" || spec.id == "angel") {
-        SignatureScene(spec.id == "velvet", title, artist, lines, active, now, onReveal)
+        SignatureScene(spec.id == "velvet", title, artist, lines, active, now, onReveal, artwork)
         return
     }
     if (spec.id == "solara") {
