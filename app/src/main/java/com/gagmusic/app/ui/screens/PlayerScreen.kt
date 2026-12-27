@@ -425,8 +425,8 @@ internal fun PlayerHeader(track: Track, lyricsPage: Boolean, compact: Boolean, o
 
 @Composable
 internal fun PlayerCoverPage(track: Track, controls: Boolean, compact: Boolean, lyrics: LyricWindow, loading: Boolean,
-                             favorite: Boolean, actions: Boolean = true, onReveal: () -> Unit, onFavorite: () -> Unit, onAdd: () -> Unit,
-                             onLyrics: () -> Unit, onEditLyrics: () -> Unit) {
+                             favorite: Boolean, onReveal: () -> Unit, onFavorite: () -> Unit, onAdd: () -> Unit,
+                             onLyrics: () -> Unit, onEditLyrics: () -> Unit, actions: Boolean = true) {
     val t = LocalUniverse.current
     BoxWithConstraints(Modifier.fillMaxSize().testTag("player_cover_page").clickable(onClick = onReveal)) {
         // The lyric window is the centre of the screen, as asked: the cover sits above it and
