@@ -68,8 +68,8 @@ class PartyViewModelTest {
         override fun startPlaying(toLocalMs: (Long) -> Long?) { clock = toLocalMs }
         override fun play(packet: AudioPacket) { played += packet }
         override fun stop() { stops++ }
-        var muted = false
-        override fun setMuted(muted: Boolean) { this.muted = muted }
+        var silent = false
+        override fun setMuted(muted: Boolean) { silent = muted }
     }
 
     private fun entry(role: PartyRole) = PartyEntry("ABC23", "me", if (role == PartyRole.HOST) listOf(host) else listOf(host, guest))
@@ -110,7 +110,7 @@ class PartyViewModelTest {
         val vm = viewModel(link, audio)
         vm.joinNow("ABC23", "Bob")
         vm.toggleGuestPause()
-        assertEquals(true, audio.muted)
+        assertEquals(true, audio.silent)
         assertEquals(true, vm.guestPaused.value)
         assertTrue(link.playbacks.isEmpty())
         vm.leave()
