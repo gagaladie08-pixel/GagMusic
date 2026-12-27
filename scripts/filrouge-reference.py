@@ -9,16 +9,21 @@ TEXTS = [
     "passage: Desde que te fuiste no puedo dormir, ¡corazón!",
     "title: none | text: L'été s'achève... 100% déçu (œuvre) 🎵",
 ]
-REPOS = {"E5_SMALL": "Xenova/multilingual-e5-small", "GEMMA": "onnx-community/embeddinggemma-300m-ONNX"}
+REPOS = {
+    "E5_SMALL": ("Xenova/multilingual-e5-small", "761b726dd34fb83930e26aab4e9ac3899aa1fa78"),
+    "GEMMA": ("onnx-community/embeddinggemma-300m-ONNX", "5090578d9565bb06545b4552f76e6bc2c93e4a66"),
+}
 
 out = {"texts": TEXTS}
-for name, repo in REPOS.items():
-    info = json.load(urllib.request.urlopen(f"https://huggingface.co/api/models/{repo}?blobs=true"))
+for name, (repo, revision) in REPOS.items():
+    info = json.load(urllib.request.urlopen(f"https://huggingface.co/api/models/{repo}/revision/{revision}?blobs=true"))
     print(name, "revision", info["sha"])
     for file in info["siblings"]:
         if file["rfilename"] in ("tokenizer.json", "onnx/model_quantized.onnx", "onnx/model_quantized.onnx_data"):
             print(" ", file["rfilename"], file.get("size"))
-    path, _ = urllib.request.urlretrieve(f"https://huggingface.co/{repo}/resolve/main/tokenizer.json")
+    path, _ = urllib.request.urlretrieve(f"https://huggingface.co/{repo}/resolve/{revision}/tokenizer.json")
     tokenizer = Tokenizer.from_file(path)
     out[name] = [tokenizer.encode(text).ids for text in TEXTS]
-pathlib.Path("app/src/androidTest/assets/filrouge_ids.json").write_text(json.dumps(out, ensure_ascii=False))
+target = pathlib.Path("app/src/androidTest/assets/filrouge_ids.json")
+target.parent.mkdir(parents=True, exist_ok=True)
+target.write_text(json.dumps(out, ensure_ascii=False))

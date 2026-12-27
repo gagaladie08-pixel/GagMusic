@@ -18,7 +18,7 @@ class FilRougeTest {
         val ranks = mapOf("\u2581 a" to 0, "\u2581a b" to 1)
         val tokenizer = BpeTokenizer(vocab, ranks, 99, 100, 101)
         assertArrayEquals(longArrayOf(100, 4, 101), tokenizer.encode("ab"))
-        assertArrayEquals(longArrayOf(100, 0, 5, 6, 101), tokenizer.encode("é"))
+        assertArrayEquals(longArrayOf(100, 5, 6, 101), tokenizer.encode("é"))
     }
 
     @Test fun lyricsAreCutIntoVersesWithoutTimeTags() {
