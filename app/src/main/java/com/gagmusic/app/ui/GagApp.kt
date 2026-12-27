@@ -101,6 +101,7 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
     var playerMenu by remember { mutableStateOf(false) }
     var syncing by remember { mutableStateOf(false) }
     var equalizing by rememberSaveable { mutableStateOf(false) }
+    var filRougeSeed by rememberSaveable { mutableStateOf<String?>(null) }
     var artistChoiceTrack by remember { mutableStateOf<Track?>(null) }
     var creditEditor by remember { mutableStateOf<Track?>(null) }
     var infoTrack by remember { mutableStateOf<Track?>(null) }
@@ -277,11 +278,13 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                             onApi = { routeParent = "settings"; route = "api" },
                             onAmbient = { routeParent = "settings"; route = "ambient" },
                             onDiagnostic = { routeParent = "settings"; route = "diagnostic" },
+                            onFilRouge = { routeParent = "settings"; route = "filrouge" },
                             artistSplit = artistSplit,
                             onArtistSplit = { choice ->
                                 artistSplit = choice
                                 splitPrefs.edit().putString("artist_split", choice.name).apply()
                             })
+                        "filrouge" -> com.gagmusic.app.ui.screens.FilRougeScreen(playable, vm, filRougeSeed, { filRougeSeed = null }, onRequestNotifications, ::goBack)
                         "api" -> ApiSettingsScreen(vm, ::goBack)
                         "ambient" -> com.gagmusic.app.ui.screens.AmbientSettingsScreen(
                             vm.ambient, ::goBack,
@@ -394,7 +397,7 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
             SnackbarHost(undoHost, Modifier.align(Alignment.BottomCenter))
             }
         }
-        menuTrack?.let { track -> TrackMenu(track, tab == 4 && playlistId != null, vm, { menuTrack = null }, { infoTrack = track }, { addTracks = listOf(track) }, { val matches = artists.filter { group -> group.tracks.any { it.id == track.id } }; if (matches.size == 1) openArtist(matches.single().id) else artistChoiceTrack = track }, { openAlbum(albums.firstOrNull { it.containsTrack(track.id) }?.id ?: track.albumKey) }, { deleteTracks = listOf(track) }, { playlistId?.let { removeTrack = it to track.id } }, onOnlineLyrics = { enrichment = EnrichmentRequest(EnrichmentMode.LYRICS, track) }, onCatalog = { enrichment = EnrichmentRequest(EnrichmentMode.CATALOG, track) }, onCover = { enrichment = EnrichmentRequest(EnrichmentMode.COVERS, track) },
+        menuTrack?.let { track -> TrackMenu(track, tab == 4 && playlistId != null, vm, { menuTrack = null }, { infoTrack = track }, { addTracks = listOf(track) }, { val matches = artists.filter { group -> group.tracks.any { it.id == track.id } }; if (matches.size == 1) openArtist(matches.single().id) else artistChoiceTrack = track }, { openAlbum(albums.firstOrNull { it.containsTrack(track.id) }?.id ?: track.albumKey) }, { deleteTracks = listOf(track) }, { playlistId?.let { removeTrack = it to track.id } }, onOnlineLyrics = { enrichment = EnrichmentRequest(EnrichmentMode.LYRICS, track) }, onFilRouge = { filRougeSeed = track.id; routeParent = ""; route = "filrouge"; presentation = presentation.dismiss() }, onCatalog = { enrichment = EnrichmentRequest(EnrichmentMode.CATALOG, track) }, onCover = { enrichment = EnrichmentRequest(EnrichmentMode.COVERS, track) },
             hasLyrics = lyricsFor(track.id).original.isNotBlank(), onTranslateLyrics = { enrichment = EnrichmentRequest(EnrichmentMode.TRANSLATE, track) },
             onEditLyrics = { editingLyrics = track }, onLyricsInfo = { lyricsInfo = track }, onCorrectArtists = { creditEditor = track },
             removable = data.playlists.find { it.id == playlistId }?.isSmart != true) }
@@ -403,7 +406,7 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
             onOpen = { artistChoiceTrack = null; openArtist(it) }, onCorrect = { artistChoiceTrack = null; creditEditor = track },
             onDismiss = { artistChoiceTrack = null }) }
         creditEditor?.let { track -> ArtistCreditsDialog(track, data.catalog, vm) { creditEditor = null } }
-        infoTrack?.let { TrackInfoDialog(it, lyricsFor(it.id).originalSource, { lyricsInfo = it; infoTrack = null }) { infoTrack = null } }
+        infoTrack?.let { TrackInfoDialog(it, lyricsFor(it.id).originalSource, { lyricsInfo = it; infoTrack = null }, hasLyrics = lyricsFor(it.id).original.isNotBlank()) { infoTrack = null } }
         val now = current
         if (playerMenu && now != null) {
             val groups = artists.filter { group -> group.tracks.any { it.id == now.id } }

@@ -31,7 +31,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun TrackMenu(track: Track, inPlaylist: Boolean, vm: MainViewModel, onDismiss: () -> Unit, onInfo: () -> Unit, onAdd: () -> Unit, onArtist: () -> Unit, onAlbum: () -> Unit, onDelete: () -> Unit, onRemove: () -> Unit, onOnlineLyrics: () -> Unit, onCatalog: () -> Unit, onCover: () -> Unit, hasLyrics: Boolean, onTranslateLyrics: () -> Unit, onEditLyrics: () -> Unit, onLyricsInfo: () -> Unit, onCorrectArtists: () -> Unit = {}, removable: Boolean = true) {
+fun TrackMenu(track: Track, inPlaylist: Boolean, vm: MainViewModel, onDismiss: () -> Unit, onInfo: () -> Unit, onAdd: () -> Unit, onArtist: () -> Unit, onAlbum: () -> Unit, onDelete: () -> Unit, onRemove: () -> Unit, onOnlineLyrics: () -> Unit, onCatalog: () -> Unit, onCover: () -> Unit, hasLyrics: Boolean, onTranslateLyrics: () -> Unit, onEditLyrics: () -> Unit, onLyricsInfo: () -> Unit, onCorrectArtists: () -> Unit = {}, removable: Boolean = true, onFilRouge: () -> Unit = {}) {
     val context = LocalContext.current
     ModalBottomSheet(onDismissRequest = onDismiss) {
         LazyColumn(Modifier.fillMaxHeight(.78f).testTag("track_menu"), contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -51,6 +51,7 @@ fun TrackMenu(track: Track, inPlaylist: Boolean, vm: MainViewModel, onDismiss: (
                 item { MenuRow(
                     MenuAction("Traduire", Icons.Outlined.Translate, tag = "menu_translate_lyrics", enabled = hasLyrics) { onDismiss(); onTranslateLyrics() },
                     MenuAction("Source et synchro", Icons.Outlined.Sync, tag = "menu_lyrics_info") { onDismiss(); onLyricsInfo() }) }
+                item { MenuRow(MenuAction("Tirer un Fil Rouge", Icons.Outlined.Timeline, tag = "menu_fil_rouge", enabled = hasLyrics) { onDismiss(); onFilRouge() }) }
                 item { MenuTitle("Aller à") }
                 item { MenuRow(*listOfNotNull(
                     if (track.shownAlbum.isNotEmpty()) MenuAction("L’album", Icons.Outlined.Album) { onDismiss(); onAlbum() } else null,
@@ -129,11 +130,15 @@ fun LyricsDetailsDialog(track: Track, lyrics: SavedLyrics, automatic: AutoLyricS
 }
 
 @Composable
-fun TrackInfoDialog(track: Track, lyricsSource: String = "", onLyrics: (() -> Unit)? = null, onDismiss: () -> Unit) {
+fun TrackInfoDialog(track: Track, lyricsSource: String = "", onLyrics: (() -> Unit)? = null, hasLyrics: Boolean = true, onDismiss: () -> Unit) {
     AlertDialog(onDismissRequest = onDismiss, title = { Text("Informations du morceau") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             Artwork(track.artwork, track.title, Modifier.size(92.dp))
             Spacer(Modifier.height(16.dp))
+            if (!hasLyrics) {
+                Text("Fil Rouge : sans paroles, ce morceau est exclu des fils.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(10.dp))
+            }
             if (onLyrics != null) {
                 Text("Source des paroles", style = MaterialTheme.typography.labelMedium)
                 Text(lyricsSource.lineSequence().firstOrNull().orEmpty().ifBlank { "Aucune" }, style = MaterialTheme.typography.bodyMedium)
