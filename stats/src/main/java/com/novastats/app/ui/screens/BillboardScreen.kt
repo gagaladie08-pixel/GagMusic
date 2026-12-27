@@ -112,6 +112,9 @@ fun BillboardScreen(vm: BillboardViewModel = viewModel()) {
 
     var searching by remember { mutableStateOf(false) }
 
+    val voiceOver = rememberVoiceOver()
+    // La voix s'arrête si on change de classement ou de période.
+    LaunchedEffect(state.chart, state.period, state.anchor) { voiceOver.stop() }
     val rows = state.filtered
     val limit = state.limit
     val unit = BillboardDates.unitLabel(state.period, 2)
@@ -208,6 +211,9 @@ fun BillboardScreen(vm: BillboardViewModel = viewModel()) {
                 if (state.hasAnyData) SummaryBanner(state)
                 // 4. Carte « #1 de la période » : la pochette du #1 en fond, titre, artiste, écoutes, règne
                 state.summary.numberOne?.let { one -> if (state.items.isNotEmpty()) NumberOneCard(one, state) { vm.openHistory(one) } }
+                if (state.chart == Chart.HOT_100 && state.period == Period.WEEKLY && state.isCurrent && state.items.isNotEmpty()) {
+                    VoiceOverButton(voiceOver, state.items)
+                }
                 // 5. Histoires hebdo, mensuelles et bilan des changements du Global cumulatif.
                 if (state.period == Period.WEEKLY || state.period == Period.MONTHLY || state.period == Period.GLOBAL) {
                     val stories = remember(state.items, state.summary, state.chart, state.period) { buildStories(state) }
