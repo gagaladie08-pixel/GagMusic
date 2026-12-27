@@ -68,6 +68,8 @@ class PartyViewModelTest {
         override fun startPlaying(toLocalMs: (Long) -> Long?) { clock = toLocalMs }
         override fun play(packet: AudioPacket) { played += packet }
         override fun stop() { stops++ }
+        var muted = false
+        override fun setMuted(muted: Boolean) { this.muted = muted }
     }
 
     private fun entry(role: PartyRole) = PartyEntry("ABC23", "me", if (role == PartyRole.HOST) listOf(host) else listOf(host, guest))
@@ -94,6 +96,25 @@ class PartyViewModelTest {
         vm.leave()
         vm.joinNow("abc23", "Awa")
         assertEquals(PartyMessage.UNREACHABLE, vm.state.value.message)
+    }
+
+    @Test fun onlyAGuestPausesAndOnlyForItself() = runBlocking {
+        val hostAudio = FakeAudio()
+        val hosting = viewModel(transport(), hostAudio)
+        hosting.createNow("Awa")
+        hosting.toggleGuestPause()
+        assertEquals(false, hosting.guestPaused.value)
+
+        val link = transport()
+        val audio = FakeAudio()
+        val vm = viewModel(link, audio)
+        vm.joinNow("ABC23", "Bob")
+        vm.toggleGuestPause()
+        assertEquals(true, audio.muted)
+        assertEquals(true, vm.guestPaused.value)
+        assertTrue(link.playbacks.isEmpty())
+        vm.leave()
+        assertEquals(false, vm.guestPaused.value)
     }
 
     @Test fun aSecondCreateKeepsTheSameSession() = runBlocking {

@@ -126,6 +126,8 @@ interface PartyAudio {
     fun startPlaying(toLocalMs: (Long) -> Long?)
     fun play(packet: AudioPacket)
     fun stop()
+    /** A guest's own pause: the stream goes on silently, so resuming is instantly back in step. */
+    fun setMuted(muted: Boolean) = Unit
 }
 
 object NoPartyAudio : PartyAudio {

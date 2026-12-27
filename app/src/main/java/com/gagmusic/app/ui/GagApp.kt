@@ -193,6 +193,15 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
             partyVm.publishPlayback(PlaybackInfo(livePlayback.playing, livePlayback.position, livePlayback.duration))
         }
     }
+    // A live Listening Party takes the whole screen, like the full player.
+    val partyFull = tab == 5 && route.isEmpty() && !ententeShown && !playerOpen && partyState.session != null && partyState.live
+    val partyScreen: @Composable (Modifier) -> Unit = { modifier ->
+        PartyScreen(partyVm, HostPlayer(
+            playback, current, partyLyrics, vm::toggle, vm::previous, vm::forward, vm::seek,
+            automatic = automatic, onRepeat = vm::cycleRepeat, onRepeatTimes = vm::setRepeatTimes,
+            queueSheet = { sheetSnackbar, sheetScope, close -> com.gagmusic.app.ui.screens.PlayerQueueSheet(vm, playback, playable, sheetSnackbar, sheetScope, close) },
+        ), modifier, onMinimize = { tab = 1 })
+    }
     // The Stats home shows exactly what the mini player shows.
     val loaded = playable.firstOrNull { it.id == playback.currentId }
     LaunchedEffect(loaded, playback.playing, playback.position, playback.duration) {
@@ -205,7 +214,7 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
         androidx.compose.runtime.CompositionLocalProvider(com.gagmusic.app.ui.components.LocalStatsInsights provides insights) {
         Box(Modifier.fillMaxSize().testTag("app_window")) {
             UniverseBackdrop(novaAmbience = true)
-            Scaffold(modifier = if (playerOpen && current != null) Modifier.clearAndSetSemantics {} else Modifier,
+            Scaffold(modifier = if (partyFull || (playerOpen && current != null)) Modifier.clearAndSetSemantics {} else Modifier,
                 containerColor = Color.Transparent, snackbarHost = { SnackbarHost(snackbar) }, topBar = {
                 // On the Stats tab its own header (GagStats) is the only one.
                 if (!(tab == mainTabs.lastIndex && route.isEmpty())) com.novastats.app.ui.navigation.BrandBar(title = "GAGMUSIC") {
@@ -344,7 +353,7 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                                             }
                                         }
                                         if (ententeShown) com.gagmusic.app.ui.screens.EntenteScreen(ententeVm, Modifier.weight(1f))
-                                        else PartyScreen(partyVm, HostPlayer(playback, current, partyLyrics, vm::toggle, vm::previous, vm::forward, vm::seek), Modifier.weight(1f))
+                                        else if (!partyFull) partyScreen(Modifier.weight(1f))
                                     }
                                     7 -> NovaStatsTheme(theme = if (settings.selected == "custom") com.gagmusic.app.ui.theme.ThemeLink.novaTheme(settings.universe) else NovaThemes.byId(statsThemeId)) { NovaApp() }
                                     else -> EmptyState("YouTube", "Cet onglet reste à concevoir ensemble. Aucun service YouTube ni téléchargement n’est activé dans cette version.", Icons.Outlined.OndemandVideo, Modifier.fillMaxSize())
@@ -356,6 +365,7 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                     }
                 }
             }
+            if (partyFull) ThemeFxHost(Modifier.fillMaxSize(), active = settings.effects) { partyScreen(Modifier.fillMaxSize()) }
             // Same activity window and real measured viewport as the application. A second
             // edge-to-edge Dialog can report a different height/inset set on some devices.
             if (playerOpen && current != null) ThemeFxHost(Modifier.fillMaxSize(), active = settings.effects) { FullPlayer(current, data, playable, vm, lyricsFor(current.id), automatic,

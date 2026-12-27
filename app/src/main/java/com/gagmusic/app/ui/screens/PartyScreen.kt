@@ -1,9 +1,17 @@
 package com.gagmusic.app.ui.screens
 
-import android.graphics.BitmapFactory
 import android.os.SystemClock
+import java.io.File
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
+import com.gagmusic.app.ui.components.PlayerTransport
+import com.gagmusic.app.enrichment.AutoLyricState
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -21,8 +29,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
@@ -36,8 +42,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gagmusic.app.PartyViewModel
 import com.gagmusic.app.PlaybackUi
-import com.gagmusic.app.data.LrcParser
-import com.gagmusic.app.data.LyricTiming
 import com.gagmusic.app.data.PARTY_CODE_LENGTH
 import com.gagmusic.app.data.PARTY_MAX_MEMBERS
 import com.gagmusic.app.data.PARTY_MAX_PASSWORD
@@ -53,18 +57,15 @@ import com.gagmusic.app.data.SavedLyrics
 import com.gagmusic.app.data.Track
 import com.gagmusic.app.ui.components.Artwork
 import com.gagmusic.app.ui.components.GagCard
-import com.gagmusic.app.ui.components.LyricsWindowView
 import com.gagmusic.app.ui.components.Notice
 import com.gagmusic.app.ui.components.PageTitle
-import com.gagmusic.app.ui.components.lyricWindow
 import com.gagmusic.app.ui.rememberKeptListState
 import com.gagmusic.app.ui.theme.LocalUniverse
-import com.gagmusic.app.ui.theme.universeShape
 import kotlinx.coroutines.delay
 
 /**
- * What the host's own player offers to the party screen: the song, its lyrics and the four commands.
- * Guests never use it; they see what the relay sends them.
+ * What the host's own player offers to the party screen. Guests never use it; they see what the relay
+ * sends them.
  */
 class HostPlayer(
     val playback: PlaybackUi,
@@ -74,16 +75,20 @@ class HostPlayer(
     val onPrevious: () -> Unit,
     val onNext: () -> Unit,
     val onSeek: (Long) -> Unit,
+    val automatic: AutoLyricState = AutoLyricState(),
+    val onRepeat: () -> Unit = {},
+    val onRepeatTimes: (Int) -> Unit = {},
+    val queueSheet: @Composable (SnackbarHostState, CoroutineScope, () -> Unit) -> Unit = { _, _, _ -> },
 )
 
 @Composable
-fun PartyScreen(vm: PartyViewModel, host: HostPlayer, modifier: Modifier = Modifier) {
+fun PartyScreen(vm: PartyViewModel, host: HostPlayer, modifier: Modifier = Modifier, onMinimize: () -> Unit = {}) {
     val state by vm.state.collectAsStateWithLifecycle()
     val session = state.session
     when {
         session == null -> EntryScreen(vm, state, host, modifier)
         !state.live -> LobbyScreen(vm, session, modifier)
-        else -> SessionScreen(vm, session, host, modifier)
+        else -> SessionScreen(vm, session, host, modifier, onMinimize)
     }
 }
 
@@ -117,14 +122,15 @@ private fun LobbyScreen(vm: PartyViewModel, session: PartySession, modifier: Mod
 }
 
 /**
- * The player of a session: members on top, cover and lyrics in the middle, commands at the bottom.
- * The host drives its own player; a guest sees the same screen without the commands, shifted by the same
- * delay as the sound so that the picture never runs ahead of the music.
+ * A live session on the real player's stage: members on top, then the same cover, lyrics, animations and
+ * immersive mode as the player. The host drives its own player; a guest sees the host's song, shifted by
+ * the same delay as the sound, and may pause it for itself only.
  */
 @Composable
-private fun SessionScreen(vm: PartyViewModel, session: PartySession, host: HostPlayer, modifier: Modifier) {
+private fun SessionScreen(vm: PartyViewModel, session: PartySession, host: HostPlayer, modifier: Modifier, onMinimize: () -> Unit) {
     val isHost = session.role == PartyRole.HOST
     val guest by vm.guestNow.collectAsStateWithLifecycle()
+    val paused by vm.guestPaused.collectAsStateWithLifecycle()
     var clock by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     LaunchedEffect(isHost, guest.playing) {
         while (!isHost && guest.playing) {
@@ -132,49 +138,87 @@ private fun SessionScreen(vm: PartyViewModel, session: PartySession, host: HostP
             delay(250)
         }
     }
-    val title = if (isHost) host.track?.title.orEmpty() else guest.track?.title.orEmpty()
-    val artist = if (isHost) host.track?.artist.orEmpty() else guest.track?.artist.orEmpty()
-    val duration = if (isHost) host.playback.duration else guest.durationMs
-    val position = if (isHost) host.playback.position else guest.positionAt(clock)
-    val playing = if (isHost) host.playback.playing else guest.playing
-    val lyricsText = if (isHost) host.lyrics.original else guest.track?.lyrics.orEmpty()
-    val timing = if (isHost) host.lyrics.originalTiming else guest.track?.timing.orEmpty()
-    val lines = remember(lyricsText, timing) { LyricTiming.decode(lyricsText, timing) }
-    val window = lyricWindow(lines, LrcParser.activeIndex(lines, position))
+    // While the guest is paused, its picture stays where it stopped.
+    val frozenAt = remember(paused, guest.track?.id) { guest.positionAt(SystemClock.elapsedRealtime()) }
+
+    val context = LocalContext.current
+    val cover = guest.track?.cover
+    val coverUri by produceState("", cover) {
+        value = if (isHost || cover == null) "" else withContext(Dispatchers.IO) {
+            runCatching { File(context.cacheDir, "party-cover-${cover.contentHashCode()}.jpg").apply { writeBytes(cover) }.toURI().toString() }.getOrDefault("")
+        }
+    }
+    val guestTrack = guest.track?.let {
+        Track(id = it.id, title = it.title, artist = it.artist, album = "", albumId = 0, albumArtist = "", durationMs = it.durationMs,
+            dateAdded = 0, year = 0, number = 0, fileName = "", size = 0, mimeType = "", displayCover = coverUri)
+    }
+    val track = if (isHost) host.track else guestTrack
+    val playback = if (isHost) host.playback else PlaybackUi(
+        connected = true, currentId = track?.id, playing = guest.playing && !paused,
+        position = if (paused) frozenAt else guest.positionAt(clock), duration = guest.durationMs,
+    )
+    val lyrics = if (isHost) host.lyrics else SavedLyrics(original = guest.track?.lyrics.orEmpty(), originalTiming = guest.track?.timing.orEmpty())
+
     var confirmLeave by remember { mutableStateOf(false) }
     var chatOpen by rememberSaveable { mutableStateOf(false) }
+    var queueOpen by remember { mutableStateOf(false) }
+    var repeatDialog by remember { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     val chat by vm.chat.collectAsStateWithLifecycle()
     // Messages that arrived while the chat was closed, counted from what was on screen when it was last closed.
     var seen by rememberSaveable { mutableIntStateOf(0) }
     LaunchedEffect(chatOpen, chat.size) { if (chatOpen) seen = chat.size }
     val unread = if (chatOpen) 0 else (chat.size - seen).coerceAtLeast(0)
-    if (chatOpen) BackHandler { chatOpen = false }
-    Column(modifier.fillMaxSize().testTag("party_session")) {
-        MembersBar(session, unread, chatOpen, { chatOpen = !chatOpen }) { confirmLeave = true }
-        if (chatOpen) {
-            ChatPanel(chat, session.selfId, vm::sendChat, Modifier.weight(1f).fillMaxWidth())
-        } else BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val coverSize = maxOf(0.dp, minOf(maxWidth * .72f, maxHeight * .42f))
-            Column(Modifier.fillMaxSize().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                if (isHost) {
-                    Artwork(host.track?.artwork, title, Modifier.size(coverSize).testTag("party_cover"))
-                } else {
-                    GuestCover(guest.track?.cover, title, Modifier.size(coverSize).testTag("party_cover"))
+    val bar: @Composable () -> Unit = { MembersBar(session, unread, chatOpen, onMinimize, { chatOpen = !chatOpen }) { confirmLeave = true } }
+
+    Box(modifier.fillMaxSize().testTag("party_session")) {
+        if (chatOpen || track == null) {
+            BackHandler { if (chatOpen) chatOpen = false else onMinimize() }
+            // The empty pointerInput keeps touches away from the library underneath.
+            Column(Modifier.fillMaxSize().background(LocalUniverse.current.background).pointerInput(Unit) {}.safeDrawingPadding()) {
+                bar()
+                if (chatOpen) ChatPanel(chat, session.selfId, vm::sendChat, Modifier.weight(1f).fillMaxWidth())
+                else Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                    Text(if (isHost) "Aucun morceau en cours. Réduisez la session avec la flèche et lancez un morceau."
+                    else "En attente de la musique de l’hôte", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
                 }
-                Spacer(Modifier.height(12.dp))
-                if (title.isEmpty()) {
-                    Text(if (isHost) "Aucun morceau en cours" else "En attente de la musique de l’hôte", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-                    if (isHost) Text("Lancez un morceau depuis votre bibliothèque : il sera transmis aux invités.", style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
-                } else {
-                    Text(title, Modifier.testTag("party_title"), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-                    Text(artist, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, color = LocalUniverse.current.text.copy(alpha = .75f))
-                }
-                Spacer(Modifier.height(8.dp))
-                LyricsWindowView(window, false, Modifier.fillMaxWidth().testTag("party_lyrics"))
             }
-        }
-        if (isHost) HostControls(host) else GuestProgress(position, duration, playing)
-        SoundReportLine(isHost)
+        } else PlayerStage(
+            track, playback, lyrics, if (isHost) host.automatic else AutoLyricState(),
+            blocked = queueOpen || repeatDialog || confirmLeave, snackbar = snackbar, onBack = onMinimize,
+            header = { compact, _ ->
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    bar()
+                    if (!compact) Text("EN DIRECT · ${session.members.size}/$PARTY_MAX_MEMBERS", style = MaterialTheme.typography.labelMedium, color = LocalUniverse.current.accent)
+                    Text(track.title, Modifier.testTag("party_title"), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(track.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            },
+            footer = { compact ->
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    PlayerTransport(
+                        playback, compact,
+                        onSeek = host.onSeek, onToggle = if (isHost) host.onToggle else vm::toggleGuestPause,
+                        onPrevious = host.onPrevious, onNext = host.onNext, onRepeat = host.onRepeat,
+                        onQueue = { queueOpen = true }, onRepeatTimes = { repeatDialog = true },
+                        commands = isHost, showsPause = if (isHost) playback.playing else !paused,
+                    )
+                    SoundStatus(isHost, when {
+                        isHost -> "Vos invités vous entendent"
+                        paused -> "En pause pour vous seul"
+                        else -> "En direct avec ${session.members.firstOrNull { it.isHost }?.name.orEmpty()}"
+                    })
+                }
+            },
+            onSeek = if (isHost) host.onSeek else { _ -> },
+            onPrevious = if (isHost) host.onPrevious else null,
+            onNext = if (isHost) host.onNext else null,
+        )
+    }
+    if (queueOpen) host.queueSheet(snackbar, scope) { queueOpen = false }
+    if (repeatDialog) RepeatTimesDialog(host.playback.repeatTimes, onDismiss = { repeatDialog = false }) { times ->
+        host.onRepeatTimes(times); repeatDialog = false
     }
     if (confirmLeave) AlertDialog(
         onDismissRequest = { confirmLeave = false },
@@ -186,9 +230,10 @@ private fun SessionScreen(vm: PartyViewModel, session: PartySession, host: HostP
 }
 
 @Composable
-private fun MembersBar(session: PartySession, unread: Int, chatOpen: Boolean, onChat: () -> Unit, onLeave: () -> Unit) {
+private fun MembersBar(session: PartySession, unread: Int, chatOpen: Boolean, onMinimize: () -> Unit, onChat: () -> Unit, onLeave: () -> Unit) {
     val t = LocalUniverse.current
-    Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 4.dp).testTag("party_members"), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).testTag("party_members"), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onMinimize, Modifier.testTag("party_minimize")) { Icon(Icons.Outlined.KeyboardArrowDown, "Réduire la session") }
         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             session.members.forEach { member ->
                 Row(Modifier.clip(RoundedCornerShape(50)).background(t.accent.copy(alpha = if (member.isHost) .22f else .12f))
@@ -252,70 +297,24 @@ private fun ChatPanel(lines: List<PartyChatLine>, selfId: String, onSend: (Strin
     }
 }
 
+/** One plain sentence; a long press shows where the sound stands, so a silent session can still be traced. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun GuestCover(bytes: ByteArray?, title: String, modifier: Modifier) {
-    val image = remember(bytes) { bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }?.asImageBitmap() }
-    Box(modifier.clip(universeShape(LocalUniverse.current))) {
-        Artwork(null, title, Modifier.fillMaxSize())
-        if (image != null) Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-    }
-}
-
-/** Where the sound stands, refreshed every second: a silent session can then be traced to its step. */
-@Composable
-private fun SoundReportLine(isHost: Boolean) {
-    var text by remember { mutableStateOf("") }
-    LaunchedEffect(isHost) {
-        while (true) {
-            text = SoundReport.describe(isHost)
+private fun SoundStatus(isHost: Boolean, sentence: String) {
+    var details by remember { mutableStateOf(false) }
+    var report by remember { mutableStateOf("") }
+    LaunchedEffect(isHost, details) {
+        while (details) {
+            report = SoundReport.describe(isHost)
             delay(1_000)
         }
     }
     Text(
-        text, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp).testTag("party_sound_report"),
+        if (details) report else sentence,
+        Modifier.fillMaxWidth().combinedClickable(onClick = { details = false }, onLongClick = { details = true })
+            .padding(vertical = 6.dp).testTag("party_sound_report"),
         style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center,
     )
-}
-
-@Composable
-private fun HostControls(host: HostPlayer) {
-    val playback = host.playback
-    var seek by remember(playback.currentId) { mutableStateOf<Float?>(null) }
-    val duration = playback.duration.coerceAtLeast(1)
-    val value = seek ?: playback.position.toFloat().coerceIn(0f, duration.toFloat())
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 8.dp).testTag("party_controls")) {
-        Slider(value, { seek = it }, Modifier.testTag("party_seek"), enabled = playback.duration > 0,
-            valueRange = 0f..duration.toFloat(), onValueChangeFinished = { seek?.let { host.onSeek(it.toLong()) }; seek = null })
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(clockLabel(value.toLong()), style = MaterialTheme.typography.labelSmall)
-            Text(clockLabel(playback.duration), style = MaterialTheme.typography.labelSmall)
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            IconButton(host.onPrevious, Modifier.size(52.dp).testTag("party_previous")) { Icon(Icons.Outlined.SkipPrevious, "Précédent", Modifier.size(32.dp)) }
-            FilledIconButton(host.onToggle, Modifier.size(64.dp).testTag("party_toggle")) {
-                Icon(if (playback.playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, if (playback.playing) "Pause" else "Lecture", Modifier.size(36.dp))
-            }
-            IconButton(host.onNext, Modifier.size(52.dp).testTag("party_next")) { Icon(Icons.Outlined.SkipNext, "Suivant", Modifier.size(32.dp)) }
-        }
-    }
-}
-
-@Composable
-private fun GuestProgress(position: Long, duration: Long, playing: Boolean) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 16.dp).testTag("party_progress")) {
-        LinearProgressIndicator(progress = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f, modifier = Modifier.fillMaxWidth())
-        Spacer(Modifier.height(4.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(clockLabel(position), style = MaterialTheme.typography.labelSmall)
-            Text(if (playing) "En lecture" else "En pause", style = MaterialTheme.typography.labelSmall)
-            Text(clockLabel(duration), style = MaterialTheme.typography.labelSmall)
-        }
-    }
-}
-
-private fun clockLabel(ms: Long): String {
-    val seconds = (ms / 1000).coerceAtLeast(0)
-    return "%d:%02d".format(seconds / 60, seconds % 60)
 }
 
 @Composable

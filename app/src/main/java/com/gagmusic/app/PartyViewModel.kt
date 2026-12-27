@@ -99,6 +99,16 @@ class PartyViewModel(
     /** The written messages of this session, oldest first. Chat is never delayed: it is not tied to the sound. */
     val chat: StateFlow<List<PartyChatLine>> = mutableChat.asStateFlow()
 
+    private val mutableGuestPaused = MutableStateFlow(false)
+    /** The guest paused for itself only; the session goes on for everyone else. */
+    val guestPaused: StateFlow<Boolean> = mutableGuestPaused.asStateFlow()
+
+    fun toggleGuestPause() {
+        if (mutableState.value.session?.role != PartyRole.GUEST) return
+        mutableGuestPaused.value = !mutableGuestPaused.value
+        audio.setMuted(mutableGuestPaused.value)
+    }
+
     /** Bumped each time a session ends, so a delayed update from the old session is never applied to a new one. */
     private var epoch = 0
 
@@ -275,6 +285,7 @@ class PartyViewModel(
         mutableGuestNow.value = GuestNow()
         mutableChat.value = emptyList()
         audio.stop()
+        mutableGuestPaused.value = false
         eventsJob?.cancel()
         eventsJob = null
         transport?.close()

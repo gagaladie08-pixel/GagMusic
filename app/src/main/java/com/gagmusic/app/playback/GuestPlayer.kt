@@ -29,6 +29,7 @@ class GuestPlayer(
     private val packets = LinkedBlockingQueue<AudioPacket>(MAX_QUEUED_PACKETS)
     @Volatile private var running = false
     private var worker: Thread? = null
+    @Volatile var muted = false
 
     fun start() {
         if (running) return
@@ -106,6 +107,7 @@ class GuestPlayer(
                 }
                 val audio = track ?: continue
                 val start = startAtMs ?: continue
+                audio.setVolume(if (muted) 0f else 1f)
                 if (!playing && nowMs() >= start) {
                     audio.play()
                     playing = true
