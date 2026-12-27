@@ -24,6 +24,7 @@ import kotlinx.coroutines.launch
 class GagApplication : com.novastats.app.NovaStatsApp() {
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val repository by lazy { MusicRepository(this, applicationScope) }
+    val filRouge by lazy { com.gagmusic.app.filrouge.FilRouge(this) }
     val themes by lazy { ThemePreferences(this) }
     /** Viewing preferences of the night screen, kept apart from listening preferences. */
     val ambientSettings by lazy { com.gagmusic.app.ambient.AmbientSettings(this) }
