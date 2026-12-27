@@ -18,6 +18,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
@@ -28,6 +30,7 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 private const val CHANNEL = "filrouge"
+private val writing = Mutex()
 
 @SuppressLint("MissingPermission")
 private fun notify(context: Context, id: Int, text: String, done: Int = 0, total: Int = 0) {
@@ -84,9 +87,18 @@ class ModelDownloadWorker(context: Context, parameters: WorkerParameters) : Coro
         val model = EmbedModel.valueOf(inputData.getString("model") ?: return@withContext Result.failure())
         val directory = app.filRouge.directory(model).apply { mkdirs() }
         try {
-            model.files.forEachIndexed { index, path ->
-                val target = File(directory, path.substringAfterLast('/'))
-                if (!target.isFile) fetch(model.url(path), target, "${model.label} · fichier ${index + 1}/${model.files.size}")
+            // A replaced download may still be writing: two writers would mix up one file.
+            writing.withLock {
+                model.files.forEachIndexed { index, file ->
+                    val target = File(directory, file.name)
+                    if (file.matches(target)) return@forEachIndexed
+                    target.delete()
+                    fetch(model.url(file.path), target, "${model.label} · fichier ${index + 1}/${model.files.size}")
+                    if (!file.matches(target)) {
+                        target.delete()
+                        throw IOException("Fichier abîmé pendant le téléchargement")
+                    }
+                }
             }
             notify(app, 4202, "${model.label} est prêt.")
             Result.success()
