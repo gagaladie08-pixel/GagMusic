@@ -234,6 +234,7 @@ private fun outline(text: String, paint: Paint): List<Offset> {
 
 /** Velvet Stage, "le soir de la première": one theatre scene per part, the cover is the star. */
 @Composable
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal fun VelvetScene(artwork: String, title: String, artist: String, lines: List<LyricLine>, active: Int, now: Long, onReveal: () -> Unit) {
     val loge = ImageBitmap.imageResource(R.drawable.velvet_loge)
     val backstage = ImageBitmap.imageResource(R.drawable.velvet_backstage)
