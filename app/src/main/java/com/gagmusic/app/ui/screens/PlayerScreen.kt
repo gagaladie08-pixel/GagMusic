@@ -343,6 +343,7 @@ internal fun PlayerStage(
                     onFavorite = onFavorite, onAdd = onAdd, onLyrics = { lyricsPage = true }, onEditLyrics = onEditLyrics)
             }
         }
+    }
 }
 
 @Composable
