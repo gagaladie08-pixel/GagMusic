@@ -5,13 +5,14 @@ Demande du propriétaire : l'écran « Égaliseur » a deux sections, au style p
 
 ## Section « Égaliseur » (tout garder)
 - Interrupteur « Appliquer les paramètres ».
-- Préréglages : Personnalisé, Basse, Pop, Rock… (défilement horizontal).
+- Préréglages, tous visibles sur quatre colonnes : Personnalisé, Normal, Plat, Basse, Aigus, Pop, Rock, Jazz,
+  Blues, Classique, Dance, Hip-hop, Folk, Campagne, Heavy metal, Doux.
 - Curseurs par fréquence : 31, 63, 125, 250, 500 Hz, 1, 2, 4, 8, 16 kHz.
 - « Améliorer » : accentuation des basses et des aigus, avec remise à zéro.
 - « Réverbération » : Délai initial, Taille de la salle, Mouillé, Amortissement
   (« Humide » dans le modèle : doublon de « Mouillé », renommage proposé, à confirmer), Sec, Largeur.
 
-## Section « Effets sonores » : tous présents mais GRISÉS (« Bientôt »), à développer plus tard
+## Section « Effets sonores » : grille de TROIS colonnes, une illustration par effet, tous GRISÉS (« Bientôt »)
 Effet Spatial, HIFI, Studio d'enregistrement, Concert en direct, Voix HD, Rock électronique,
 Caisson de basse, Basse, Pop, Rock, Jazz, Aigus, Campagne, Doux, Blues, Danse.
 La liste vient de captures d'une autre appli : demander s'il en manque (entre Basse et Pop, ou après Danse).
