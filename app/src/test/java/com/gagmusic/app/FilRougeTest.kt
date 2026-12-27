@@ -17,7 +17,7 @@ class FilRougeTest {
         val vocab = listOf("\u2581", "a", "b", "\u2581a", "\u2581ab", "<0xC3>", "<0xA9>").withIndex().associate { it.value to it.index }
         val ranks = mapOf("\u2581 a" to 0, "\u2581a b" to 1)
         val tokenizer = BpeTokenizer(vocab, ranks, 99, 100, 101)
-        assertArrayEquals(longArrayOf(100, 4, 101), tokenizer.encode("ab"))
+        assertArrayEquals(longArrayOf(100, 4, 101), tokenizer.encode("\u2581ab"))
         assertArrayEquals(longArrayOf(100, 5, 6, 101), tokenizer.encode("é"))
     }
 
