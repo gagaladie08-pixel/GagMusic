@@ -88,6 +88,7 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
     var menuTrack by remember { mutableStateOf<Track?>(null) }
     var wrappedYear by rememberSaveable { mutableStateOf<Int?>(null) }
     var resumeAfterWrapped by rememberSaveable { mutableStateOf(false) }
+    var filRougeSeed by rememberSaveable { mutableStateOf<String?>(null) }
     var artistChoiceTrack by remember { mutableStateOf<Track?>(null) }
     var creditEditor by remember { mutableStateOf<Track?>(null) }
     var infoTrack by remember { mutableStateOf<Track?>(null) }
@@ -251,11 +252,13 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                             onWrapped = ::openWrapped,
                             onAmbient = { routeParent = "settings"; route = "ambient" },
                             onDiagnostic = { routeParent = "settings"; route = "diagnostic" },
+                            onFilRouge = { routeParent = "settings"; route = "filrouge" },
                             artistSplit = artistSplit,
                             onArtistSplit = { choice ->
                                 artistSplit = choice
                                 splitPrefs.edit().putString("artist_split", choice.name).apply()
                             })
+                        "filrouge" -> com.gagmusic.app.ui.screens.FilRougeScreen(playable, vm, filRougeSeed, { filRougeSeed = null }, onRequestNotifications, ::goBack)
                         "api" -> ApiSettingsScreen(vm, ::goBack)
                         "ambient" -> com.gagmusic.app.ui.screens.AmbientSettingsScreen(
                             vm.ambient, ::goBack,
@@ -352,7 +355,7 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                 onDismiss = { miniQueue = false },
             )
         }
-        menuTrack?.let { track -> TrackMenu(track, tab == 4 && playlistId != null, vm, { menuTrack = null }, { infoTrack = track }, { addTracks = listOf(track) }, { val matches = artists.filter { group -> group.tracks.any { it.id == track.id } }; if (matches.size == 1) openArtist(matches.single().id) else artistChoiceTrack = track }, { openAlbum(albums.firstOrNull { it.containsTrack(track.id) }?.id ?: track.albumKey) }, { deleteTracks = listOf(track) }, { playlistId?.let { removeTrack = it to track.id } }, onOnlineLyrics = { enrichment = EnrichmentRequest(EnrichmentMode.LYRICS, track) }, onCatalog = { enrichment = EnrichmentRequest(EnrichmentMode.CATALOG, track) }, onCover = { enrichment = EnrichmentRequest(EnrichmentMode.COVERS, track) },
+        menuTrack?.let { track -> TrackMenu(track, tab == 4 && playlistId != null, vm, { menuTrack = null }, { infoTrack = track }, { addTracks = listOf(track) }, { val matches = artists.filter { group -> group.tracks.any { it.id == track.id } }; if (matches.size == 1) openArtist(matches.single().id) else artistChoiceTrack = track }, { openAlbum(albums.firstOrNull { it.containsTrack(track.id) }?.id ?: track.albumKey) }, { deleteTracks = listOf(track) }, { playlistId?.let { removeTrack = it to track.id } }, onOnlineLyrics = { enrichment = EnrichmentRequest(EnrichmentMode.LYRICS, track) }, onFilRouge = { filRougeSeed = track.id; routeParent = ""; route = "filrouge"; presentation = presentation.dismiss() }, onCatalog = { enrichment = EnrichmentRequest(EnrichmentMode.CATALOG, track) }, onCover = { enrichment = EnrichmentRequest(EnrichmentMode.COVERS, track) },
             hasLyrics = lyricsFor(track.id).original.isNotBlank(), onTranslateLyrics = { enrichment = EnrichmentRequest(EnrichmentMode.TRANSLATE, track) },
             onEditLyrics = { editingLyrics = track }, onLyricsInfo = { lyricsInfo = track }, onCorrectArtists = { creditEditor = track },
             removable = data.playlists.find { it.id == playlistId }?.isSmart != true) }
@@ -385,7 +388,7 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
             }
         }, confirmButton = { TextButton({ artistChoiceTrack = null }) { Text("Fermer") } }) }
         creditEditor?.let { track -> ArtistCreditsDialog(track, data.catalog, vm) { creditEditor = null } }
-        infoTrack?.let { TrackInfoDialog(it) { infoTrack = null } }
+        infoTrack?.let { TrackInfoDialog(it, lyricsFor(it.id).original.isNotBlank()) { infoTrack = null } }
         lyricsInfo?.let { LyricsDetailsDialog(it, lyricsFor(it.id), automatic) { lyricsInfo = null } }
         addTracks?.let { AddToPlaylistDialog(it, data.playlists, vm) { addTracks = null } }
         editingLyrics?.let { track -> LyricsEditor(track, lyricsFor(track.id), vm, onDismiss = { editingLyrics = null }, onSearch = { editingLyrics = null; enrichment = EnrichmentRequest(EnrichmentMode.LYRICS, track) }, onTranslate = { editingLyrics = null; enrichment = EnrichmentRequest(EnrichmentMode.TRANSLATE, track) }) }
