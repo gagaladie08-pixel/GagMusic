@@ -4,4 +4,5 @@
 - Compilation et tests : lancer le workflow `gagmusic-apk.yml` sur la branche.
 - Fait : bibliothèque, file d'attente, navigation mémorisée, menu du lecteur à tuiles, synchro, recherche de paroles, petite fenêtre.
 - Reste : écran « Traduire les paroles » ; tester sur le téléphone.
+- Égaliseur et effets sonores : maquette à coder, voir `docs/EGALISEUR_EFFETS.md`.
 - Toujours demander un token neuf, limité à ce dépôt ; ne jamais l'écrire dans un fichier.
