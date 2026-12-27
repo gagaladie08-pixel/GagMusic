@@ -46,7 +46,7 @@ class FilRouge(private val app: GagApplication) {
         set(value) { preferences.edit().putBoolean("mobile_data", value).apply() }
 
     fun directory(model: EmbedModel) = File(app.filesDir, "filrouge/${model.folder}")
-    fun installed(model: EmbedModel) = model.files.all { File(directory(model), it.substringAfterLast('/')).isFile }
+    fun installed(model: EmbedModel) = model.files.all { File(directory(model), it.name).length() == it.size }
 
     fun download(model: EmbedModel) {
         val request = OneTimeWorkRequestBuilder<ModelDownloadWorker>()
@@ -75,7 +75,15 @@ class FilRouge(private val app: GagApplication) {
         embedder?.close()
         embedder = null
         check(installed(model)) { "Téléchargez d’abord le modèle ${model.label}." }
-        return Embedder(model, directory(model)).also { embedder = it }
+        return try {
+            Embedder(model, directory(model)).also { embedder = it }
+        } catch (error: Exception) {
+            // Damaged files are removed, so that the screen offers the download again.
+            val damaged = model.files.filterNot { it.matches(File(directory(model), it.name)) }
+            damaged.forEach { File(directory(model), it.name).delete() }
+            if (damaged.isEmpty()) throw error
+            throw IllegalStateException("Le modèle ${model.label} était abîmé : téléchargez-le de nouveau.")
+        }
     }
 
     private fun library(): List<Track> = playableTracks(app.repository.library.value.tracks, app.repository.data.value.hidden)
