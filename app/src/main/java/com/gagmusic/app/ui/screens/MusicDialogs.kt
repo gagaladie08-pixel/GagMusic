@@ -30,7 +30,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun TrackMenu(track: Track, inPlaylist: Boolean, vm: MainViewModel, onDismiss: () -> Unit, onInfo: () -> Unit, onAdd: () -> Unit, onArtist: () -> Unit, onAlbum: () -> Unit, onDelete: () -> Unit, onRemove: () -> Unit, onOnlineLyrics: () -> Unit, onCatalog: () -> Unit, onCover: () -> Unit, hasLyrics: Boolean, onTranslateLyrics: () -> Unit, onEditLyrics: () -> Unit, onLyricsInfo: () -> Unit, onCorrectArtists: () -> Unit = {}, removable: Boolean = true) {
+fun TrackMenu(track: Track, inPlaylist: Boolean, vm: MainViewModel, onDismiss: () -> Unit, onInfo: () -> Unit, onAdd: () -> Unit, onArtist: () -> Unit, onAlbum: () -> Unit, onDelete: () -> Unit, onRemove: () -> Unit, onOnlineLyrics: () -> Unit, onCatalog: () -> Unit, onCover: () -> Unit, hasLyrics: Boolean, onTranslateLyrics: () -> Unit, onEditLyrics: () -> Unit, onLyricsInfo: () -> Unit, onCorrectArtists: () -> Unit = {}, removable: Boolean = true, onFilRouge: () -> Unit = {}) {
     val context = LocalContext.current
     ModalBottomSheet(onDismissRequest = onDismiss) {
         LazyColumn(Modifier.fillMaxHeight(.78f).testTag("track_menu"), contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -43,6 +43,7 @@ fun TrackMenu(track: Track, inPlaylist: Boolean, vm: MainViewModel, onDismiss: (
                 item { MenuItem("Source et synchronisation des paroles", Icons.Outlined.Info, tag = "menu_lyrics_info") { onDismiss(); onLyricsInfo() } }
                 item { MenuItem("Comparer les métadonnées en ligne", Icons.Outlined.ManageSearch) { onDismiss(); onCatalog() } }
                 item { MenuItem("Chercher une pochette pour l’affichage", Icons.Outlined.ImageSearch) { onDismiss(); onCover() } }
+                item { MenuItem("Tirer un Fil Rouge", Icons.Outlined.Timeline, enabled = hasLyrics, tag = "menu_fil_rouge") { onDismiss(); onFilRouge() } }
                 item { MenuItem("Lire ensuite", Icons.Outlined.QueueMusic) { vm.next(listOf(track)); onDismiss() } }
                 item { MenuItem("Ajouter à une playlist", Icons.Outlined.PlaylistAdd) { onDismiss(); onAdd() } }
                 item { MenuItem("Aller dans l’album", Icons.Outlined.Album) { onDismiss(); onAlbum() } }
@@ -98,11 +99,15 @@ fun LyricsDetailsDialog(track: Track, lyrics: SavedLyrics, automatic: AutoLyricS
 }
 
 @Composable
-fun TrackInfoDialog(track: Track, onDismiss: () -> Unit) {
+fun TrackInfoDialog(track: Track, hasLyrics: Boolean = true, onDismiss: () -> Unit) {
     AlertDialog(onDismissRequest = onDismiss, title = { Text("Informations du morceau") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
             Artwork(track.artwork, track.title, Modifier.size(92.dp))
             Spacer(Modifier.height(16.dp))
+            if (!hasLyrics) {
+                Text("Fil Rouge : sans paroles, ce morceau est exclu des fils.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(10.dp))
+            }
             listOf("Titre" to track.title, "Artiste" to track.artist, "Album" to track.album, "Durée" to if (track.pending) "Durée inconnue · en attente" else durationLabel(track.durationMs), "Année musicale" to track.year.takeIf { it > 0 }?.toString().orEmpty().ifBlank { "Non renseignée" }, "Piste" to track.number.takeIf { it > 0 }?.toString().orEmpty().ifBlank { "Non renseignée" }, "Fichier" to track.fileName, "Format" to track.mimeType, "Taille" to "%.2f Mo".format(track.size / 1_000_000.0), "Ajout dans l’index Android" to java.time.Instant.ofEpochMilli(track.dateAdded).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString(), "URI locale" to track.id).forEach { (label, value) ->
                 Text(label, style = MaterialTheme.typography.labelMedium); Text(value, style = MaterialTheme.typography.bodyMedium); Spacer(Modifier.height(10.dp))
             }
