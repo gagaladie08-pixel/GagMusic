@@ -13,7 +13,7 @@ class Embedder(val model: EmbedModel, directory: File) : Closeable {
     private val environment = OrtEnvironment.getEnvironment()
     private val tokenizer = TokenizerLoader.load(model, File(directory, "tokenizer.json"))
     private val session: OrtSession = environment.createSession(
-        File(directory, model.files.first().substringAfterLast('/')).absolutePath,
+        File(directory, model.files.first().name).absolutePath,
         OrtSession.SessionOptions().apply { setIntraOpNumThreads(2) },
     )
 
