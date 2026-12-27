@@ -46,6 +46,12 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="gagmusic" android:host="join" />
             </intent-filter>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="gagmusic-relay.onrender.com" android:pathPrefix="/j/" />
+            </intent-filter>
         </activity>
         <!-- The night screen: over the lock screen, kept awake, never exported. -->
         <activity

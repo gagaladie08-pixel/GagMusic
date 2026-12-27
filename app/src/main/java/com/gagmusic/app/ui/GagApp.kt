@@ -327,10 +327,18 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                                         } else PlaylistIndex(playable, data, vm, ::openPlaylist) { createPlaylist = true }
                                     }
                                     5 -> androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
-                                        androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-                                            androidx.compose.material3.FilterChip(!ententeShown, { ententeShown = false }, { androidx.compose.material3.Text("Listening Party") })
-                                            androidx.compose.foundation.layout.Spacer(Modifier.padding(horizontal = 4.dp))
-                                            androidx.compose.material3.FilterChip(ententeShown, { ententeShown = true }, { androidx.compose.material3.Text("Terrain d’Entente") })
+                                        androidx.compose.foundation.layout.Row(
+                                            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
+                                            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            listOf(false to "Listening Party", true to "Terrain d’Entente").forEach { (entente, label) ->
+                                                val style = Modifier.weight(1f).height(52.dp)
+                                                val text: @androidx.compose.runtime.Composable () -> Unit = {
+                                                    androidx.compose.material3.Text(label, maxLines = 1, style = androidx.compose.material3.MaterialTheme.typography.titleSmall)
+                                                }
+                                                if (ententeShown == entente) androidx.compose.material3.Button({}, style, contentPadding = androidx.compose.foundation.layout.PaddingValues(4.dp)) { text() }
+                                                else androidx.compose.material3.OutlinedButton({ ententeShown = entente }, style, contentPadding = androidx.compose.foundation.layout.PaddingValues(4.dp)) { text() }
+                                            }
                                         }
                                         if (ententeShown) com.gagmusic.app.ui.screens.EntenteScreen(ententeVm, Modifier.weight(1f))
                                         else PartyScreen(partyVm, HostPlayer(playback, current, partyLyrics, vm::toggle, vm::previous, vm::forward, vm::seek), Modifier.weight(1f))

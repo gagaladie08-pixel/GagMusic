@@ -2,6 +2,7 @@ package com.gagmusic.app.ui.screens
 
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -24,16 +25,23 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gagmusic.app.PartyViewModel
 import com.gagmusic.app.data.*
+import com.gagmusic.app.ui.components.Artwork
 import com.gagmusic.app.ui.components.GagCard
 import com.gagmusic.app.ui.components.Notice
 import com.gagmusic.app.ui.components.PageTitle
 import com.gagmusic.app.ui.rememberKeptListState
 import com.gagmusic.app.ui.theme.LocalUniverse
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 private enum class EntryForm { HOME, CREATE, JOIN }
 
@@ -59,7 +67,26 @@ internal fun EntryScreen(vm: PartyViewModel, state: PartyState, host: HostPlayer
 
     BackHandler(enabled = form != EntryForm.HOME) { open(EntryForm.HOME) }
     // An invitation link wins; otherwise a copied invitation is used once. Nothing joins by itself.
-    LaunchedEffect(invite) { invite?.let { fill(it); PartyInvite.code.value = null } }
+    // A tapped link joins at once when a name is already known.
+    LaunchedEffect(invite) {
+        invite?.let { fill(it); seen = it; PartyInvite.code.value = null; if (name.isNotBlank()) vm.join(it, name, "") }
+    }
+    // Wakes a sleeping server as soon as the tab opens.
+    var ready by remember { mutableStateOf(false) }
+    LaunchedEffect(relayUrl) {
+        val address = relayUrl?.replaceFirst("wss://", "https://") ?: return@LaunchedEffect
+        while (!ready) {
+            ready = withContext(Dispatchers.IO) {
+                runCatching {
+                    val link = URL(address).openConnection() as HttpURLConnection
+                    link.connectTimeout = 90_000
+                    link.readTimeout = 90_000
+                    try { link.responseCode == 200 } finally { link.disconnect() }
+                }.getOrDefault(false)
+            }
+            if (!ready) delay(3_000)
+        }
+    }
     LaunchedEffect(focused) {
         if (!focused) return@LaunchedEffect
         val found = clipboard.getText()?.text?.let { PartyInvite.codeIn(it) } ?: return@LaunchedEffect
@@ -72,6 +99,10 @@ internal fun EntryScreen(vm: PartyViewModel, state: PartyState, host: HostPlayer
 
     LazyColumn(modifier.fillMaxSize().testTag("party_screen"), state = rememberKeptListState("party"), contentPadding = PaddingValues(bottom = 24.dp)) {
         item { PageTitle("Listening Party", "Le même morceau, en même temps · $PARTY_MAX_MEMBERS personnes au maximum") }
+        if (relayUrl != null) item {
+            Text(if (ready) "● Serveur prêt" else "○ Réveil du serveur…", Modifier.padding(horizontal = 20.dp).testTag("party_server_state"),
+                color = LocalUniverse.current.accent, style = MaterialTheme.typography.labelMedium)
+        }
         if (relayUrl == null) item { Notice("Aucun serveur n’est réglé : personne ne peut rejoindre.", Modifier.testTag("party_offline_notice")) }
         if (codeError == null && passwordError == null) state.message?.let { item { Notice(messageText(it), Modifier.testTag("party_message")) } }
         if (form != EntryForm.HOME) item {
@@ -81,7 +112,8 @@ internal fun EntryScreen(vm: PartyViewModel, state: PartyState, host: HostPlayer
         }
         item {
             when (form) {
-                EntryForm.HOME -> Column(card.padding(top = 48.dp)) {
+                EntryForm.HOME -> Column(card.padding(top = 24.dp)) {
+                    host.track?.let { CurrentTrack(it) }
                     Button({ open(EntryForm.CREATE) }, wide.testTag("party_home_create")) { Text("Créer une session") }
                     OutlinedButton({ open(EntryForm.JOIN) }, wide.testTag("party_home_join")) { Text("Rejoindre une session") }
                 }
@@ -94,7 +126,7 @@ internal fun EntryScreen(vm: PartyViewModel, state: PartyState, host: HostPlayer
                                     tint = LocalUniverse.current.accent.copy(alpha = if (i == 0) 1f else .35f))
                             }
                         }
-                        host.track?.let { Text("La session commencera avec « ${it.title} » · ${it.artist}", style = MaterialTheme.typography.bodySmall) }
+                        host.track?.let { CurrentTrack(it) }
                         NameField(name) { name = it }
                         PasswordField(password, "Mot de passe (facultatif)", null) { password = it }
                         Button({ vm.create(name, password) }, wide.testTag("party_create"), enabled = !state.joining) {
@@ -124,6 +156,20 @@ internal fun EntryScreen(vm: PartyViewModel, state: PartyState, host: HostPlayer
         }
         if (state.joining) item {
             Text("Un serveur gratuit endormi peut mettre environ une minute à répondre.", Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun CurrentTrack(track: Track) {
+    val accent = LocalUniverse.current.accent
+    Row(side.border(1.dp, accent, RoundedCornerShape(16.dp)).background(accent.copy(alpha = .12f), RoundedCornerShape(16.dp)).padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Artwork(track.artwork, track.title, Modifier.size(72.dp))
+        Column(Modifier.padding(start = 12.dp).weight(1f)) {
+            Text("La session commencera avec", color = accent, style = MaterialTheme.typography.labelSmall)
+            Text(track.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+            Text(track.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
         }
     }
 }

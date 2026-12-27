@@ -97,6 +97,13 @@ export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now } = {}) 
   const rooms = new Map(); // code -> { code, host: client, guests: Map(id -> client), seq }
 
   const httpServer = http.createServer((req, res) => {
+    // Autorise Android à ouvrir les liens d'invitation directement dans l'application.
+    if (req.url === '/.well-known/assetlinks.json') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify([{ relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app', package_name: 'com.gagmusic.app',
+        sha256_cert_fingerprints: ['29:ED:92:05:6F:E6:BB:F5:73:3F:59:D3:74:F0:9F:81:47:29:76:D8:58:25:6B:E6:94:E2:3B:30:9E:CF:D9:D8'] } }]));
+    }
+
     // Lien d'invitation : une adresse https, cliquable dans les messageries, qui ouvre l'application.
     const invite = /^\/j\/([A-Za-z0-9]{5})\/?$/.exec(req.url ?? '');
     const code = invite?.[1].toUpperCase();
