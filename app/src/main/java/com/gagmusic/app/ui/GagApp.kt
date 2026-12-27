@@ -100,6 +100,7 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
     var menuTrack by remember { mutableStateOf<Track?>(null) }
     var playerMenu by remember { mutableStateOf(false) }
     var syncing by remember { mutableStateOf(false) }
+    var equalizing by rememberSaveable { mutableStateOf(false) }
     var artistChoiceTrack by remember { mutableStateOf<Track?>(null) }
     var creditEditor by remember { mutableStateOf<Track?>(null) }
     var infoTrack by remember { mutableStateOf<Track?>(null) }
@@ -362,10 +363,11 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                 onDismiss = { presentation = presentation.dismiss() }, onMenu = { playerMenu = true },
                 onTranslateLyrics = { enrichment = EnrichmentRequest(EnrichmentMode.TRANSLATE, current) }, onAdd = { addTracks = listOf(current) },
                 onEditLyrics = { editingLyrics = current }, onLyricsInfo = { lyricsInfo = current },
-                blocked = playerMenu || syncing || menuTrack != null || addTracks != null || editingLyrics != null || infoTrack != null || lyricsInfo != null || deleteTracks != null || enrichment != null) }
+                blocked = playerMenu || equalizing || syncing || menuTrack != null || addTracks != null || editingLyrics != null || infoTrack != null || lyricsInfo != null || deleteTracks != null || enrichment != null) }
             // Drawn in the app's own window, above the player, so its bottom buttons stay on screen.
             if (syncing && current != null) com.gagmusic.app.ui.screens.SyncScreen(current, lyricsFor(current.id), automatic, vm) { syncing = false }
             editingLyrics?.let { track -> LyricsEditor(track, lyricsFor(track.id), vm, onDismiss = { editingLyrics = null }, onSearch = { editingLyrics = null; enrichment = EnrichmentRequest(EnrichmentMode.LYRICS, track) }, onTranslate = { editingLyrics = null; enrichment = EnrichmentRequest(EnrichmentMode.TRANSLATE, track) }, onSync = { editingLyrics = null; syncing = true }) }
+            if (equalizing) com.gagmusic.app.ui.screens.EqualizerScreen { equalizing = false }
         }
         // The queue, from the mini player: the same sheet the full player opens, so there is one
         // list of gestures to learn. A long press on the cover is the smallest possible door.
@@ -396,11 +398,10 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
             hasLyrics = lyricsFor(track.id).original.isNotBlank(), onTranslateLyrics = { enrichment = EnrichmentRequest(EnrichmentMode.TRANSLATE, track) },
             onEditLyrics = { editingLyrics = track }, onLyricsInfo = { lyricsInfo = track }, onCorrectArtists = { creditEditor = track },
             removable = data.playlists.find { it.id == playlistId }?.isSmart != true) }
-        artistChoiceTrack?.let { track -> AlertDialog(onDismissRequest = { artistChoiceTrack = null }, title = { Text("Artistes du morceau") }, text = {
-            Column { artists.filter { group -> group.tracks.any { it.id == track.id } }.forEach { artist -> TextButton({ artistChoiceTrack = null; openArtist(artist.id) }) { Text(artist.name) } }
-                TextButton({ artistChoiceTrack = null; creditEditor = track }) { Text("Corriger les participants") }
-            }
-        }, confirmButton = { TextButton({ artistChoiceTrack = null }) { Text("Fermer") } }) }
+        artistChoiceTrack?.let { track -> com.gagmusic.app.ui.screens.ArtistsSheet(track,
+            artists.filter { group -> group.tracks.any { it.id == track.id } }.map { it.id to it.name },
+            onOpen = { artistChoiceTrack = null; openArtist(it) }, onCorrect = { artistChoiceTrack = null; creditEditor = track },
+            onDismiss = { artistChoiceTrack = null }) }
         creditEditor?.let { track -> ArtistCreditsDialog(track, data.catalog, vm) { creditEditor = null } }
         infoTrack?.let { TrackInfoDialog(it, lyricsFor(it.id).originalSource, { lyricsInfo = it; infoTrack = null }) { infoTrack = null } }
         val now = current
@@ -410,6 +411,7 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
             com.gagmusic.app.ui.screens.PlayerSheet(
                 now, groups.map { it.name }, now.id in data.favorites, words.original.isNotBlank(),
                 com.gagmusic.app.data.LyricTiming.decode(words.original, words.originalTiming).isNotEmpty(),
+                onEqualizer = { equalizing = true },
                 onDismiss = { playerMenu = false }, onFavorite = { vm.favorite(now) }, onPlaylist = { addTracks = listOf(now) },
                 onArtist = { if (groups.size == 1) openArtist(groups.single().id) else artistChoiceTrack = now },
                 onAlbum = { openAlbum(albums.firstOrNull { it.containsTrack(now.id) }?.id ?: now.albumKey) },

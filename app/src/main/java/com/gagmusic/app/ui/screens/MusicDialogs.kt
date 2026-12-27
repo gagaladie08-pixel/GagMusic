@@ -1,6 +1,7 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package com.gagmusic.app.ui.screens
 
+import com.gagmusic.app.ui.theme.LocalUniverse
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -35,40 +36,70 @@ fun TrackMenu(track: Track, inPlaylist: Boolean, vm: MainViewModel, onDismiss: (
     ModalBottomSheet(onDismissRequest = onDismiss) {
         LazyColumn(Modifier.fillMaxHeight(.78f).testTag("track_menu"), contentPadding = PaddingValues(bottom = 24.dp)) {
             item { Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) { Artwork(track.artwork, track.title, Modifier.size(56.dp)); Spacer(Modifier.width(14.dp)); Column { Text(track.title, style = MaterialTheme.typography.titleMedium); Text(track.artist, style = MaterialTheme.typography.bodySmall) } } }
-            item { MenuItem("Informations du morceau", Icons.Outlined.Info) { onDismiss(); onInfo() } }
             if (track.playable) {
-                item { MenuItem(if (hasLyrics) "Rechercher d’autres paroles" else "Rechercher les paroles en ligne", Icons.Outlined.Search, tag = "menu_search_lyrics") { onDismiss(); onOnlineLyrics() } }
-                item { MenuItem("Traduire les paroles", Icons.Outlined.Translate, enabled = hasLyrics, tag = "menu_translate_lyrics") { onDismiss(); onTranslateLyrics() } }
-                item { MenuItem("Modifier / importer les paroles", Icons.Outlined.EditNote, tag = "menu_edit_lyrics") { onDismiss(); onEditLyrics() } }
-                item { MenuItem("Source et synchronisation des paroles", Icons.Outlined.Info, tag = "menu_lyrics_info") { onDismiss(); onLyricsInfo() } }
-                item { MenuItem("Comparer les métadonnées en ligne", Icons.Outlined.ManageSearch) { onDismiss(); onCatalog() } }
-                item { MenuItem("Chercher une pochette pour l’affichage", Icons.Outlined.ImageSearch) { onDismiss(); onCover() } }
-                item { MenuItem("Lire ensuite", Icons.Outlined.QueueMusic) { vm.next(listOf(track)); onDismiss() } }
-                item { MenuItem("Ajouter à une playlist", Icons.Outlined.PlaylistAdd) { onDismiss(); onAdd() } }
-                if (track.shownAlbum.isNotEmpty()) item { MenuItem("Aller dans l’album", Icons.Outlined.Album) { onDismiss(); onAlbum() } }
-                item { MenuItem("Aller dans l’artiste", Icons.Outlined.PersonOutline) { onDismiss(); onArtist() } }
-                item { MenuItem("Corriger les artistes de ce morceau", Icons.Outlined.PeopleOutline, tag = "menu_artist_credits") { onDismiss(); onCorrectArtists() } }
-                item { MenuItem("Cacher dans toute l’application", Icons.Outlined.VisibilityOff) { vm.hide(listOf(track)); onDismiss() } }
-                // Removing a title by hand only exists where the list holds its own ids. On a smart
-                // list the titles are computed, so the entry would promise an action with no effect.
-                if (inPlaylist && removable) item { MenuItem("Retirer de cette playlist", Icons.Outlined.PlaylistRemove) { onDismiss(); onRemove() } }
-                item { MenuItem("Partager le fichier audio", Icons.Outlined.Share) {
-                    runCatching { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType(track.mimeType.ifBlank { "audio/*" }).putExtra(Intent.EXTRA_STREAM, Uri.parse(track.id)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Partager le morceau")) }.onFailure { vm.message("Aucune application de partage compatible.") }
-                    onDismiss()
-                } }
-                item { MenuItem("Effacer le fichier du téléphone", Icons.Outlined.DeleteOutline) { onDismiss(); onDelete() } }
+                item { MenuRow(
+                    MenuAction("Lire ensuite", Icons.Outlined.QueueMusic, strong = true) { vm.next(listOf(track)); onDismiss() },
+                    MenuAction("Playlist", Icons.Outlined.PlaylistAdd) { onDismiss(); onAdd() },
+                    MenuAction("Partager", Icons.Outlined.Share) {
+                        runCatching { context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType(track.mimeType.ifBlank { "audio/*" }).putExtra(Intent.EXTRA_STREAM, Uri.parse(track.id)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Partager le morceau")) }.onFailure { vm.message("Aucune application de partage compatible.") }
+                        onDismiss()
+                    }) }
+                item { MenuTitle("Paroles") }
+                item { MenuRow(
+                    MenuAction(if (hasLyrics) "Autres paroles" else "Rechercher", Icons.Outlined.Search, tag = "menu_search_lyrics") { onDismiss(); onOnlineLyrics() },
+                    MenuAction("Modifier / importer", Icons.Outlined.EditNote, tag = "menu_edit_lyrics") { onDismiss(); onEditLyrics() }) }
+                item { MenuRow(
+                    MenuAction("Traduire", Icons.Outlined.Translate, tag = "menu_translate_lyrics", enabled = hasLyrics) { onDismiss(); onTranslateLyrics() },
+                    MenuAction("Source et synchro", Icons.Outlined.Sync, tag = "menu_lyrics_info") { onDismiss(); onLyricsInfo() }) }
+                item { MenuTitle("Aller à") }
+                item { MenuRow(*listOfNotNull(
+                    if (track.shownAlbum.isNotEmpty()) MenuAction("L’album", Icons.Outlined.Album) { onDismiss(); onAlbum() } else null,
+                    MenuAction("L’artiste", Icons.Outlined.PersonOutline) { onDismiss(); onArtist() }).toTypedArray()) }
             }
-            item { HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) }
-            item { Text("Édition des métadonnées dans les fichiers et définition de sonnerie : non intégrées dans cette version. Aucun faux enregistrement local ne remplace ces fonctions.", Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodySmall) }
+            item { MenuTitle("Fiche du morceau") }
+            item { MenuRow(*listOfNotNull(
+                MenuAction("Informations", Icons.Outlined.Info) { onDismiss(); onInfo() },
+                if (track.playable) MenuAction("Corriger les artistes", Icons.Outlined.PeopleOutline, tag = "menu_artist_credits") { onDismiss(); onCorrectArtists() } else null).toTypedArray()) }
+            if (track.playable) {
+                item { MenuRow(
+                    MenuAction("Comparer en ligne", Icons.Outlined.ManageSearch) { onDismiss(); onCatalog() },
+                    MenuAction("Chercher une pochette", Icons.Outlined.ImageSearch) { onDismiss(); onCover() }) }
+                // Removing a title by hand only exists where the list holds its own ids.
+                if (inPlaylist && removable) item { MenuRow(MenuAction("Retirer de cette playlist", Icons.Outlined.PlaylistRemove) { onDismiss(); onRemove() }) }
+                item { HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) }
+                item { MenuRow(
+                    MenuAction("Cacher", Icons.Outlined.VisibilityOff) { vm.hide(listOf(track)); onDismiss() },
+                    MenuAction("Effacer du téléphone", Icons.Outlined.DeleteOutline, danger = true) { onDismiss(); onDelete() }) }
+            }
         }
     }
 }
 
+private class MenuAction(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val tag: String = "",
+                         val enabled: Boolean = true, val strong: Boolean = false, val danger: Boolean = false, val onClick: () -> Unit)
+
 @Composable
-private fun MenuItem(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, enabled: Boolean = true, tag: String = "", onClick: () -> Unit) {
-    val color = LocalContentColor.current.copy(alpha = if (enabled) 1f else .38f)
-    ListItem(headlineContent = { Text(label, color = color) }, leadingContent = { Icon(icon, null, tint = color) },
-        modifier = Modifier.testTag(tag).clickable(enabled = enabled, onClick = onClick).heightIn(min = 52.dp))
+private fun MenuTitle(label: String) = Text(label, Modifier.padding(start = 20.dp, top = 8.dp), style = MaterialTheme.typography.labelLarge, color = LocalUniverse.current.accent)
+
+/** Tiles of equal width, in the theme's cut-corner style. */
+@Composable
+private fun MenuRow(vararg actions: MenuAction) {
+    val universe = LocalUniverse.current
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        actions.forEach { action ->
+            val content = if (action.danger) MaterialTheme.colorScheme.error else if (action.strong) universe.background else universe.text
+            Surface(onClick = action.onClick, enabled = action.enabled,
+                modifier = Modifier.weight(1f).heightIn(min = 68.dp).then(if (action.tag.isEmpty()) Modifier else Modifier.testTag(action.tag)),
+                shape = androidx.compose.foundation.shape.CutCornerShape(topStart = 14.dp, bottomEnd = 14.dp),
+                color = if (action.strong) universe.accent else universe.accent.copy(alpha = .1f),
+                contentColor = if (action.enabled) content else content.copy(alpha = .35f)) {
+                Column(Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                    Icon(action.icon, null)
+                    Text(action.label, style = MaterialTheme.typography.labelMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                }
+            }
+        }
+    }
 }
 
 @Composable

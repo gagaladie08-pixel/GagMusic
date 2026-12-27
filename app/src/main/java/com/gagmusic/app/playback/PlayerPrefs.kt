@@ -37,15 +37,10 @@ class PlayerPrefs(context: Context) {
         get() = store.getBoolean("floating_lyrics", false)
         set(value) { store.edit().putBoolean("floating_lyrics", value).apply() }
 
-    /** -1 = equalizer off. */
-    var equalizer: Int
-        get() = store.getInt("eq", -1)
-        set(value) { store.edit().putInt("eq", value).apply() }
-
-    /** Preset names of this phone, filled by the player service. */
-    var equalizerNames: List<String>
-        get() = store.getString("eq_names", "").orEmpty().lines().filter { it.isNotEmpty() }
-        set(value) { store.edit().putString("eq_names", value.joinToString("\n")).apply() }
+    /** Equalizer settings, as encoded by SoundSettings. */
+    var sound: String
+        get() = store.getString("sound", "").orEmpty()
+        set(value) { store.edit().putString("sound", value).apply() }
 
     /** Empty values give the file's own names back. */
     fun rename(id: String, title: String, artist: String) {

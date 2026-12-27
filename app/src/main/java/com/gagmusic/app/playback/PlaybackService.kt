@@ -71,31 +71,14 @@ class PlaybackService : MediaSessionService() {
     private val queueStore by lazy { QueueStore(this) }
     private var placeSavedAt = 0L
     private val playerPrefs by lazy { PlayerPrefs(this) }
-    private var equalizer: android.media.audiofx.Equalizer? = null
-    private var equalizerSession = 0
-    private var equalizerPreset = -2
+    private val soundEffects = SoundEffects()
 
     /** Sleep timer and equalizer chosen in the player. */
     private fun applyPlayerChoices() {
         val until = playerPrefs.sleepUntil
         if (player.pauseAtEndOfMediaItems != (until == -1L)) player.pauseAtEndOfMediaItems = until == -1L
         if (until > 0 && System.currentTimeMillis() >= until) { player.pause(); playerPrefs.sleepUntil = 0 }
-        val session = player.audioSessionId
-        val preset = playerPrefs.equalizer
-        if (session == 0 || (session == equalizerSession && preset == equalizerPreset)) return
-        // Some phones have no equalizer: the choice then simply does nothing.
-        runCatching {
-            if (session != equalizerSession) {
-                equalizer?.release()
-                equalizer = android.media.audiofx.Equalizer(0, session)
-                playerPrefs.equalizerNames = equalizer?.let { eq -> List(eq.numberOfPresets.toInt()) { eq.getPresetName(it.toShort()) } }.orEmpty()
-            }
-            equalizer?.let { eq ->
-                if (preset in 0 until eq.numberOfPresets.toInt()) { eq.usePreset(preset.toShort()); eq.enabled = true } else eq.enabled = false
-            }
-        }
-        equalizerSession = session
-        equalizerPreset = preset
+        soundEffects.apply(player, playerPrefs.sound)
     }
     private var repeatCounter: RepeatTimesCounter? = null
     private var counterTrackId: String? = null
@@ -486,6 +469,7 @@ class PlaybackService : MediaSessionService() {
         app.automaticLyrics.stop()
         app.automaticArtists.stop()
         session?.release()
+        soundEffects.release()
         player.release()
         super.onDestroy()
     }

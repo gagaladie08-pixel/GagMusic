@@ -37,18 +37,15 @@ fun PlayerSheet(
     track: Track, artists: List<String>, favorite: Boolean, hasLyrics: Boolean, canSync: Boolean,
     onDismiss: () -> Unit, onFavorite: () -> Unit, onPlaylist: () -> Unit, onArtist: () -> Unit, onAlbum: () -> Unit,
     onTranslate: () -> Unit, onSearch: () -> Unit, onSync: () -> Unit, onEdit: (String, String) -> Unit,
-    onInfo: () -> Unit, onMore: () -> Unit,
+    onInfo: () -> Unit, onMore: () -> Unit, onEqualizer: () -> Unit,
 ) {
     val context = LocalContext.current
     val prefs = remember { PlayerPrefs(context) }
     val universe = LocalUniverse.current
     val insights = LocalStatsInsights.current
     var timer by remember { mutableStateOf(false) }
-    var equalizer by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
     var sleep by remember { mutableLongStateOf(prefs.sleepUntil) }
-    var preset by remember { mutableIntStateOf(prefs.equalizer) }
-    val names = remember(equalizer) { prefs.equalizerNames }
     fun go(action: () -> Unit) { onDismiss(); action() }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = universe.surface) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp).padding(bottom = 24.dp).testTag("player_sheet"),
@@ -84,7 +81,7 @@ fun PlayerSheet(
                 Tile("Modifier", { editing = true }) { TileIcon(Icons.Outlined.Edit) }
             }
             Column(Modifier.clip(RoundedCornerShape(24.dp)).background(universe.accent.copy(alpha = .08f))) {
-                Line(Icons.Outlined.Tune, "Égaliseur", names.getOrNull(preset) ?: "Désactivé") { equalizer = true }
+                Line(Icons.Outlined.Tune, "Égaliseur", com.gagmusic.app.playback.SoundSettings.decode(prefs.sound).let { if (it.on) it.preset else "Désactivé" }) { go(onEqualizer) }
                 Line(Icons.Outlined.Info, "Informations du morceau", "Fichier et source des paroles") { go(onInfo) }
                 Line(Icons.Outlined.MoreHoriz, "Plus d’actions", "Partager, masquer, paroles à coller…") { go(onMore) }
             }
@@ -93,9 +90,6 @@ fun PlayerSheet(
     if (timer) Choices("Minuteur", listOf(0L to "Désactivé", 15L to "15 minutes", 30L to "30 minutes", 60L to "1 heure", -1L to "Fin du morceau"), { timer = false }) { minutes ->
         sleep = if (minutes > 0) System.currentTimeMillis() + minutes * 60_000 else minutes
         prefs.sleepUntil = sleep
-    }
-    if (equalizer) Choices("Égaliseur", listOf(-1 to "Désactivé") + names.mapIndexed { i, n -> i to n }, { equalizer = false }) {
-        preset = it; prefs.equalizer = it
     }
     if (editing) {
         var title by remember { mutableStateOf(track.title) }
