@@ -23,11 +23,12 @@ class FilRougeModelTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val directory = File(instrumentation.targetContext.filesDir, "test-${model.folder}").apply { mkdirs() }
         try {
-            model.files.forEach { path ->
-                OkHttpClient().newCall(Request.Builder().url(model.url(path)).build()).execute().use { response ->
-                    assertTrue("$path : ${response.code}", response.isSuccessful)
-                    File(directory, path.substringAfterLast('/')).outputStream().use { response.body!!.byteStream().copyTo(it) }
+            model.files.forEach { file ->
+                OkHttpClient().newCall(Request.Builder().url(model.url(file.path)).build()).execute().use { response ->
+                    assertTrue("${file.path} : ${response.code}", response.isSuccessful)
+                    File(directory, file.name).outputStream().use { response.body!!.byteStream().copyTo(it) }
                 }
+                assertTrue("${file.name} : contenu inattendu", file.matches(File(directory, file.name)))
             }
             val reference = JSONObject(instrumentation.context.assets.open("filrouge_ids.json").bufferedReader().readText())
             val tokenizer = TokenizerLoader.load(model, File(directory, "tokenizer.json"))
