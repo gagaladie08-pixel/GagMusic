@@ -1,4 +1,4 @@
-# Égaliseur et effets sonores (maquette du 27/12/2026, pas encore codée)
+# Égaliseur et effets sonores (écran codé le 27/12/2026 ; effets, « Sec » et « Largeur » à développer)
 
 Demande du propriétaire : l'écran « Égaliseur » a deux sections, au style premium GagMusic
 (fond sombre, couleur d'accent du thème, coins coupés, titres en police du thème).
