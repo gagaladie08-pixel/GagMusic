@@ -1,5 +1,5 @@
 """Writes the token ids of the official tokenizers, so the Kotlin ones can be compared on a device."""
-import json, pathlib, urllib.request
+import hashlib, json, pathlib, urllib.request
 from tokenizers import Tokenizer
 
 TEXTS = [
@@ -20,9 +20,10 @@ for name, (repo, revision) in REPOS.items():
     print(name, "revision", info["sha"])
     for file in info["siblings"]:
         if file["rfilename"] in ("tokenizer.json", "onnx/model_quantized.onnx", "onnx/model_quantized.onnx_data"):
-            print(" ", file["rfilename"], file.get("size"))
+            print(" ", file["rfilename"], file.get("size"), (file.get("lfs") or {}).get("sha256"), file.get("blobId"))
     path, _ = urllib.request.urlretrieve(f"https://huggingface.co/{repo}/resolve/{revision}/tokenizer.json")
     tokenizer = Tokenizer.from_file(path)
+    print(" ", "tokenizer sha256", hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest(), pathlib.Path(path).stat().st_size)
     out[name] = [tokenizer.encode(text).ids for text in TEXTS]
 target = pathlib.Path("app/src/androidTest/assets/filrouge_ids.json")
 target.parent.mkdir(parents=True, exist_ok=True)

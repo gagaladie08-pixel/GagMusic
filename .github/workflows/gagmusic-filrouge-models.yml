@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [arena/fil-rouge]
-    paths: ['app/src/main/java/com/gagmusic/app/filrouge/**', 'app/src/androidTest/**/FilRouge*', '.github/workflows/gagmusic-filrouge-models.yml']
+    paths: ['app/src/main/java/com/gagmusic/app/filrouge/**', 'app/src/androidTest/**/FilRouge*', '.github/workflows/gagmusic-filrouge-models.yml', 'scripts/filrouge-reference.py']
 
 permissions:
   contents: read
