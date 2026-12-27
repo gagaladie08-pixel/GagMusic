@@ -37,7 +37,7 @@ import com.gagmusic.app.ui.theme.LocalUniverse
 @Composable
 fun SettingsScreen(data: LocalData, vm: MainViewModel, onBack: () -> Unit, onAppearance: () -> Unit, onHidden: () -> Unit, onHistory: () -> Unit, onSystem: () -> Unit, onNotifications: () -> Unit, onApi: () -> Unit,
                    artistSplit: ArtistSplit = ArtistSplit.SMART, onArtistSplit: (ArtistSplit) -> Unit = {},
-                   onDiagnostic: () -> Unit = {}, onAmbient: () -> Unit = {}) {
+                   onDiagnostic: () -> Unit = {}, onAmbient: () -> Unit = {}, onFilRouge: () -> Unit = {}) {
     val context = LocalContext.current
     var licenceDirectory by remember { mutableStateOf<String?>(null) }
     var artistSplitOpen by remember { mutableStateOf(false) }
@@ -91,6 +91,7 @@ fun SettingsScreen(data: LocalData, vm: MainViewModel, onBack: () -> Unit, onApp
         // A reading tool, not a repair: it shows why a name produces a second card instead of
         // letting the cause be guessed from a screenshot.
         item { SettingRow("Diagnostic des artistes", "Caractères invisibles, espaces, noms inversés", Icons.Outlined.Info, onDiagnostic) }
+        item { SettingRow("Fil Rouge", "Thèmes des paroles · modèles à télécharger", Icons.Outlined.Timeline, onFilRouge) }
         // A visible, reversible switch: the queue can be tried without audio, on an empty
         // library or in a browser preview. Nothing is hidden and nothing plays.
         item {
