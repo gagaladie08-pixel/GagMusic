@@ -26,7 +26,7 @@ jobs:
         with:
           gradle-version: wrapper
       - name: Identifiants de référence des tokenizers
-        run: pip install tokenizers && python3 scripts/filrouge-reference.py
+        run: pip install 'tokenizers==0.21.4' && python3 scripts/filrouge-reference.py
       - name: Activer KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
