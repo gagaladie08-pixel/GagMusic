@@ -36,6 +36,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
+import coil.imageLoader
+import coil.request.ImageRequest
+import com.novastats.app.data.db.NovaDatabase
 import com.novastats.app.domain.*
 import com.novastats.app.ui.theme.*
 import kotlinx.coroutines.*
@@ -48,7 +51,7 @@ import kotlin.math.*
 /** Fond animé fourni par l’application (celui de l’onglet Artiste). */
 val LocalCountdownBackdrop = staticCompositionLocalOf<@Composable (String) -> Unit> { {} }
 
-private class Labels(val opening: String, val date: String, val last: String, val count: String, val header: String)
+internal class Labels(val opening: String, val date: String, val last: String, val count: String, val header: String)
 
 private fun labels(chart: Chart, period: Period, anchor: LocalDate, current: Boolean): Labels {
     val name = when (chart) { Chart.HOT_100 -> "HOT 100"; Chart.ARTIST_50 -> "ARTIST 50"; Chart.ALBUMS_75 -> "ALBUM 75" }
@@ -76,16 +79,17 @@ internal fun CountdownVisualButton(items: List<ChartItem>, chart: Chart, period:
     if (open) {
         val top = items.filter { it.officialPosition in 1..10 }.sortedByDescending { it.officialPosition }
         Dialog({ open = false }, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-            Countdown(top, chart, labels(chart, period, anchor, current)) { open = false }
+            Countdown(top, chart, labels(chart, period, anchor, current), Math.floorMod((anchor.toEpochDay() + 3) / 7, 6L).toInt()) { open = false }
         }
     }
 }
 
 /** Étape 0 = ouverture, 1..n = éléments, n + 1 = récapitulatif. */
 @Composable
-private fun Countdown(top: List<ChartItem>, chart: Chart, l: Labels, onClose: () -> Unit) {
+private fun Countdown(top: List<ChartItem>, chart: Chart, l: Labels, style: Int, onClose: () -> Unit) {
     val context = LocalContext.current
     val theme = Nova.theme
+    val scope = rememberCoroutineScope()
     var step by remember { mutableIntStateOf(0) }
     var ms by remember { mutableIntStateOf(0) }
     var paused by remember { mutableStateOf(false) }
@@ -100,7 +104,7 @@ private fun Countdown(top: List<ChartItem>, chart: Chart, l: Labels, onClose: ()
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
             top.forEach { item ->
-                findUri(context, item, chart)?.let {
+                findUri(context, item, chart, targetTrack(context, item, chart))?.let {
                     // Lecture possible tout de suite (40 % du titre), affinée après analyse.
                     clips[item.entityId] = it to -1
                     if (!ready) { clips[item.entityId] = it to excerpt(context, it); ready = true }
@@ -154,15 +158,17 @@ private fun Countdown(top: List<ChartItem>, chart: Chart, l: Labels, onClose: ()
                             fontWeight = FontWeight.Black, modifier = Modifier.alpha((ms / 1000f).coerceAtMost(1f)))
                         if (ms in 3000..4000) Text(l.date, color = theme.accent, modifier = Modifier.align(Alignment.BottomCenter).padding(48.dp))
                     }
-                    step == end -> Recap(top.asReversed(), l, { go(0) }) { share(context, top.asReversed(), l, theme.primary.toArgb(), theme.background.toArgb()) }
+                    step == end -> Recap(top.asReversed(), l, { go(0) }) { scope.launch { share(context, top.asReversed(), l, theme.primary.toArgb(), theme.background.toArgb()) } }
                     one && ms < 2000 -> Box(Modifier.fillMaxSize(), Alignment.Center) {
-                        Text("ET LE N°1 EST…", color = theme.primary, fontSize = 32.sp, fontWeight = FontWeight.Black)
+                        Text("ET LE N°1 EST…", color = theme.primary, fontSize = 32.sp, fontWeight = FontWeight.Black,
+                            modifier = Modifier.enter(theme.signature, (ms % 1000 / 700f).coerceAtMost(1f)))
+                        Fx(theme.signature, ms / 2000f)
                     }
                     else -> {
                         val item = top[step - 1]
                         val climb = top.maxOfOrNull { (it.movement as? Movement.Up)?.places ?: 0 } ?: 0
                         val t = if (one) ms - 2000 else ms
-                        Box(Modifier.enter(theme.signature, (t / 700f).coerceIn(0f, 1f))) { Card(item, l, t, climb, if (one) 13000 else 10000) }
+                        Box(Modifier.enter(theme.signature, (t / 700f).coerceIn(0f, 1f))) { Card(item, l, t, climb, if (one) 13000 else 10000, style) }
                         if (t < 700) Fx(theme.signature, t / 700f)
                     }
                 }
@@ -172,7 +178,7 @@ private fun Countdown(top: List<ChartItem>, chart: Chart, l: Labels, onClose: ()
 }
 
 @Composable
-private fun Card(item: ChartItem, l: Labels, t: Int, climb: Int, duration: Int) {
+private fun Card(item: ChartItem, l: Labels, t: Int, climb: Int, duration: Int, style: Int) {
     val theme = Nova.theme
     fun a(from: Int) = ((t - from) / 500f).coerceIn(0f, 1f)
     val move = item.movement
@@ -183,6 +189,10 @@ private fun Card(item: ChartItem, l: Labels, t: Int, climb: Int, duration: Int) 
         move is Movement.Up -> "▲ ${move.places}"
         move is Movement.Down -> "▼ ${move.places}"
         else -> "="
+    }
+    if (style != 0) {
+        Styled(style, item, l, t, badge, Modifier.alpha(((duration - t) / 300f).coerceIn(0f, 1f)))
+        return
     }
     // Style « affiche ».
     Column(Modifier.fillMaxSize().alpha(((duration - t) / 300f).coerceIn(0f, 1f))) {
@@ -241,16 +251,19 @@ private fun Modifier.enter(s: Signature, p: Float) = graphicsLayer {
 private fun Recap(items: List<ChartItem>, l: Labels, onReplay: () -> Unit, onShare: () -> Unit) {
     val theme = Nova.theme
     val ink = if (theme.primary.luminance() > 0.4f) Color.Black else Color.White
-    var shown by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) { while (shown < items.size) { delay(250); shown++ } }
+    var ms by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) { while (ms < 4500) { delay(50); ms += 50 } }
+    fun p(from: Int) = ((ms - from) / 450f).coerceIn(0f, 1f)
+    Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { ms = 4500 } }) {
     Column(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxWidth().background(theme.primary).padding(16.dp, 8.dp)) {
+        Column(Modifier.fillMaxWidth().graphicsLayer { translationY = (p(0) - 1f) * size.height }.background(theme.primary).padding(16.dp, 8.dp)) {
             Text(l.header, color = ink, fontSize = 24.sp, fontWeight = FontWeight.Black)
             Text(l.date, color = ink, fontSize = 12.sp)
         }
         items.forEachIndexed { i, item ->
             val first = item.officialPosition == 1
-            Row(Modifier.weight(if (first) 2.2f else 1f).fillMaxWidth().alpha(if (i >= items.size - shown) 1f else 0f)
+            Row(Modifier.weight(if (first) 2.2f else 1f).fillMaxWidth().alpha(p(if (first) 2600 else 300 + (items.size - 1 - i) * 200))
+                .enter(theme.signature, p(if (first) 2600 else 300 + (items.size - 1 - i) * 200))
                 .padding(8.dp, 2.dp).clip(RoundedCornerShape(10.dp))
                 .background((if (first) theme.primary else theme.surface).copy(alpha = if (first) 0.35f else 0.7f)).padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
@@ -260,13 +273,23 @@ private fun Recap(items: List<ChartItem>, l: Labels, onReplay: () -> Unit, onSha
                     Text(item.name, color = theme.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(item.secondary.orEmpty(), color = theme.textSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Text(lastRank(item), color = theme.accent, fontSize = 13.sp)
+                val move = item.movement
+                Text(when (move) {
+                    Movement.New -> "NOUVEAU"
+                    Movement.Reentry -> "RETOUR"
+                    is Movement.Up -> "▲ ${move.places}"
+                    is Movement.Down -> "▼ ${move.places}"
+                    else -> "="
+                }, color = theme.background, fontSize = 11.sp, fontWeight = FontWeight.Black,
+                    modifier = Modifier.alpha(p(3200)).clip(RoundedCornerShape(50)).background(theme.accent).padding(8.dp, 2.dp))
             }
         }
-        Row(Modifier.fillMaxWidth().padding(8.dp), Arrangement.SpaceEvenly) {
+        Row(Modifier.fillMaxWidth().padding(8.dp).alpha(p(3700)), Arrangement.SpaceEvenly) {
             Button(onReplay) { Text("Revoir") }
             Button(onShare) { Text("Partager l’image") }
         }
+    }
+    if (ms in 2600..3600) Fx(theme.signature, (ms - 2600) / 1000f)
     }
 }
 
@@ -364,19 +387,30 @@ private class Mixer(private val context: Context) {
     fun release() { current?.release(); old?.release(); current = null; old = null; audio.abandonAudioFocus(null) }
 }
 
-/** Fichier audio de l’élément (pour un artiste ou un album : un de ses titres). */
-private fun findUri(context: Context, item: ChartItem, chart: Chart): Uri? = runCatching {
+/** Titre visé : lui-même (Hot 100) ou le plus écouté de l'artiste / l'album, avec son album. */
+private suspend fun targetTrack(context: Context, item: ChartItem, chart: Chart): Pair<String, String?>? = runCatching {
+    val dao = NovaDatabase.get(context).trackDao()
+    when (chart) {
+        Chart.HOT_100 -> dao.search(item.name, 50).firstOrNull { it.track.trackId == item.entityId }
+        Chart.ARTIST_50 -> dao.topOfArtist(item.entityId, 1).firstOrNull()
+        Chart.ALBUMS_75 -> dao.ofAlbum(item.entityId).firstOrNull()
+    }?.let { it.track.title to it.albumTitle }
+}.getOrNull()
+
+private fun findUri(context: Context, item: ChartItem, chart: Chart, target: Pair<String, String?>?): Uri? = runCatching {
     val base = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-    val (where, args) = when (chart) {
-        Chart.HOT_100 -> "title = ? COLLATE NOCASE AND artist LIKE ?" to
-            arrayOf(item.name, "%${item.secondary.orEmpty().substringBefore(',').trim()}%")
-        Chart.ARTIST_50 -> "artist LIKE ?" to arrayOf("%${item.name}%")
-        Chart.ALBUMS_75 -> "album = ? COLLATE NOCASE" to arrayOf(item.name)
-    }
-    fun first(w: String, a: Array<String>) = context.contentResolver.query(base, arrayOf("_id"), w, a, null)?.use {
+    fun first(w: String, vararg a: String) = context.contentResolver.query(base, arrayOf("_id"), w, arrayOf(*a), null)?.use {
         if (it.moveToFirst()) ContentUris.withAppendedId(base, it.getLong(0)) else null
     }
-    first(where, args) ?: if (chart == Chart.HOT_100) first("title = ? COLLATE NOCASE", arrayOf(item.name)) else null
+    val title = target?.first ?: item.name
+    val artist = if (chart == Chart.ARTIST_50) item.name else item.secondary.orEmpty().substringBefore(',').trim()
+    target?.second?.let { first("title = ? COLLATE NOCASE AND album = ? COLLATE NOCASE", title, it) }
+        ?: first("title = ? COLLATE NOCASE AND artist LIKE ?", title, "%$artist%")
+        ?: when (chart) {
+            Chart.HOT_100 -> first("title = ? COLLATE NOCASE", title)
+            Chart.ARTIST_50 -> first("artist LIKE ?", "%$artist%")
+            Chart.ALBUMS_75 -> first("album = ? COLLATE NOCASE", item.name)
+        }
 }.getOrNull()
 
 /** Début (ms) du passage le plus fort, mesuré entre 15 % et 80 % du titre ; 40 % en cas d’échec. */
@@ -428,8 +462,12 @@ private fun excerpt(context: Context, uri: Uri): Int {
 
 /** Dessine le tableau en image et ouvre le partage. */
 @Suppress("DEPRECATION")
-private fun share(context: Context, items: List<ChartItem>, l: Labels, head: Int, bg: Int) {
+private suspend fun share(context: Context, items: List<ChartItem>, l: Labels, head: Int, bg: Int) {
     runCatching {
+        val covers = items.map { item ->
+            (context.imageLoader.execute(ImageRequest.Builder(context).data(item.coverUrl).allowHardware(false).build())
+                .drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+        }
         val bitmap = Bitmap.createBitmap(1080, 1350, Bitmap.Config.ARGB_8888)
         val canvas = android.graphics.Canvas(bitmap)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -438,14 +476,19 @@ private fun share(context: Context, items: List<ChartItem>, l: Labels, head: Int
             canvas.drawText(s, x, y, paint)
         }
         canvas.drawColor(bg)
+        covers.firstOrNull()?.let {
+            paint.alpha = 50
+            canvas.drawBitmap(it, null, android.graphics.Rect(-135, 0, 1215, 1350), paint)
+        }
         paint.color = head; canvas.drawRect(0f, 0f, 1080f, 300f, paint)
         val ink = if (Color(head).luminance() > 0.4f) android.graphics.Color.BLACK else android.graphics.Color.WHITE
         text(l.header, 60f, 160f, 96f, ink); text(l.date, 60f, 240f, 40f, ink)
         items.forEachIndexed { i, item ->
             val y = 390f + i * 95f
             text("${item.officialPosition}", 50f, y, 40f)
-            text(item.name.take(36), 140f, y, 36f)
-            text(item.secondary.orEmpty().take(45), 140f, y + 38f, 26f)
+            covers[i]?.let { paint.alpha = 255; canvas.drawBitmap(it, null, android.graphics.Rect(120, y.toInt() - 40, 200, y.toInt() + 40), paint) }
+            text(item.name.take(32), 220f, y, 36f)
+            text(item.secondary.orEmpty().take(40), 220f, y + 38f, 26f)
             text(lastRank(item), 960f, y, 34f, head)
         }
         val url = MediaStore.Images.Media.insertImage(context.contentResolver, bitmap, "nova_top10_${System.currentTimeMillis()}", null)
