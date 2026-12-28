@@ -130,6 +130,7 @@ fun SettingsScreen(data: LocalData, vm: MainViewModel, onBack: () -> Unit, onApp
         item { SettingRow("Autorisation de notification", "Commandes de lecture et écran verrouillé", Icons.Outlined.NotificationsNone, onNotifications) }
         item { SettingRow("Autorisations Android", "Gérer l’accès à votre musique", Icons.Outlined.Security, onSystem) }
         item { SettingsCategory("À propos") }
+        item { SettingRow("Revoir l’introduction", "Les 7 scènes du premier lancement", Icons.Outlined.Refresh) { com.gagmusic.app.ui.onboarding.replayOnboarding(context) } }
         item { SectionHeader("Privé par construction") }
         item { Notice("La lecture reste locale et sans compte obligatoire. Les recherches activées démarrent automatiquement quand Internet est disponible ; seuls les champs nécessaires sont envoyés au service concerné. Aucun audio, historique ni bibliothèque complète n’est transmis. ML Kit peut émettre les diagnostics Google déclarés après activation. Les sauvegardes automatiques Android sont désactivées.") }
         item { SectionHeader("Fonctions et limites actuelles") }

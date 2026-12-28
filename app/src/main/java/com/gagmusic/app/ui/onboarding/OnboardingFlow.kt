@@ -1,6 +1,7 @@
 package com.gagmusic.app.ui.onboarding
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.media.ToneGenerator
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -39,12 +40,22 @@ private val Gold = listOf(Color(0xFFFFF7A8), Color(0xFFFFD400), Color(0xFFA36B00
 
 enum class Scene { BEAT, WAVE, CONCERT, LIBRARY, CATWALK, CARD, VINYL }
 
+/** Fait réapparaître l'introduction, sans toucher aux données de l'application. */
+fun replayOnboarding(context: Context) {
+    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_DONE, false).apply()
+}
+
 /** Affiche l'onboarding au premier lancement, puis l'application. */
 @Composable
 fun OnboardingGate(vm: MainViewModel, askAudio: () -> Unit, app: @Composable () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
     var done by remember { mutableStateOf(prefs.getBoolean(KEY_DONE, false)) }
+    DisposableEffect(prefs) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { store, _ -> done = store.getBoolean(KEY_DONE, false) }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
     if (done) app() else OnboardingFlow(vm, askAudio) {
         prefs.edit().putBoolean(KEY_DONE, true).apply()
         done = true
