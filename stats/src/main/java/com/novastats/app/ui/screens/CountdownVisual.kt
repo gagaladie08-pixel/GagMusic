@@ -90,6 +90,12 @@ private fun Countdown(top: List<ChartItem>, chart: Chart, l: Labels, style: Int,
     val context = LocalContext.current
     val theme = Nova.theme
     val scope = rememberCoroutineScope()
+    // L'écran reste allumé pendant toute la présentation.
+    val view = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(view) {
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = false }
+    }
     var step by remember { mutableIntStateOf(0) }
     var ms by remember { mutableIntStateOf(0) }
     var paused by remember { mutableStateOf(false) }
