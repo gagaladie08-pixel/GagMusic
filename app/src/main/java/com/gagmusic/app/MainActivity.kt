@@ -124,9 +124,9 @@ class MainActivity : ComponentActivity() {
                 .collectAsStateWithLifecycle(initialValue = false)
             val small = inPip.value || (inSmallScreen.value && hasTrack && PlayerPrefs(this).floatingLyrics)
             if (small) FloatingPlayer(vm, showControls = !inPip.value)
-            else screens.SaveableStateProvider("app") { GagApp(vm, { audioPermission.launch(vm.repository.audioPermission()) }, ::requestNotifications,
+            else com.gagmusic.app.ui.onboarding.OnboardingGate(vm, { audioPermission.launch(vm.repository.audioPermission()) }) { screens.SaveableStateProvider("app") { GagApp(vm, { audioPermission.launch(vm.repository.audioPermission()) }, ::requestNotifications,
                 { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }, ::requestDeletion,
-                { kind, id -> imageKind = kind; imageId = id; imagePicker.launch(arrayOf("image/*")) }) }
+                { kind, id -> imageKind = kind; imageId = id; imagePicker.launch(arrayOf("image/*")) }) } }
         }
         ContextCompat.registerReceiver(this, pipControls, IntentFilter(PIP_CONTROL), ContextCompat.RECEIVER_NOT_EXPORTED)
         // Keeps the pause/play icon and the auto-enter rule in step with the player.
