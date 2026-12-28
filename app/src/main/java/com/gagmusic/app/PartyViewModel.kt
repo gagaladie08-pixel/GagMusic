@@ -11,6 +11,13 @@ import com.gagmusic.app.data.NoPartyVoice
 import com.gagmusic.app.data.PartyVoice
 import com.gagmusic.app.playback.AndroidPartyVoice
 import com.gagmusic.app.data.PartyAudio
+import com.gagmusic.app.data.PartyKeepAlive
+import com.gagmusic.app.data.NoPartyKeepAlive
+import com.gagmusic.app.data.PartyMember
+import com.gagmusic.app.data.PARTY_BITRATES
+import com.gagmusic.app.data.CoverEncoder
+import com.gagmusic.app.playback.AndroidPartyKeepAlive
+import kotlinx.coroutines.flow.Flow
 import com.gagmusic.app.data.PARTY_CHAT_KEPT
 import com.gagmusic.app.data.PartyChatLine
 import com.gagmusic.app.data.PartyEntry
@@ -73,6 +80,8 @@ class PartyViewModel(
     private val nowMs: () -> Long = { android.os.SystemClock.elapsedRealtime() },
     private val ping: suspend (String) -> Boolean = ::pingRelay,
     private val voice: PartyVoice = NoPartyVoice,
+    private val keepAlive: PartyKeepAlive = NoPartyKeepAlive,
+    private val coverOf: suspend (String?) -> ByteArray? = { null },
 ) : ViewModel() {
     private val scope: CoroutineScope by lazy { injectedScope ?: viewModelScope }
     private val mutableState = MutableStateFlow(PartyState())
@@ -113,6 +122,48 @@ class PartyViewModel(
         audio.setMuted(mutableGuestPaused.value)
     }
 
+    private val mutableBitrate = MutableStateFlow(settings.bitrate)
+    /** The quality of the sound this phone sends when it hosts, in bit/s. */
+    val bitrate: StateFlow<Int> = mutableBitrate.asStateFlow()
+
+    fun setBitrate(value: Int) {
+        if (value !in PARTY_BITRATES) return
+        settings.bitrate = value
+        mutableBitrate.value = value
+        audio.setBitrate(value)
+    }
+
+    private var hostSong: HostSong? = null
+    private var hostPosition: () -> PlaybackInfo? = { null }
+    private var hostFeed: Job? = null
+    private var heartbeat: Job? = null
+    private var sentSong: HostSong? = null
+
+    /**
+     * What this phone's player is doing, sent to the guests while hosting. It is collected here and not by
+     * a screen, so a locked phone keeps telling them about new songs.
+     */
+    fun followHost(songs: Flow<HostSong?>, position: () -> PlaybackInfo) {
+        hostPosition = position
+        hostFeed?.cancel()
+        hostFeed = scope.launch { songs.collect { hostSong = it; sendHost() } }
+    }
+
+    private suspend fun sendHost() {
+        if (mutableState.value.session?.role != PartyRole.HOST || mutableState.value.reconnecting) return
+        val song = hostSong ?: return
+        val sent = sentSong
+        if (sent == null || !sent.sameTrack(song)) {
+            val session = epoch
+            val cover = coverOf(song.artwork)
+            // The session or the song may have changed while the picture was being shrunk.
+            if (session != epoch || hostSong?.sameTrack(song) != true) return
+            publishTrack(TrackInfo(song.id, song.title, song.artist, song.durationMs, cover, song.lyrics, song.timing))
+        } else if (sent.playing == song.playing) return
+        sentSong = song
+        hostPosition()?.let(::publishPlayback)
+    }
+
     private val mutableVoiceAuto = MutableStateFlow(settings.voiceAutoPlay)
     /** Whether voice messages of others are read aloud as they arrive, on this phone. */
     val voiceAutoPlay: StateFlow<Boolean> = mutableVoiceAuto.asStateFlow()
@@ -144,7 +195,7 @@ class PartyViewModel(
     }
 
     fun startVoice() {
-        if (mutableRecording.value || mutableState.value.session?.voice != true) return
+        if (mutableRecording.value || mutableState.value.session?.voice != true || mutableState.value.reconnecting) return
         voice.stopPlaying()
         mutablePlayingVoice.value = null
         mutableRecording.value = voice.startRecording { finishVoice(send = true) }
@@ -240,7 +291,7 @@ class PartyViewModel(
     /** Sends a written message to everyone in the session. False when there is nothing to send. */
     fun sendChat(text: String): Boolean {
         val cleaned = PartyRules.cleanChat(text)
-        if (cleaned.isEmpty() || mutableState.value.session == null) return false
+        if (cleaned.isEmpty() || mutableState.value.session == null || mutableState.value.reconnecting) return false
         transport?.sendChat(cleaned)
         return true
     }
@@ -285,8 +336,19 @@ class PartyViewModel(
         mutableGuestNow.value = GuestNow()
         mutableChat.value = emptyList()
         eventsJob = scope.launch { link.events.collect { onEvent(it) } }
+        keepAlive.start()
         if (role == PartyRole.HOST) {
+            audio.setBitrate(mutableBitrate.value)
             audio.startSending(link::sendAudio)
+            sentSong = null
+            scope.launch { sendHost() }
+            // Guests extrapolate the position between messages; a regular update corrects any drift or seek.
+            heartbeat = scope.launch {
+                while (true) {
+                    delay(3_000)
+                    if (!mutableState.value.reconnecting) hostPosition()?.let(::publishPlayback)
+                }
+            }
         } else {
             link.setAudioListener(audio::play)
             audio.startPlaying(link::toLocalTime)
@@ -335,8 +397,29 @@ class PartyViewModel(
                 }
             }
             is PartyEvent.Entente -> Unit
+            PartyEvent.Reconnecting -> {
+                finishVoice(send = false)
+                mutableState.update { it.copy(reconnecting = true) }
+            }
+            is PartyEvent.Reconnected -> resume(event.members)
             PartyEvent.Ended -> closeSession(PartyMessage.ENDED)
             PartyEvent.Lost -> closeSession(PartyMessage.CONNECTION_LOST)
+        }
+    }
+
+    private fun resume(members: List<PartyMember>) {
+        val session = mutableState.value.session ?: return
+        mutableState.update { it.copy(session = session.copy(members = members), reconnecting = false, live = it.live || members.size >= 2) }
+        if (session.role == PartyRole.HOST) {
+            // The song may have changed during the cut.
+            sentSong = null
+            scope.launch { sendHost() }
+        } else {
+            val link = transport ?: return
+            // A fresh player: the old one would stay behind by the length of the cut.
+            audio.startPlaying(link::toLocalTime)
+            audio.setMuted(mutableGuestPaused.value)
+            duck()
         }
     }
 
@@ -360,6 +443,10 @@ class PartyViewModel(
 
     private fun closeSession(message: PartyMessage?) {
         epoch++
+        heartbeat?.cancel()
+        heartbeat = null
+        sentSong = null
+        keepAlive.stop()
         mutableGuestNow.value = GuestNow()
         mutableChat.value = emptyList()
         waiting.clear()
@@ -385,5 +472,7 @@ class PartyViewModelFactory(private val application: Application) : ViewModelPro
         { url -> if (url == null) NoNetworkPartyTransport() else RelayPartyTransport(url) },
         AndroidPartyAudio(),
         voice = AndroidPartyVoice(application),
+        keepAlive = AndroidPartyKeepAlive(application),
+        coverOf = { uri -> withContext(Dispatchers.IO) { CoverEncoder.encode(application, uri) } },
     ) as T
 }

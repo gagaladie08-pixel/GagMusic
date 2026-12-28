@@ -7,6 +7,8 @@
 //                 track / playback  (serveur -> invités, datés ; un nouvel arrivant reçoit les derniers)
 //                 voice             (tout membre -> tous, sous forme de ligne 'chat' avec le son ; les 3 derniers sont rejoués)
 //                 chat              (tout membre -> serveur -> tous, sans délai ; les 30 derniers sont rejoués aux arrivants)
+//   resume            (membre coupé -> serveur, avec son jeton) -> resumed. Seuls les clients qui ont
+//                     demandé « resume: true » à la création ou à l'arrivée gardent leur place pendant la coupure.
 //   binaire     : l'hôte envoie des trames AAC (ADTS) ; chaque invité reçoit
 //                 [8 octets : heure du serveur en ms][4 octets : numéro de trame][trames ADTS]
 //
@@ -34,6 +36,7 @@ const MAX_FRAME_BYTES = 384 * 1024;
 const MAX_QUEUED_BYTES = 1_000_000; // au-delà, un invité trop lent saute des trames au lieu de tout ralentir
 const HEARTBEAT_MS = 30_000;
 const MAX_PASSWORD = 32;
+const RESUME_GRACE_MS = 90_000; // place gardée après une coupure réseau
 const MAX_COVER_CHARS = 120_000; // une pochette réduite en base64 ; plus grosse, elle est écartée
 const MIN_PLAYBACK_GAP_MS = 200;
 const MAX_CHAT_CHARS = 500;
@@ -97,7 +100,7 @@ const generateCode = (taken) => {
   return null;
 };
 
-export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now } = {}) {
+export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now, graceMs = RESUME_GRACE_MS } = {}) {
   const rooms = new Map(); // code -> { code, host: client, guests: Map(id -> client), seq }
 
   const httpServer = http.createServer((req, res) => {
@@ -177,9 +180,16 @@ export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now } = {}) 
     if (room.votes.size) countVotes(room);
   };
 
-  const leave = (client) => {
+  // intentional : le membre est parti de lui-même (fermeture 1000), pas à cause du réseau.
+  const leave = (client, intentional = false) => {
     const room = client.room;
     if (!room) return;
+    if (!intentional && client.token) {
+      client.awayTimer ??= setTimeout(() => leave(client, true), graceMs);
+      client.awayTimer.unref();
+      return;
+    }
+    clearTimeout(client.awayTimer);
     client.room = null;
     if (room.entente) return leaveEntente(client, room);
     if (room.host === client) {
@@ -211,7 +221,8 @@ export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now } = {}) 
       if (message.mode === 'entente') Object.assign(room, { entente: true, dj: client, list: null, accepted: new Set(), votes: new Set() });
       rooms.set(code, room);
       client.room = room;
-      return send(client, { t: 'created', voice: true, code, id: client.id, members: membersOf(room), ...(room.entente && { mode: 'entente', dj: client.id }) });
+      if (message.resume === true && !room.entente) client.token = randomUUID();
+      return send(client, { t: 'created', ...(client.token && { token: client.token }), voice: true, code, id: client.id, members: membersOf(room), ...(room.entente && { mode: 'entente', dj: client.id }) });
     }
 
     // Aperçu avant de rejoindre. Une session protégée ne dit rien de plus que « protégée ».
@@ -247,7 +258,8 @@ export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now } = {}) 
       client.name = cleanName(message.name, 'Invité');
       room.guests.set(client.id, client);
       client.room = room;
-      send(client, { t: 'joined', voice: true, code, id: client.id, members: membersOf(room), ...(room.entente && { mode: 'entente', dj: room.dj.id }) });
+      if (message.resume === true && !room.entente) client.token = randomUUID();
+      send(client, { t: 'joined', ...(client.token && { token: client.token }), voice: true, code, id: client.id, members: membersOf(room), ...(room.entente && { mode: 'entente', dj: room.dj.id }) });
       broadcastMembers(room);
       // Un nouvel arrivant voit tout de suite le morceau en cours, sans attendre le prochain changement.
       if (room.track) send(client, room.track);
@@ -256,6 +268,32 @@ export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now } = {}) 
       if (room.entente) {
         if (room.list) send(client, room.list);
         send(client, { t: 'accepted', ids: [...room.accepted] });
+      }
+      return;
+    }
+
+    // Retour après une coupure : le jeton remplace le mot de passe, et le membre garde son identité.
+    if (message.t === 'resume') {
+      if (client.room) return send(client, { t: 'error', reason: 'busy' });
+      const room = rooms.get(typeof message.code === 'string' ? message.code.toUpperCase() : '');
+      const old = room && everyone(room).find((m) => m.token && m.token === message.token);
+      if (!old) {
+        send(client, { t: 'error', reason: 'not_found' });
+        if (++client.failedJoins >= MAX_FAILED_JOINS) client.ws.close(1008, 'trop d\'essais');
+        return;
+      }
+      clearTimeout(old.awayTimer);
+      Object.assign(client, { id: old.id, name: old.name, token: old.token, chatTimes: old.chatTimes, room });
+      const isHost = room.host === old;
+      if (isHost) room.host = client; else room.guests.set(client.id, client);
+      old.room = null;
+      old.ws.terminate(); // une ancienne liaison à moitié morte ne doit plus rien recevoir
+      send(client, { t: 'resumed', voice: true, code: room.code, id: client.id, members: membersOf(room) });
+      broadcastMembers(room);
+      if (!isHost) {
+        if (room.track) send(client, room.track);
+        if (room.playback) send(client, room.playback);
+        for (const line of room.chat) send(client, { ...line, old: true });
       }
       return;
     }
@@ -347,7 +385,7 @@ export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now } = {}) 
     const client = { ws, id: randomUUID().slice(0, 8), name: '', room: null, failedJoins: 0, alive: true, lastPlaybackAt: -Infinity, chatTimes: [] };
     ws.on('pong', () => { client.alive = true; });
     ws.on('message', (data, isBinary) => (isBinary ? onBinary(client, data) : onText(client, data.toString())));
-    ws.on('close', () => leave(client));
+    ws.on('close', (code) => leave(client, code === 1000));
     ws.on('error', () => leave(client));
   });
 

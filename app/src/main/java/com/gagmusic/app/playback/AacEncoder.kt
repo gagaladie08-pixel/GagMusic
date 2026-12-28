@@ -13,11 +13,11 @@ import java.util.concurrent.TimeUnit
  * encoding. If the encoder falls behind, the oldest sound is dropped rather than the player slowed down:
  * the host's own listening always comes first.
  *
- * 256 kbit/s is close to impossible to tell from the original for most listeners, and is about 115 MB per
- * hour for each guest.
+ * 128 kbit/s (the default) is about 58 MB per hour for each guest; 256 kbit/s, close to impossible to tell
+ * from the original for most listeners, is about twice that.
  */
 class AacEncoder(
-    private val bitrate: Int = 256_000,
+    private val bitrate: Int = 128_000,
     private val sink: (frame: ByteArray) -> Unit,
 ) : PcmListener {
     private val queue = LinkedBlockingQueue<ByteArray>(QUEUE_CHUNKS)
@@ -95,7 +95,7 @@ class AacEncoder(
 
     /** Some phones refuse a high bitrate: lower ones are tried before giving up, and the failure is reported. */
     private fun createWithFallback(format: TapFormat): MediaCodec? {
-        for (rate in listOf(bitrate, 192_000, 128_000).distinct()) {
+        for (rate in listOf(bitrate, 192_000, 128_000, 96_000).filter { it <= bitrate }.distinct()) {
             try {
                 return create(format, rate)
             } catch (e: Exception) {

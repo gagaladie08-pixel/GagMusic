@@ -17,6 +17,9 @@ const val PARTY_MAX_MEMBERS = 5
 const val PARTY_CODE_LENGTH = 5
 const val PARTY_MAX_PASSWORD = 32
 const val PARTY_MAX_CHAT = 500
+/** Sound quality the host may choose, in bit/s. The first is the default: it spares mobile data. */
+val PARTY_BITRATES = listOf(128_000, 256_000)
+const val PARTY_DEFAULT_BITRATE = 128_000
 const val PARTY_CHAT_KEPT = 100
 const val PARTY_MAX_VOICE_MS = 60_000L
 /** A shorter press is a slip of the finger, not a message. */
@@ -67,6 +70,8 @@ data class PartyState(
     val message: PartyMessage? = null,
     /** The player screen is open: always for a guest, for the host once someone has joined. */
     val live: Boolean = false,
+    /** The network dropped and the link to the relay is being restored. */
+    val reconnecting: Boolean = false,
 )
 
 /** What a guest currently sees of the host's player. The position is extrapolated from [anchorLocalMs]. */
@@ -96,8 +101,11 @@ sealed interface PartyEvent {
     data class MembersChanged(val members: List<PartyMember>) : PartyEvent
     /** The host closed the session. */
     object Ended : PartyEvent
-    /** The link to the relay dropped. */
+    /** The link to the relay dropped for good. */
     object Lost : PartyEvent
+    /** The link dropped and is being restored; [Reconnected], [Ended] or [Lost] follows. */
+    object Reconnecting : PartyEvent
+    data class Reconnected(val members: List<PartyMember>) : PartyEvent
     /** The host changed song. [serverTimeMs] is the relay's clock when it heard it. */
     data class TrackChanged(val serverTimeMs: Long, val info: TrackInfo) : PartyEvent
     data class PlaybackChanged(val serverTimeMs: Long, val info: PlaybackInfo) : PartyEvent
@@ -135,10 +143,23 @@ interface PartyAudio {
     fun startPlaying(toLocalMs: (Long) -> Long?)
     fun play(packet: AudioPacket)
     fun stop()
+    /** Host only: the bitrate of the sound sent, applied at once if a session is running. */
+    fun setBitrate(bitrate: Int) = Unit
     /** A guest's own pause: the stream goes on silently, so resuming is instantly back in step. */
     fun setMuted(muted: Boolean) = Unit
     /** A guest's music goes down while a voice message is heard or recorded. */
     fun setDucked(ducked: Boolean) = Unit
+}
+
+/** Keeps a running session alive when the app is no longer on screen. */
+interface PartyKeepAlive {
+    fun start()
+    fun stop()
+}
+
+object NoPartyKeepAlive : PartyKeepAlive {
+    override fun start() = Unit
+    override fun stop() = Unit
 }
 
 /** Voice messages on this phone: one recording or one playback at a time. */

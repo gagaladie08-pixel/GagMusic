@@ -132,6 +132,7 @@ internal fun EntryScreen(vm: PartyViewModel, state: PartyState, host: HostPlayer
                         Button({ vm.create(name, password) }, wide.testTag("party_create"), enabled = !state.joining) {
                             Text(if (state.joining) "Connexion…" else "Créer la session")
                         }
+                        QualityChoice(vm)
                     }
                 }
                 EntryForm.JOIN -> GagCard(card) {
@@ -157,6 +158,23 @@ internal fun EntryScreen(vm: PartyViewModel, state: PartyState, host: HostPlayer
         if (state.joining) item {
             Text("Un serveur gratuit endormi peut mettre environ une minute à répondre.", Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodySmall)
         }
+    }
+}
+
+/** How much mobile data the party uses: the host's choice also decides what each guest downloads. */
+@Composable
+private fun QualityChoice(vm: PartyViewModel) {
+    val chosen by vm.bitrate.collectAsStateWithLifecycle()
+    Column(Modifier.padding(top = 14.dp)) {
+        Text("Qualité du son", style = MaterialTheme.typography.labelLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PARTY_BITRATES.forEach { rate ->
+                FilterChip(chosen == rate, { vm.setBitrate(rate) },
+                    label = { Text(if (rate == PARTY_DEFAULT_BITRATE) "${rate / 1000} kbit/s · économe" else "${rate / 1000} kbit/s") },
+                    modifier = Modifier.testTag("party_quality_${rate / 1000}"))
+            }
+        }
+        Text("Environ ${chosen / 1000 * 450 / 1000} Mo par heure et par invité.", style = MaterialTheme.typography.bodySmall)
     }
 }
 

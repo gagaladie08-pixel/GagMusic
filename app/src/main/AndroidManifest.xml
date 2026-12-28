@@ -76,6 +76,11 @@
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
         </service>
+        <!-- Keeps a Listening Party's sound and link running when the app is off screen. -->
+        <service
+            android:name=".playback.PartyService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
         <service
             android:name=".playback.PlaybackService"
             android:exported="true"

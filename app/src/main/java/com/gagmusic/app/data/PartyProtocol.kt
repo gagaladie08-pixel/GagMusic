@@ -22,8 +22,10 @@ data class PlaybackInfo(val playing: Boolean, val positionMs: Long, val duration
 
 /** What the relay can tell the app. */
 sealed interface RelayMessage {
-    data class Created(val code: String, val selfId: String, val members: List<PartyMember>, val dj: String = "", val voice: Boolean = false) : RelayMessage
-    data class Joined(val code: String, val selfId: String, val members: List<PartyMember>, val dj: String = "", val voice: Boolean = false) : RelayMessage
+    data class Created(val code: String, val selfId: String, val members: List<PartyMember>, val dj: String = "", val voice: Boolean = false, val token: String = "") : RelayMessage
+    data class Joined(val code: String, val selfId: String, val members: List<PartyMember>, val dj: String = "", val voice: Boolean = false, val token: String = "") : RelayMessage
+    /** The place was taken back after a network cut. */
+    data class Resumed(val members: List<PartyMember>) : RelayMessage
     data class Members(val members: List<PartyMember>) : RelayMessage
     object Ended : RelayMessage
     data class Peek(val preview: PartyPreview) : RelayMessage
@@ -43,9 +45,10 @@ object PartyProtocol {
     const val AUDIO_HEADER_BYTES = 12
 
     fun create(name: String, password: String = "", mode: String? = null): String =
-        JSONObject().put("t", "create").put("name", name).apply { if (password.isNotEmpty()) put("password", password); if (mode != null) put("mode", mode) }.toString()
+        JSONObject().put("t", "create").put("name", name).apply { if (password.isNotEmpty()) put("password", password); if (mode != null) put("mode", mode) else put("resume", true) }.toString()
     fun join(code: String, name: String, password: String = "", mode: String? = null): String =
-        JSONObject().put("t", "join").put("code", code).put("name", name).apply { if (password.isNotEmpty()) put("password", password); if (mode != null) put("mode", mode) }.toString()
+        JSONObject().put("t", "join").put("code", code).put("name", name).apply { if (password.isNotEmpty()) put("password", password); if (mode != null) put("mode", mode) else put("resume", true) }.toString()
+    fun resume(code: String, token: String): String = JSONObject().put("t", "resume").put("code", code).put("token", token).toString()
     fun track(info: TrackInfo): String = JSONObject().put("t", "track").put("id", info.id).put("title", info.title).put("artist", info.artist)
         .put("durationMs", info.durationMs).put("cover", info.cover?.let { Base64.getEncoder().encodeToString(it) } ?: "")
         .put("lyrics", info.lyrics).put("timing", info.timing).toString()
@@ -61,8 +64,9 @@ object PartyProtocol {
     fun parse(text: String): RelayMessage? = try {
         val json = JSONObject(text)
         when (json.optString("t")) {
-            "created" -> RelayMessage.Created(json.getString("code"), json.getString("id"), members(json.getJSONArray("members")), json.optString("dj"), json.optBoolean("voice"))
-            "joined" -> RelayMessage.Joined(json.getString("code"), json.getString("id"), members(json.getJSONArray("members")), json.optString("dj"), json.optBoolean("voice"))
+            "created" -> RelayMessage.Created(json.getString("code"), json.getString("id"), members(json.getJSONArray("members")), json.optString("dj"), json.optBoolean("voice"), json.optString("token"))
+            "joined" -> RelayMessage.Joined(json.getString("code"), json.getString("id"), members(json.getJSONArray("members")), json.optString("dj"), json.optBoolean("voice"), json.optString("token"))
+            "resumed" -> RelayMessage.Resumed(members(json.getJSONArray("members")))
             "members" -> RelayMessage.Members(members(json.getJSONArray("members")))
             "ended" -> RelayMessage.Ended
             "peek" -> RelayMessage.Peek(PartyPreview(json.optBoolean("protected"), json.optString("host"), json.optInt("members"), json.optString("title"), json.optString("artist")))

@@ -84,17 +84,18 @@ fun PartyScreen(vm: PartyViewModel, host: HostPlayer, modifier: Modifier = Modif
     val session = state.session
     when {
         session == null -> EntryScreen(vm, state, host, modifier)
-        !state.live -> LobbyScreen(vm, session, modifier)
-        else -> SessionScreen(vm, session, host, modifier, onMinimize)
+        !state.live -> LobbyScreen(vm, session, state.reconnecting, modifier)
+        else -> SessionScreen(vm, state, session, host, modifier, onMinimize)
     }
 }
 
 @Composable
-private fun LobbyScreen(vm: PartyViewModel, session: PartySession, modifier: Modifier) {
+private fun LobbyScreen(vm: PartyViewModel, session: PartySession, reconnecting: Boolean, modifier: Modifier) {
     val relayUrl by vm.relayUrl.collectAsStateWithLifecycle()
     LazyColumn(modifier.fillMaxSize().testTag("party_lobby"), contentPadding = PaddingValues(bottom = 24.dp)) {
         item { PageTitle("Votre session", "En attente d’invités") }
         if (relayUrl == null) item { Notice("Aucun serveur n’est réglé : personne ne peut rejoindre cette session.", Modifier.testTag("party_offline_notice")) }
+        if (reconnecting) item { Notice("Connexion coupée · reconnexion…", Modifier.testTag("party_reconnecting")) }
         item { SessionCard(session, relayUrl) }
         item {
             Text("Dès que quelqu’un rejoint, le lecteur s’ouvre. En attendant, choisissez votre musique dans la bibliothèque.",
@@ -124,7 +125,7 @@ private fun LobbyScreen(vm: PartyViewModel, session: PartySession, modifier: Mod
  * the same delay as the sound, and may pause it for itself only.
  */
 @Composable
-private fun SessionScreen(vm: PartyViewModel, session: PartySession, host: HostPlayer, modifier: Modifier, onMinimize: () -> Unit) {
+private fun SessionScreen(vm: PartyViewModel, state: PartyState, session: PartySession, host: HostPlayer, modifier: Modifier, onMinimize: () -> Unit) {
     val isHost = session.role == PartyRole.HOST
     val guest by vm.guestNow.collectAsStateWithLifecycle()
     val paused by vm.guestPaused.collectAsStateWithLifecycle()
@@ -204,6 +205,7 @@ private fun SessionScreen(vm: PartyViewModel, session: PartySession, host: HostP
                         commands = isHost, showsPause = if (isHost) playback.playing else !paused,
                     )
                     SoundStatus(isHost, when {
+                        state.reconnecting -> "Connexion coupée · reconnexion…"
                         isHost -> "Vos invités vous entendent"
                         paused -> "En pause pour vous seul"
                         else -> "En direct avec ${session.members.firstOrNull { it.isHost }?.name.orEmpty()}"

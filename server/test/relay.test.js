@@ -499,3 +499,52 @@ test('un vocal trop gros ou mal formé est ignoré', async () => {
   host.send({ t: 'chat', text: 'ok' });
   assert.equal((await host.next('chat')).text, 'ok');
 });
+
+test('après une coupure, hôte et invité reprennent leur place avec leur jeton', async () => {
+  const host = await connect();
+  host.send({ t: 'create', name: 'Awa', resume: true, password: 'secret' });
+  const created = await host.next('created');
+  const guest = await connect();
+  guest.send({ t: 'join', code: created.code, name: 'Bob', password: 'secret', resume: true });
+  const joined = await guest.next('joined');
+  assert.ok(created.token && joined.token);
+
+  host.ws.terminate(); // coupure réseau : pas de fermeture propre
+  const back = await connect();
+  back.send({ t: 'resume', code: created.code, token: created.token });
+  const resumed = await back.next('resumed');
+  assert.equal(resumed.id, created.id);
+  assert.deepEqual(resumed.members.map((m) => m.name), ['Awa', 'Bob']);
+
+  guest.ws.terminate();
+  const again = await connect();
+  again.send({ t: 'resume', code: created.code, token: joined.token });
+  assert.equal((await again.next('resumed')).id, joined.id);
+
+  back.ws.close(1000); // départ volontaire : la session se termine tout de suite
+  await again.next('ended');
+});
+
+test('un jeton inconnu ne reprend rien, et la place expire après le délai', async () => {
+  const short = await startRelay({ port: 0, host: '127.0.0.1', graceMs: 50 });
+  const { default: WebSocket } = await import('ws');
+  const open_ = () => new Promise((resolve) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${short.port}`);
+    const got = [];
+    ws.on('message', (d) => got.push(JSON.parse(d)));
+    ws.on('open', () => resolve({ ws, got }));
+  });
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const host = await open_();
+  host.ws.send(JSON.stringify({ t: 'create', name: 'Awa', resume: true }));
+  await wait(100);
+  const other = await open_();
+  other.ws.send(JSON.stringify({ t: 'resume', code: host.got[0].code, token: 'faux' }));
+  await wait(100);
+  assert.equal(other.got[0].reason, 'not_found');
+  host.ws.terminate();
+  await wait(200);
+  assert.equal(short.roomCount(), 0);
+  other.ws.terminate();
+  await short.close();
+});

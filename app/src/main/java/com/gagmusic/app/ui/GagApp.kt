@@ -42,6 +42,7 @@ import com.novastats.app.ui.theme.ThemeFxHost
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gagmusic.app.PartyViewModel
 import com.gagmusic.app.PartyViewModelFactory
+import com.gagmusic.app.hostSongs
 import com.gagmusic.app.INITIAL_TAB
 import com.gagmusic.app.MainViewModel
 import com.gagmusic.app.PlaybackUi
@@ -173,25 +174,10 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
     // Listening Party: while hosting, tell the guests what is playing and where the player is.
     val partyState by partyVm.state.collectAsStateWithLifecycle()
     val hosting = partyState.session?.role == PartyRole.HOST
-    val partyContext = LocalContext.current.applicationContext
     val partyLyrics = if (current != null && (hosting || tab == 5)) lyricsFor(current.id) else SavedLyrics()
-    val livePlayback by rememberUpdatedState(playback)
-    LaunchedEffect(hosting, current?.id, partyLyrics.original, partyLyrics.originalTiming) {
-        val track = current
-        if (!hosting || track == null) return@LaunchedEffect
-        val cover = withContext(Dispatchers.IO) { CoverEncoder.encode(partyContext, track.artwork) }
-        partyVm.publishTrack(TrackInfo(track.id, track.title, track.artist, track.durationMs, cover, partyLyrics.original, partyLyrics.originalTiming))
-        partyVm.publishPlayback(PlaybackInfo(livePlayback.playing, livePlayback.position, livePlayback.duration))
-    }
-    LaunchedEffect(hosting, playback.playing, playback.currentId) {
-        if (hosting) partyVm.publishPlayback(PlaybackInfo(livePlayback.playing, livePlayback.position, livePlayback.duration))
-    }
-    LaunchedEffect(hosting) {
-        // Guests extrapolate the position between messages; a regular update corrects any drift or seek.
-        while (hosting) {
-            delay(3_000)
-            partyVm.publishPlayback(PlaybackInfo(livePlayback.playing, livePlayback.position, livePlayback.duration))
-        }
+    // The party follows the player from its view model, so it goes on when the screen is locked.
+    LaunchedEffect(partyVm, vm) {
+        partyVm.followHost(hostSongs(vm)) { vm.playback.value.let { PlaybackInfo(it.playing, it.position, it.duration) } }
     }
     // A live Listening Party takes the whole screen, like the full player.
     val partyFull = tab == 5 && route.isEmpty() && !ententeShown && !playerOpen && partyState.session != null && partyState.live

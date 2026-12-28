@@ -26,7 +26,7 @@ Décidé : l'hôte envoie le son une seule fois à un **relais** (WebSocket), qu
 Pas de micro (le projet l'interdit), pas de NAT ni de TURN, fonctionne entre pays et en 4G.
 WebRTC a été écarté : la bibliothèque Android injecte le son par le chemin du micro.
 
-- **Hôte** : `AacEncoder` (AAC-LC 256 kbit/s, ADTS) -> `FrameBatcher` (paquets de 100 ms) -> relais.
+- **Hôte** : `AacEncoder` (AAC-LC 128 kbit/s par défaut, 256 au choix, ADTS) -> `FrameBatcher` (paquets de 100 ms) -> relais.
 - **Relais** (`server/`) : ajoute l'heure du serveur et un numéro de trame, puis copie aux invités.
   Il ne décode ni ne garde rien. Un invité trop lent saute des trames sans ralentir les autres.
 - **Invité** : `GuestPlayer` décode (MediaCodec) et joue (AudioTrack) chaque trame 4 s après son arrivée
@@ -80,7 +80,8 @@ le comportement avec l'écran éteint.
 
 ## Limites connues
 
-- Un invité doit garder l'application ouverte : la lecture n'est pas encore dans un service de premier plan.
+- Un service de premier plan garde la session active hors de l'application (pas encore essayé sur téléphone).
+- Après une coupure réseau, l'application reprend sa place pendant 80 s ; au-delà, la session se ferme.
 - La synchronisation est au mieux de quelques dizaines de ms, plus le retard propre à chaque téléphone.
 - Offre gratuite de Render : le service s'endort après 15 min sans trafic (réveil d'environ 1 min), et
   le trafic sortant du mois est plafonné ; au-delà, les services gratuits sont suspendus sans moyen
@@ -88,10 +89,8 @@ le comportement avec l'écran éteint.
 
 ## Étape suivante
 
-1. Essayer avec deux téléphones (le relais est sur Render, `render.yaml`).
-2. Réglages de qualité (128 / 256 kbit/s) pour économiser le trafic.
-3. Lecture des invités dans un service de premier plan.
-4. Voix en direct, après décision sur la permission micro.
+1. Redéployer le relais, puis essayer avec deux téléphones.
+2. Voix en direct, après décision sur la permission micro.
 
 ## Messages vocaux (écran Messages)
 
@@ -101,10 +100,6 @@ et demandée au premier appui sur le micro. Un vocal dure 60 s au plus (AAC mono
 sur chaque téléphone. Le relais doit être à jour : il annonce `voice: true` à la création et à l'arrivée.
 La voix en direct reste non faite.
 
-## À faire (noté le 28/12/2026, demandé par l'utilisateur)
+## À faire
 
-1. Hôte au téléphone verrouillé : les invités risquent de garder l'ancien titre et les anciennes paroles, car
-   l'envoi part de l'écran (`GagApp`). Déduit du code, non testé.
-2. Coupure réseau : reconnexion automatique, au lieu de fermer la session.
-3. Invité hors de l'application : lecture en arrière-plan, sinon le son peut s'arrêter.
-4. Données mobiles : choix de qualité 128 ou 256 kbit/s, **128 par défaut** (le défaut est déjà à 128, le choix reste à faire).
+Les quatre points du 28/12/2026 sont codés : voir `docs/developpement/A-FAIRE-listening-party.md`. Restent les essais sur téléphones.

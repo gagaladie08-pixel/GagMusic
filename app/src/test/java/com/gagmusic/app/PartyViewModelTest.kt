@@ -68,6 +68,8 @@ class PartyViewModelTest {
         override fun startPlaying(toLocalMs: (Long) -> Long?) { clock = toLocalMs }
         override fun play(packet: AudioPacket) { played += packet }
         override fun stop() { stops++ }
+        var rate = 0
+        override fun setBitrate(bitrate: Int) { rate = bitrate }
         var silent = false
         override fun setMuted(muted: Boolean) { silent = muted }
     }
@@ -428,5 +430,43 @@ class PartyViewModelTest {
         vm.setVoiceAutoPlay(false)
         link.shared.emit(voiceLine(5))
         assertEquals(listOf(3, 4), voice.heard)
+    }
+
+    @Test fun theHostSendsAt128UnlessItChooses256() = runBlocking {
+        val audio = FakeAudio()
+        val vm = viewModel(transport(), audio)
+        vm.createNow("Awa")
+        assertEquals(128_000, audio.rate)
+        vm.setBitrate(256_000)
+        assertEquals(256_000, audio.rate)
+        vm.setBitrate(999)
+        assertEquals(256_000, vm.bitrate.value)
+    }
+
+    @Test fun aNewSongIsSentWithoutAnyScreen() = runBlocking {
+        val link = transport()
+        val vm = viewModel(link)
+        val songs = kotlinx.coroutines.flow.MutableStateFlow<HostSong?>(HostSong("1", "Un", "A", 1_000, null, "", "", true))
+        vm.followHost(songs) { PlaybackInfo(true, 0, 1_000) }
+        vm.createNow("Awa")
+        songs.value = HostSong("2", "Deux", "A", 1_000, null, "", "", true)
+        assertEquals(listOf("Un", "Deux"), link.tracks.map { it.title })
+        vm.leave()
+    }
+
+    @Test fun aNetworkCutKeepsTheSessionAndRestartsTheGuestSound() = runBlocking {
+        val link = transport()
+        val audio = FakeAudio()
+        val vm = viewModel(link, audio)
+        vm.joinNow("ABC23", "Bob")
+        link.shared.emit(PartyEvent.Reconnecting)
+        assertTrue(vm.state.value.reconnecting)
+        assertNotNull(vm.state.value.session)
+        assertFalse(vm.sendChat("allô"))
+        audio.clock = null
+        link.shared.emit(PartyEvent.Reconnected(listOf(host, guest)))
+        assertFalse(vm.state.value.reconnecting)
+        assertNotNull(audio.clock)
+        vm.leave()
     }
 }

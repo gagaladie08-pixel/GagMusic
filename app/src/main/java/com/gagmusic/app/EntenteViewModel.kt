@@ -49,7 +49,7 @@ data class EntenteState(
 class EntenteViewModel(application: Application) : AndroidViewModel(application) {
     private val settings = StoredPartySettings(application)
     private val prefs = application.getSharedPreferences("gag_entente", Context.MODE_PRIVATE)
-    private val audio = AndroidPartyAudio()
+    private val audio = AndroidPartyAudio().apply { setBitrate(settings.bitrate) }
 
     private val mutableState = MutableStateFlow(EntenteState())
     val state = mutableState.asStateFlow()
@@ -160,6 +160,8 @@ class EntenteViewModel(application: Application) : AndroidViewModel(application)
             PartyEvent.Ended -> close("La session est terminée.")
             PartyEvent.Lost -> close("Connexion perdue.")
             is PartyEvent.PlaybackChanged, is PartyEvent.ChatReceived -> Unit
+            // A Terrain d'Entente does not take its place back after a cut.
+            PartyEvent.Reconnecting, is PartyEvent.Reconnected -> Unit
         }
     }
 
