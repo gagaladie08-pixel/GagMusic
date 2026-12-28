@@ -88,9 +88,15 @@ class MainActivity : ComponentActivity() {
             // change also updates system bar contrast without recreating the activity.
             val lightBars = theme.universe.background.luminance() > .5f
             SideEffect { applySystemBars(lightBars) }
+            androidx.compose.runtime.CompositionLocalProvider(
+                com.novastats.app.ui.screens.LocalCountdownBackdrop provides { art: String ->
+                    com.gagmusic.app.ui.components.PuzzleBackdrop(art, playing = true, calm = true)
+                },
+            ) {
             GagApp(vm, { audioPermission.launch(vm.repository.audioPermission()) }, ::requestNotifications,
                 { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }, ::requestDeletion,
                 { kind, id -> imageKind = kind; imageId = id; imagePicker.launch(arrayOf("image/*")) })
+            }
         }
     }
     private fun handleInvite(intent: Intent?) {

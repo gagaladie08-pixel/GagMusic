@@ -9,6 +9,11 @@ import android.media.*
 import android.net.Uri
 import android.provider.MediaStore
 import androidx.compose.foundation.*
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -40,6 +45,9 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.*
 
+/** Fond animé fourni par l’application (celui de l’onglet Artiste). */
+val LocalCountdownBackdrop = staticCompositionLocalOf<@Composable (String) -> Unit> { {} }
+
 private class Labels(val opening: String, val date: String, val last: String, val count: String, val header: String)
 
 private fun labels(chart: Chart, period: Period, anchor: LocalDate, current: Boolean): Labels {
@@ -67,7 +75,7 @@ internal fun CountdownVisualButton(items: List<ChartItem>, chart: Chart, period:
     Button({ open = true }, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) { Text("▶ Voir le Top 10 animé") }
     if (open) {
         val top = items.filter { it.officialPosition in 1..10 }.sortedByDescending { it.officialPosition }
-        Dialog({ open = false }, DialogProperties(usePlatformDefaultWidth = false)) {
+        Dialog({ open = false }, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
             Countdown(top, chart, labels(chart, period, anchor, current)) { open = false }
         }
     }
@@ -82,7 +90,8 @@ private fun Countdown(top: List<ChartItem>, chart: Chart, l: Labels, onClose: ()
     var ms by remember { mutableIntStateOf(0) }
     var paused by remember { mutableStateOf(false) }
     val mixer = remember { Mixer(context) }
-    val clips = remember { mutableMapOf<Long, Pair<Uri, Int>>() }
+    val clips = remember { mutableStateMapOf<Long, Pair<Uri, Int>>() }
+    var ready by remember { mutableStateOf(false) }
     val end = top.size + 1
     val one = step in 1..top.size && top[step - 1].officialPosition == 1
     fun go(s: Int) { ms = 0; step = s.coerceIn(0, end) }
@@ -90,25 +99,46 @@ private fun Countdown(top: List<ChartItem>, chart: Chart, l: Labels, onClose: ()
     DisposableEffect(Unit) { onDispose { mixer.release() } }
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
-            top.forEach { item -> findUri(context, item, chart)?.let { clips[item.entityId] = it to excerpt(context, it) } }
+            top.forEach { item ->
+                findUri(context, item, chart)?.let {
+                    // Lecture possible tout de suite (40 % du titre), affinée après analyse.
+                    clips[item.entityId] = it to -1
+                    if (!ready) { clips[item.entityId] = it to excerpt(context, it); ready = true }
+                    else clips[item.entityId] = it to excerpt(context, it)
+                }
+                ready = true
+            }
+            ready = true
         }
     }
-    LaunchedEffect(step, paused) {
-        mixer.pause(paused)
-        val duration = if (step == 0) 5000 else if (one) 15000 else 10000
-        while (!paused && step < end && ms < duration) { delay(50); ms += 50 }
-        if (!paused && step < end) go(step + 1)
+    val duration = if (step == 0) 5000 else if (one) 15000 else 10000
+    LaunchedEffect(paused) { mixer.pause(paused) }
+    LaunchedEffect(step, paused, ready) {
+        while (ready && !paused && step < end && ms < duration) { delay(50); ms += 50 }
+        if (ready && !paused && step < end && ms >= duration) go(step + 1)
     }
-    LaunchedEffect(step) {
-        val item = top.getOrNull(step - 1)
-        if (item?.officialPosition == 1) {
-            mixer.crossfade(null)
-            snapshotFlow { ms }.first { it >= 2000 }
-            mixer.crossfade(clips[item.entityId], fade = false)
-        } else mixer.crossfade(item?.let { clips[it.entityId] })
+    // Le son suivant démarre 2 s avant le changement de fiche.
+    val early = step in 1 until top.size && ms >= duration - 2000
+    val heard = if (early) step + 1 else step
+    val item = if (step == 0) top.firstOrNull() else if (step == end) top.lastOrNull() else top.getOrNull(heard - 1)
+    val silent = step < end && item?.officialPosition == 1 && step != 0 && (early || ms < 2000)
+    LaunchedEffect(item?.entityId, silent, step == 0, step == end, ready, clips[item?.entityId]?.first) {
+        if (ready) mixer.crossfade(
+            if (silent) null else item?.let { clips[it.entityId] },
+            millis = if (one && !silent) 100 else if (early) 2000 else 500,
+            level = if (step == 0 || step == end) 0.4f else 1f,
+        )
     }
 
-    Box(Modifier.fillMaxSize().background(theme.background)) {
+    var drag by remember { mutableFloatStateOf(0f) }
+    Box(Modifier.fillMaxSize().background(theme.background)
+        .pointerInput(end) { detectTapGestures { if (step == 0) go(1) else if (step < end) paused = !paused } }
+        .pointerInput(end) {
+            detectHorizontalDragGestures(onDragStart = { drag = 0f }, onDragEnd = { if (abs(drag) > 100) go(if (drag < 0) step + 1 else step - 1) }) { _, d -> drag += d }
+        }) {
+        val cover = (top.getOrNull(step - 1) ?: top.lastOrNull())?.coverUrl
+        if (cover != null) LocalCountdownBackdrop.current(cover)
+        Box(Modifier.fillMaxSize().background(theme.background.copy(alpha = 0.45f)))
         if (step == 0 || (one && ms in 2000..5000)) Fx(theme.signature, if (step == 0) ms / 5000f else (ms - 2000) / 3000f)
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -117,7 +147,8 @@ private fun Countdown(top: List<ChartItem>, chart: Chart, l: Labels, onClose: ()
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when {
-                    step == 0 -> Box(Modifier.fillMaxSize().clickable { go(1) }, Alignment.Center) {
+                    step == 0 -> Box(Modifier.fillMaxSize(), Alignment.Center) {
+                        if (!ready) Text("Préparation…", color = theme.text) else
                         Text(if (ms < 4000) l.opening else "10", color = theme.text, textAlign = TextAlign.Center,
                             fontSize = if (ms < 4000) 36.sp else 160.sp, lineHeight = if (ms < 4000) 46.sp else 170.sp,
                             fontWeight = FontWeight.Black, modifier = Modifier.alpha((ms / 1000f).coerceAtMost(1f)))
@@ -130,15 +161,11 @@ private fun Countdown(top: List<ChartItem>, chart: Chart, l: Labels, onClose: ()
                     else -> {
                         val item = top[step - 1]
                         val climb = top.maxOfOrNull { (it.movement as? Movement.Up)?.places ?: 0 } ?: 0
-                        Card(item, l, if (one) ms - 2000 else ms, climb, if (one) 15000 - 2000 else 10000)
+                        val t = if (one) ms - 2000 else ms
+                        Box(Modifier.enter(theme.signature, (t / 700f).coerceIn(0f, 1f))) { Card(item, l, t, climb, if (one) 13000 else 10000) }
+                        if (t < 700) Fx(theme.signature, t / 700f)
                     }
                 }
-            }
-            if (step < end) Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly) {
-                TextButton({ go(step - 1) }) { Text("⏮", fontSize = 24.sp) }
-                TextButton({ paused = !paused }) { Text(if (paused) "▶" else "⏸", fontSize = 24.sp) }
-                TextButton({ go(step + 1) }) { Text("⏭", fontSize = 24.sp) }
-                TextButton({ go(end) }) { Text("Passer") }
             }
         }
     }
@@ -157,27 +184,56 @@ private fun Card(item: ChartItem, l: Labels, t: Int, climb: Int, duration: Int) 
         move is Movement.Down -> "▼ ${move.places}"
         else -> "="
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)
-        .alpha(((duration - t) / 800f).coerceIn(0f, 1f)), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("${item.officialPosition}", color = theme.primary, fontSize = 88.sp, fontWeight = FontWeight.Black,
-            modifier = Modifier.align(Alignment.End).scale(2f - a(0)))
-        val zoom = 1f + 0.08f * ((t - 5000) / 3000f).coerceIn(0f, 1f) + if (t > 5000) 0.015f * sin(t / 80f) else 0f
-        AsyncImage(item.coverUrl, item.name, Modifier.fillMaxWidth(0.7f).aspectRatio(1f).alpha(a(500)).scale(zoom)
-            .clip(RoundedCornerShape(if (item.circle) 50 else 8)).background(theme.surface), contentScale = ContentScale.Crop)
-        Text(item.name, color = theme.text, fontSize = 26.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
-            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 20.dp).alpha(a(900)))
-        Text(item.secondary.orEmpty(), color = theme.textSecondary, fontSize = 18.sp, modifier = Modifier.alpha(a(900)))
-        Row(Modifier.fillMaxWidth().padding(top = 20.dp)) {
+    // Style « affiche ».
+    Column(Modifier.fillMaxSize().alpha(((duration - t) / 300f).coerceIn(0f, 1f))) {
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            AsyncImage(item.coverUrl, item.name, Modifier.fillMaxWidth().fillMaxHeight(0.86f)
+                .clip(GenericShape { z, _ -> lineTo(z.width, 0f); lineTo(z.width, z.height * 0.82f); lineTo(0f, z.height); close() })
+                .background(theme.surface), contentScale = ContentScale.Crop)
+            Text(badge, color = theme.background, fontWeight = FontWeight.Black, modifier = Modifier.align(Alignment.TopEnd)
+                .padding(12.dp).alpha(a(1800)).clip(RoundedCornerShape(8)).background(theme.primary).padding(10.dp, 14.dp))
+            Text("${item.officialPosition}", color = theme.text, fontSize = 150.sp, fontWeight = FontWeight.Black,
+                modifier = Modifier.align(Alignment.BottomStart).padding(start = 12.dp).scale(2f - a(300)).alpha(a(300)))
+        }
+        Column(Modifier.padding(horizontal = 20.dp).alpha(a(900))) {
+            Text(item.name, color = theme.text, fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(item.secondary.orEmpty(), color = theme.textSecondary, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Row(Modifier.fillMaxWidth().padding(14.dp).alpha(a(1300)).clip(RoundedCornerShape(14.dp))
+            .background(theme.background.copy(alpha = 0.75f)).padding(vertical = 10.dp)) {
             listOf(l.last to (item.previousPosition?.toString() ?: "–"), "MEILLEUR RANG" to "${item.peakPosition}",
-                l.count to "${item.periodsInChart}").forEachIndexed { i, (label, value) ->
-                Column(Modifier.weight(1f).alpha(a(1500 + i * 1000)), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(value, color = theme.text, fontSize = 30.sp, fontWeight = FontWeight.Black)
+                l.count to "${item.periodsInChart}").forEach { (label, value) ->
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(value, color = theme.text, fontSize = 26.sp, fontWeight = FontWeight.Black)
                     Text(label, color = theme.accent, fontSize = 11.sp)
                 }
             }
         }
-        Text(badge, color = theme.background, fontWeight = FontWeight.Black, modifier = Modifier.padding(top = 16.dp)
-            .alpha(a(4500)).clip(RoundedCornerShape(50)).background(theme.primary).padding(16.dp, 6.dp))
+    }
+}
+
+/** Entrée de fiche propre à chaque thème, p de 0 à 1. */
+private fun Modifier.enter(s: Signature, p: Float) = graphicsLayer {
+    val q = 1f - p
+    val w = size.width
+    val h = size.height
+    fun zoom(v: Float) { scaleX = v; scaleY = v }
+    when (s) {
+        Signature.SCANLINES_GLITCH -> { translationX = sin(p * 40) * q * 90; alpha = p }
+        Signature.CHROME_SWEEP -> translationX = q * w
+        Signature.JUMP_CUT -> zoom(if (p < 0.5f) 1.35f else 1f)
+        Signature.GOLD_SHIMMER -> { rotationY = q * 90; cameraDistance = 16 * density }
+        Signature.RISING_BUBBLES -> zoom(p + sin(p * PI.toFloat()) * 0.25f)
+        Signature.CURTAIN -> scaleX = p
+        Signature.BW_FLASH -> { translationX = sin(p * 60) * q * 40; zoom(1f + q * 0.3f) }
+        Signature.CLOUD_FADE -> { alpha = p; zoom(1f + q * 0.15f) }
+        Signature.WARM_PULSE -> { translationY = q * h * 0.5f; alpha = p }
+        Signature.RANDOM_GLITCH -> { translationX = sin(p * 23) * q * w / 3; translationY = sin(p * 31) * q * h / 6 }
+        Signature.CONFETTI -> translationY = -q * q * h
+        Signature.SPARKLES -> { zoom(p); rotationZ = q * 25 }
+        Signature.BLUE_FLASH -> translationX = -q * w
+        Signature.PATTERN_REVEAL -> { zoom(0.4f + 0.6f * p); alpha = p }
+        Signature.DUAL_CONTRAST -> scaleY = p
     }
 }
 
@@ -187,29 +243,27 @@ private fun Recap(items: List<ChartItem>, l: Labels, onReplay: () -> Unit, onSha
     val ink = if (theme.primary.luminance() > 0.4f) Color.Black else Color.White
     var shown by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { while (shown < items.size) { delay(250); shown++ } }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Column(Modifier.fillMaxWidth().background(theme.primary).padding(20.dp)) {
-            Text(l.header, color = ink, fontSize = 34.sp, fontWeight = FontWeight.Black)
-            Text(l.date, color = ink)
+    Column(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxWidth().background(theme.primary).padding(16.dp, 8.dp)) {
+            Text(l.header, color = ink, fontSize = 24.sp, fontWeight = FontWeight.Black)
+            Text(l.date, color = ink, fontSize = 12.sp)
         }
-        items.firstOrNull()?.takeIf { it.peakPosition == 1 }?.let {
-            Text("${it.timesAtPeak} ${l.count} AU N°1", color = ink, fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(12.dp).clip(RoundedCornerShape(50)).background(theme.primary).padding(16.dp, 6.dp))
-        }
-        Text(l.last, color = theme.accent, fontSize = 11.sp, modifier = Modifier.align(Alignment.End).padding(end = 12.dp))
         items.forEachIndexed { i, item ->
-            Row(Modifier.fillMaxWidth().alpha(if (i >= items.size - shown) 1f else 0f).padding(12.dp, 8.dp),
+            val first = item.officialPosition == 1
+            Row(Modifier.weight(if (first) 2.2f else 1f).fillMaxWidth().alpha(if (i >= items.size - shown) 1f else 0f)
+                .padding(8.dp, 2.dp).clip(RoundedCornerShape(10.dp))
+                .background((if (first) theme.primary else theme.surface).copy(alpha = if (first) 0.35f else 0.7f)).padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text("${item.officialPosition}", color = theme.text, modifier = Modifier.width(32.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(item.name, color = theme.text, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(item.secondary.orEmpty(), color = theme.textSecondary, fontSize = 12.sp, maxLines = 1)
+                Text("${item.officialPosition}", color = theme.text, fontWeight = FontWeight.Black, modifier = Modifier.width(28.dp))
+                AsyncImage(item.coverUrl, null, Modifier.fillMaxHeight(0.9f).aspectRatio(1f).clip(RoundedCornerShape(6.dp)), contentScale = ContentScale.Crop)
+                Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                    Text(item.name, color = theme.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(item.secondary.orEmpty(), color = theme.textSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Text(lastRank(item), color = theme.accent)
+                Text(lastRank(item), color = theme.accent, fontSize = 13.sp)
             }
-            HorizontalDivider(color = theme.primary.copy(alpha = 0.4f))
         }
-        Row(Modifier.fillMaxWidth().padding(12.dp), Arrangement.SpaceEvenly) {
+        Row(Modifier.fillMaxWidth().padding(8.dp), Arrangement.SpaceEvenly) {
             Button(onReplay) { Text("Revoir") }
             Button(onShare) { Text("Partager l’image") }
         }
@@ -270,27 +324,42 @@ private fun Fx(signature: Signature, p: Float) {
 
 private fun DrawScope.ring(c: Color, r: Float) = drawCircle(c.copy(alpha = 0.6f), r, style = Stroke(3f))
 
-/** Lecteur des extraits : fondu enchaîné d’une seconde. */
+/** Lecteur des extraits : fondu à puissance égale. */
 private class Mixer(private val context: Context) {
     private var current: MediaPlayer? = null
     private var old: MediaPlayer? = null
+    private var uri: Uri? = null
+    private var volume = 0f
+    private var paused = false
     private val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     @Suppress("DEPRECATION")
-    suspend fun crossfade(clip: Pair<Uri, Int>?, fade: Boolean = true) {
-        old?.release(); old = current
-        current = clip?.let { (uri, start) ->
+    suspend fun crossfade(clip: Pair<Uri, Int>?, millis: Int, level: Float) {
+        if (clip?.first != uri || current == null) {
+            val next = clip?.let { (u, start) ->
+                withContext(Dispatchers.IO) { runCatching { MediaPlayer.create(context, u) }.getOrNull() }?.also {
+                    it.setVolume(0f, 0f)
+                    it.seekTo(if (start >= 0) start else (it.duration * 0.4f).toInt())
+                }
+            }
+            old?.release(); old = current; current = next; uri = clip?.first
+            volume = 0f
             audio.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
-            runCatching { MediaPlayer.create(context, uri)?.apply { seekTo(start); setVolume(0f, 0f); start() } }.getOrNull()
+            if (!paused) current?.start()
         }
-        if (!fade) current?.setVolume(1f, 1f)
-        for (i in 1..20) {
-            if (fade) current?.setVolume(i / 20f, i / 20f)
-            old?.setVolume(1f - i / 20f, 1f - i / 20f)
+        val from = volume
+        val steps = (millis / 50).coerceAtLeast(1)
+        var i = 0
+        while (i < steps) {
             delay(50)
+            if (paused) continue
+            val x = ++i / steps.toFloat() * (PI.toFloat() / 2)
+            volume = from + (level - from) * sin(x)
+            current?.setVolume(volume, volume)
+            old?.setVolume(cos(x), cos(x))
         }
         old?.release(); old = null
     }
-    fun pause(p: Boolean) { runCatching { if (p) { current?.pause(); old?.pause() } else current?.start() } }
+    fun pause(p: Boolean) { paused = p; runCatching { if (p) { current?.pause(); old?.pause() } else { current?.start(); old?.start() } } }
     @Suppress("DEPRECATION")
     fun release() { current?.release(); old?.release(); current = null; old = null; audio.abandonAudioFocus(null) }
 }
@@ -304,9 +373,10 @@ private fun findUri(context: Context, item: ChartItem, chart: Chart): Uri? = run
         Chart.ARTIST_50 -> "artist LIKE ?" to arrayOf("%${item.name}%")
         Chart.ALBUMS_75 -> "album = ? COLLATE NOCASE" to arrayOf(item.name)
     }
-    context.contentResolver.query(base, arrayOf("_id"), where, args, null)?.use {
+    fun first(w: String, a: Array<String>) = context.contentResolver.query(base, arrayOf("_id"), w, a, null)?.use {
         if (it.moveToFirst()) ContentUris.withAppendedId(base, it.getLong(0)) else null
     }
+    first(where, args) ?: if (chart == Chart.HOT_100) first("title = ? COLLATE NOCASE", arrayOf(item.name)) else null
 }.getOrNull()
 
 /** Début (ms) du passage le plus fort, mesuré entre 15 % et 80 % du titre ; 40 % en cas d’échec. */
