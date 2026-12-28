@@ -57,6 +57,7 @@ fun TrackListScreen(
     /** Set on playlist pages: a large header with the covers replaces the compact one. */
     hero: PlaylistHeroData? = null,
     onHeroShuffle: (List<Track>) -> Unit = {},
+    below: @Composable (Track) -> Unit = {},
 ) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("gagmusic_lists", 0) }
@@ -176,6 +177,7 @@ fun TrackListScreen(
                 onMenu = { actions.menu(track) }, onNext = { vm.next(listOf(track)) }, onInfo = { actions.info(track) },
                 selected = track.id in selected, selecting = selected.isNotEmpty(), onSelect = { select(track) }, showAlbum = hero == null)
             }
+            below(track)
         }
         item { Spacer(Modifier.height(24.dp)) }
     }

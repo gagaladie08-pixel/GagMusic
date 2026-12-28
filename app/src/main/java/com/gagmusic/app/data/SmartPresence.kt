@@ -47,6 +47,9 @@ data class SmartReadiness(
     val versions: Int = 0,
     /** Trios Triptyque shows today. */
     val triptychs: Int = 0,
+    val odyssey: Int = 0,
+    val chameleon: Int = 0,
+    val passage: Int = 0,
     /** Titles credited to two people or more: what a constellation travels on. */
     val feats: Int = 0,
 )
@@ -101,6 +104,9 @@ fun recipeAvailable(recipe: SmartRecipe, readiness: SmartReadiness): Boolean = w
     // Two references must be chosen: it cannot appear on its own, only once its settings exist.
     SmartRecipe.TERRAIN_D_ENTENTE -> false
     SmartRecipe.TRIPTYQUE -> readiness.triptychs > 0
+    SmartRecipe.ODYSSEE_NOVA -> readiness.odyssey > 0
+    SmartRecipe.CAMELEON -> readiness.chameleon >= 10
+    SmartRecipe.PASSERELLE -> readiness.passage > 0
     // A recipe whose method is not validated never gets a card, greyed or not.
     else -> false
 }
@@ -166,6 +172,9 @@ private fun pendingReasonOf(recipe: SmartRecipe, readiness: SmartReadiness): Sma
     SmartRecipe.TRIPTYQUE -> SmartPending.Waiting(
         "Il attend un artiste : un titre délaissé après $TRIPTYCH_PASSION écoutes, puis un autre écouté chaque jour pendant $TRIPTYCH_WINDOW jours.",
     )
+    SmartRecipe.ODYSSEE_NOVA -> SmartPending.Waiting("Elle attend 30 jours d’écoute et au moins 3 titres pour chacun des cinq actes.")
+    SmartRecipe.CAMELEON -> SmartPending.Waiting("${readiness.chameleon} titre(s) sur 10 écoutés 3 fois, après 15 jours d’écoute.")
+    SmartRecipe.PASSERELLE -> SmartPending.Waiting("Aucun chemin pour l’instant : il faut des feats reliés et un titre oublié depuis 30 jours.")
     SmartRecipe.CONSTELLATION -> SmartPending.Waiting(
         if (readiness.feats == 0 && readiness.playable > 0)
             "Aucun feat dans votre bibliothèque : elle relie deux artistes, et un titre solo n’est pas un pont."

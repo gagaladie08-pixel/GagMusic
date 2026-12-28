@@ -238,6 +238,7 @@ fun PlaylistDetail(playlist: LocalPlaylist, tracks: List<Track>, data: LocalData
         hero = hero,
         // A computed list keeps refusing the shuffle mode: its copy is mixed once instead.
         onHeroShuffle = { queue -> if (smart == null) vm.play(queue, shuffled = true, sourcePlaylist = playlist.id) else vm.play(queue.shuffled(), sourcePlaylist = playlist.id) },
+        below = { track -> if (smart?.recipe == com.gagmusic.app.data.SmartRecipe.CAMELEON) ReactionButtons(playlist, track, vm) },
         extraActions = {
             Box {
                 IconButton({ menu = true }) { Icon(Icons.Outlined.MoreVert, "Actions de la playlist") }
@@ -265,6 +266,7 @@ fun PlaylistDetail(playlist: LocalPlaylist, tracks: List<Track>, data: LocalData
                     } else OutlinedButton(onAddTracks, Modifier.padding(vertical = 8.dp)) { Icon(Icons.Outlined.PlaylistAdd, null); Spacer(Modifier.width(8.dp)); Text("Ajouter des morceaux") }
                 }
             }
+            if (smart != null) item { NewRecipeControls(playlist, available, tracks, vm) }
             if (missing > 0) item { Notice("$missing référence(s) non disponible(s) ou hors filtre. Elles restent enregistrées sans être proposées à la lecture.") }
         })
     if (rename) AlertDialog(onDismissRequest = { rename = false }, title = { Text("Renommer la playlist") }, text = { OutlinedTextField(newName, { newName = it.take(100) }, singleLine = true, label = { Text("Nom") }) }, confirmButton = { TextButton({ vm.savePlaylist(playlist.copy(name = newName.trim())); rename = false }, enabled = newName.isNotBlank()) { Text("Enregistrer") } }, dismissButton = { TextButton({ rename = false }) { Text("Annuler") } })

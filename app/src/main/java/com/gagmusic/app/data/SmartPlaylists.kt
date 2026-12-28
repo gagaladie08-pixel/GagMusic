@@ -91,9 +91,9 @@ enum class SmartRecipe(val title: String, val summary: String, val implemented: 
         "Un représentant par album, EP ou mixtape local. Abandonnée avec l’utilisateur.",
         false,
     ),
-    PASSERELLE("Passerelle", "Deux titres de départ et d’arrivée reliés par un artiste, un crédit ou un genre commun.", false),
-    ODYSSEE_NOVA("Odyssée Nova", "25 titres en cinq actes : Prologue, Élan, Détour, Apogée, Finale.", false),
-    CAMELEON("Caméléon", "Une liste qui s’ajuste après chaque « Plus comme ça » ou « Moins de ça ».", false),
+    PASSERELLE("Passerelle", "Deux titres de départ et d’arrivée reliés par un artiste, un crédit ou un genre commun.", true),
+    ODYSSEE_NOVA("Odyssée Nova", "25 titres en cinq actes : Prologue, Élan, Détour, Apogée, Finale.", true),
+    CAMELEON("Caméléon", "Une liste qui s’ajuste après chaque « Plus comme ça » ou « Moins de ça ».", true),
     ATLAS_NOVA("Atlas Nova", "Un découpage par artistes, par albums locaux ou par genres renseignés.", false),
     RESONANCE("Résonance", "Une proximité sonore avec 1 à 3 morceaux de référence.", false),
     FIL_ROUGE("Fil Rouge", "Des titres dont les paroles développent réellement un même thème.", false),
@@ -941,6 +941,19 @@ object SmartPlaylists {
                 val found = triptychs(all, library.events, library.today, library.zone, library.choices)
                 SmartResult(spec.recipe, found.flatten().cap(),
                     if (found.isEmpty()) "Aucun trio pour l’instant." else "${found.size} triptyque(s) : hier, aujourd’hui, demain.")
+            }
+
+            SmartRecipe.ODYSSEE_NOVA -> SmartResult(spec.recipe, odyssey(all, library, spec.params.seed),
+                "Prologue, Élan, Détour, Apogée, Finale.")
+
+            SmartRecipe.CAMELEON -> SmartResult(spec.recipe, chameleon(all, library, spec.params.second),
+                "Réagissez avec 👍 ou 👎 sous chaque titre.")
+
+            SmartRecipe.PASSERELLE -> {
+                val parts = spec.params.second.split('|')
+                val found = passage(all, library, spec.params.seed, parts[0], parts.getOrNull(1)?.toIntOrNull() ?: 0)
+                SmartResult(spec.recipe, found.tracks,
+                    if (found.tracks.isEmpty()) "Aucun chemin entre ces deux titres." else found.links.joinToString("\n"))
             }
 
             // A kept recipe whose method is not validated returns nothing and says why. It is

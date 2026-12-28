@@ -847,6 +847,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun reactChameleon(playlist: LocalPlaylist, track: Track, liked: Boolean, wholeArtist: Boolean) {
+        val spec = playlist.smart ?: return
+        val library = libraryOf()
+        val reaction = com.gagmusic.app.data.Reaction(liked, if (wholeArtist) "A" else "T",
+            if (wholeArtist) library.leadArtist(track) else track.id, library.today.toEpochDay())
+        val all = com.gagmusic.app.data.decodeReactions(spec.params.second) + reaction
+        savePlaylist(playlist.copy(smart = spec.copy(params = spec.params.copy(second = com.gagmusic.app.data.encodeReactions(all)))))
+    }
+
+    /** Saves the chosen ends of Passerelle only when a path exists between them. */
+    fun choosePassage(playlist: LocalPlaylist, from: String, to: String, turn: Int) {
+        val library = libraryOf()
+        if (com.gagmusic.app.data.passage(library.tracks, library, from, to, turn).tracks.isEmpty()) { message("Pas de chemin entre ces titres"); return }
+        savePlaylist(playlist.copy(smart = playlist.smart?.copy(params = com.gagmusic.app.data.SmartParams(seed = from, second = "$to|$turn"))))
+    }
+
     fun smartTracks(playlist: LocalPlaylist): List<Track> = smartResult(playlist)?.tracks.orEmpty()
 
     /**
@@ -907,6 +923,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             voyage = voyage,
             versions = versions,
             triptychs = trios,
+            odyssey = com.gagmusic.app.data.odyssey(playable, shared).size,
+            chameleon = com.gagmusic.app.data.chameleonBase(playable, shared).size,
+            passage = com.gagmusic.app.data.passage(playable, shared).tracks.size,
             feats = feats,
         )
     }
