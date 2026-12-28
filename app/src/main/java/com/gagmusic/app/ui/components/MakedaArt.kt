@@ -17,7 +17,7 @@ import android.graphics.Shader
 import com.gagmusic.app.R
 
 /** The paintings of the road, with the cover already laid on everything that wears it. */
-internal class MakedaArt(res: Resources, source: Bitmap?) {
+internal class MakedaArt(private val res: Resources, source: Bitmap?) {
     private fun load(id: Int): Bitmap = BitmapFactory.decodeResource(res, id, BitmapFactory.Options().apply { inScaled = false })
 
     val cover: Bitmap = square(source)
