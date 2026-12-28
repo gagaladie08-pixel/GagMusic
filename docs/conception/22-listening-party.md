@@ -100,3 +100,11 @@ et demandée au premier appui sur le micro. Un vocal dure 60 s au plus (AAC mono
 (`t: voice`), et se lit automatiquement chez les autres, un à la fois, musique baissée. « Lecture auto » se coupe
 sur chaque téléphone. Le relais doit être à jour : il annonce `voice: true` à la création et à l'arrivée.
 La voix en direct reste non faite.
+
+## À faire (noté le 28/12/2026, demandé par l'utilisateur)
+
+1. Hôte au téléphone verrouillé : les invités risquent de garder l'ancien titre et les anciennes paroles, car
+   l'envoi part de l'écran (`GagApp`). Déduit du code, non testé.
+2. Coupure réseau : reconnexion automatique, au lieu de fermer la session.
+3. Invité hors de l'application : lecture en arrière-plan, sinon le son peut s'arrêter.
+4. Données mobiles : choix de qualité 128 ou 256 kbit/s, **128 par défaut** (le défaut est déjà à 128, le choix reste à faire).
