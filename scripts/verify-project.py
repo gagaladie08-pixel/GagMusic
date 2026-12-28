@@ -34,4 +34,7 @@ for path in (root / 'app/src').rglob('*.kt'):
     text = path.read_text()
     assert '\r' not in text
     assert not any(line.rstrip() != line for line in text.splitlines()), path
+for path in (root / 'app/src/main').rglob('*.kt'):
+    text = path.read_text()
+    assert text.count('testTag("immersive_title")') == text.count('titleMarquee().testTag("immersive_title")'), f'{path}: le titre immersif doit défiler (titleMarquee), voir AGENTS.md'
 print('OK — 15 palettes / 120 exact tokens; 25 licensed font families; XML; explicit-network manifest / no microphone / no location; source hygiene.')

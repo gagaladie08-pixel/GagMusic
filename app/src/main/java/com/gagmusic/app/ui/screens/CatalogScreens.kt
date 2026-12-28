@@ -2,6 +2,10 @@
 package com.gagmusic.app.ui.screens
 
 import androidx.compose.foundation.horizontalScroll
+import com.gagmusic.app.ui.rememberKeptGridState
+import com.gagmusic.app.ui.rememberKeptFlag
+import com.gagmusic.app.ui.rememberKeptText
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.clip
@@ -56,8 +60,8 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
     val albumList = computed.albums
     val preferences = LocalContext.current.getSharedPreferences("gagmusic_catalog", 0)
     val preferenceKey = if (artists) "artists_sort" else "albums_sort"
-    var query by rememberSaveable(artists) { mutableStateOf("") }
-    var searching by rememberSaveable(artists) { mutableStateOf(false) }
+    var query by rememberKeptText("query:catalog:$artists")
+    var searching by rememberKeptFlag("searching:catalog:$artists")
     // One control, one loop: rows, then two, three and four columns, then rows again — in
     // both indexes, remembered separately. A grid shows figures; twice as many columns shows
     // faces. Asking for four directly and asking for it by stepping through two and three
@@ -68,7 +72,7 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
     var sortOpen by remember { mutableStateOf(false) }
     var kindOpen by remember { mutableStateOf(false) }
     var kindName by rememberSaveable { mutableStateOf("ALL") }
-    var selected by remember(artists) { mutableStateOf(emptySet<String>()) }
+    var selected by rememberSaveable(artists) { mutableStateOf(emptySet<String>()) }
     var info by remember { mutableStateOf<String?>(null) }
     var grouping by remember { mutableStateOf(false) }
     // "Nombre d'écoutes" is this app's own order: the history is already on the phone, so the
@@ -271,8 +275,9 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
                 // The badge answers the sort: titles when titles are sorted, plays when plays are.
                 val badgeCountsPlays = sort == CatalogSort.MOST_PLAYS
                 LazyVerticalGrid(
-                    GridCells.Fixed(gridColumns),
-                    Modifier.fillMaxSize().testTag(if (artists) "artist_catalog" else "album_catalog"),
+                    state = rememberKeptGridState("catalog_grid:$artists"),
+                    columns = GridCells.Fixed(gridColumns),
+                    modifier = Modifier.fillMaxSize().testTag(if (artists) "artist_catalog" else "album_catalog"),
                     contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp),
                     horizontalArrangement = Arrangement.spacedBy(gutter),
                     verticalArrangement = Arrangement.spacedBy(22.dp),
@@ -329,7 +334,7 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
 fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: MainViewModel, actions: TrackActions, onBack: () -> Unit, onAlbum: (String) -> Unit, onLibrary: () -> Unit, onPortrait: () -> Unit, onBiography: () -> Unit, onPhotos: () -> Unit, allAlbums: List<AlbumGroup>, artistNames: List<String> = emptyList()) {
     val note = artistNote(group, data)
     val universe = LocalUniverse.current
-    val list = rememberLazyListState()
+    val list = rememberKeptListState("artist:${group.id}")
     val density = androidx.compose.ui.platform.LocalDensity.current
 
 
@@ -902,8 +907,11 @@ private fun ArtistTopDialog(
                             Artwork(track.artwork, track.title, Modifier.size(48.dp))
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(track.title, style = MaterialTheme.typography.titleSmall, color = universe.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(track.album, style = MaterialTheme.typography.labelSmall, color = universe.text.copy(alpha = .75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(track.title, modifier = Modifier.titleMarquee(), style = MaterialTheme.typography.titleSmall, color = universe.text, maxLines = 1)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    LyricBadge(track.id)
+                                    Text(track.shownAlbum, style = MaterialTheme.typography.labelSmall, color = universe.text.copy(alpha = .75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
                             }
                             Spacer(Modifier.width(8.dp))
                             val count = plays[track.id] ?: 0

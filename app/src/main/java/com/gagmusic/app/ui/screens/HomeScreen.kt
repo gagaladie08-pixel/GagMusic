@@ -1,5 +1,6 @@
 package com.gagmusic.app.ui.screens
 
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -120,13 +121,16 @@ fun HomeScreen(tracks: List<Track>, data: LocalData, vm: MainViewModel, onStats:
 
 @Composable
 private fun TrackCarousel(tracks: List<Track>, vm: MainViewModel) {
-    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyRow(state = rememberKeptListState("home_row:${tracks.firstOrNull()?.id}"), contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         items(tracks, key = { it.id }) { track ->
             Column(Modifier.width(142.dp).clickable { vm.play(tracks, track) }) {
                 Artwork(track.artwork, track.title, Modifier.fillMaxWidth().aspectRatio(1f))
                 Spacer(Modifier.height(9.dp))
-                Text(track.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                Text(track.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text(track.title, modifier = Modifier.titleMarquee(), style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    LyricBadge(track.id)
+                    Text(track.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
             }
         }
     }

@@ -1,6 +1,7 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package com.gagmusic.app.ui.screens
 
+import com.gagmusic.app.ui.components.titleMarquee
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -158,9 +159,9 @@ fun MiniPlayer(
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f).clickable(onClick = onOpen)) {
-                        Text(track.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(track.title, modifier = Modifier.titleMarquee(), style = MaterialTheme.typography.titleSmall, maxLines = 1)
                         Text(
-                            if (track.album.isBlank()) track.artist else "${track.artist} · ${track.album}",
+                            if (track.shownAlbum.isBlank()) track.artist else "${track.artist} · ${track.shownAlbum}",
                             style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             color = universe.text.copy(alpha = .78f),
                         )
@@ -246,8 +247,20 @@ fun FullPlayer(track: Track, data: LocalData, tracks: List<Track>, vm: MainViewM
         val saved = lyrics
         val showFrench = french && saved.french.isNotBlank()
         val text = if (showFrench) saved.french else saved.original
-        val timed = remember(text, showFrench, saved.originalTiming) { if (showFrench) LrcParser.parse(text) else LyricTiming.decode(text, saved.originalTiming) }
-        val active = LrcParser.activeIndex(timed, playback.position)
+        val decoded = remember(text, showFrench, saved.originalTiming) { if (showFrench) LrcParser.parse(text) else LyricTiming.decode(text, saved.originalTiming) }
+        val delayContext = androidx.compose.ui.platform.LocalContext.current
+        val delayStore = remember { com.gagmusic.app.playback.PlayerPrefs(delayContext) }
+        val delay = delayStore.delay(track.id)
+        val fix = delayStore.fix(track.id)
+        val timed = remember(decoded, fix) {
+            val stored = com.gagmusic.app.data.LyricFix.of(saved.original, fix)
+            // Single-line moves only make sense on a translation with the same lines.
+            val sameLines = !showFrench || decoded.size == LrcParser.parse(saved.original).size
+            (if (sameLines) stored else stored.copy(offsets = emptyMap())).apply(decoded)
+        }
+        val lyricPosition = playback.position - delay
+        val active = LrcParser.activeIndex(timed, lyricPosition)
+        val immersive = !controls && !lyricsPage
         Box(Modifier.fillMaxSize().background(t.background).testTag("full_player").semantics { paneTitle = "Lecteur plein écran" }
             .pointerInput(Unit) {
                 awaitPointerEventScope {
@@ -284,8 +297,7 @@ fun FullPlayer(track: Track, data: LocalData, tracks: List<Track>, vm: MainViewM
             UniverseBackdrop(novaAmbience = true)
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 96.dp))
             if (!lyricsPage) {
-                AsyncImage(track.artwork, null, Modifier.fillMaxSize().alpha(.55f), contentScale = ContentScale.Crop)
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(t.background.copy(alpha = .5f), Color.Transparent, t.background.copy(alpha = .92f)))))
+                PlayerArtworkBackdrop(track.artwork, immersive)
             } else {
                 PuzzleBackdrop(track.artwork, playback.playing, medley = true)
                 // Dark (or light) veil so the lyrics stay readable over the cover.
@@ -298,7 +310,7 @@ fun FullPlayer(track: Track, data: LocalData, tracks: List<Track>, vm: MainViewM
                 header = { compact -> if (controls || lyricsPage) PlayerHeader(track, lyricsPage, compact, onDismiss, onMenu) },
                 footer = { compact ->
                     if (controls || lyricsPage) PlayerTransport(playback, compact, vm::seek, vm::toggle, vm::previous, vm::forward, vm::cycleRepeat, { queue = true }, { repeatTimes = true })
-                    else Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    else if (!immersive) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         TextButton({ controls = true }) { Text("Afficher les commandes") }
                     }
                 }
@@ -312,7 +324,7 @@ fun FullPlayer(track: Track, data: LocalData, tracks: List<Track>, vm: MainViewM
                         Button(onClick = onTranslateLyrics, modifier = Modifier.testTag("player_create_translation")) { Text("Créer une traduction") }
                     }
                 } else if (lyricsPage) Column(Modifier.fillMaxSize().testTag("player_lyrics_page")) {
-                    LyricsBody(track.id, text, timed, active, playback.position, playback.playing, automatic, Modifier.weight(1f), vm::seek)
+                    LyricsBody(track.id, text, timed, active, lyricPosition, playback.playing, automatic, Modifier.weight(1f), { vm.seek(it + delay) })
                     val credit = if (showFrench) saved.frenchSource else saved.originalSource
                     if (credit.isNotBlank() || saved.french.isNotBlank()) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         if (credit.isNotBlank()) TextButton(onLyricsInfo, Modifier.weight(1f)) {
@@ -324,10 +336,14 @@ fun FullPlayer(track: Track, data: LocalData, tracks: List<Track>, vm: MainViewM
                         }
                     }
                     if (showFrench && saved.frenchSource.startsWith("Google Translate")) GoogleTranslationAttribution()
-                } else PlayerCoverPage(track, controls, compact, lyricWindow(timed, active),
+                } else if (immersive) Spacer(Modifier.fillMaxSize())
+                else PlayerCoverPage(track, controls, compact, lyricWindow(timed, active),
                     text.isBlank() && automatic.trackId == track.id && automatic.status == com.gagmusic.app.enrichment.AutoLyricStatus.LOADING,
                     track.id in data.favorites, onReveal = { controls = true; lastTouch = System.currentTimeMillis() },
                     onFavorite = { vm.favorite(track) }, onAdd = onAdd, onLyrics = { lyricsPage = true }, onEditLyrics = onEditLyrics)
+            }
+            if (immersive) ImmersiveLyrics(track.title, track.artist, timed, active, lyricPosition, playback.playing, track.artwork) {
+                controls = true; lastTouch = System.currentTimeMillis()
             }
         }
         if (repeatTimes) RepeatTimesDialog(playback.repeatTimes, onDismiss = { repeatTimes = false }) { times ->
@@ -370,6 +386,14 @@ fun FullPlayer(track: Track, data: LocalData, tracks: List<Track>, vm: MainViewM
     }
 }
 
+/** The cover behind the player; the night screen draws exactly the same one. */
+@Composable
+internal fun PlayerArtworkBackdrop(artwork: Any?, immersive: Boolean) {
+    val t = LocalUniverse.current
+    AsyncImage(artwork, null, Modifier.fillMaxSize().alpha(if (immersive) .95f else .55f), contentScale = ContentScale.Crop)
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(t.background.copy(alpha = if (immersive) .2f else .5f), Color.Transparent, t.background.copy(alpha = if (immersive) .35f else .92f)))))
+}
+
 @Composable
 internal fun PlayerHeader(track: Track, lyricsPage: Boolean, compact: Boolean, onDismiss: () -> Unit, onMenu: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = if (compact) 4.dp else 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -403,7 +427,7 @@ internal fun PlayerCoverPage(track: Track, controls: Boolean, compact: Boolean, 
                 // title existed: the screen turned into an anonymous cover. When the
                 // controls are gone, the cover page names the track itself.
                 if (!controls) Column(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(track.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.testTag("immersive_title"))
+                    Text(track.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, textAlign = TextAlign.Center, modifier = Modifier.titleMarquee().testTag("immersive_title"))
                     Text(track.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = t.text.copy(alpha = .75f), textAlign = TextAlign.Center)
                 }
             }

@@ -24,6 +24,7 @@ data class AmbientNow(
     val playing: Boolean = false,
     /** Published once per track change so the screen does not re-read the database per tick. */
     val lyrics: SavedLyrics? = null,
+    val fix: String = "",
 ) {
     val valid: Boolean get() = trackId.isNotBlank()
 }
