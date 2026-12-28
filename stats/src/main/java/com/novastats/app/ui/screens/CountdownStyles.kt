@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -33,48 +34,54 @@ internal fun Styled(style: Int, item: ChartItem, l: Labels, t: Int, badge: Strin
         Text(text, color = color, fontSize = size.sp, lineHeight = (size + 4).sp, fontWeight = FontWeight.Black,
             textAlign = TextAlign.Center, maxLines = 2)
     @Composable fun infos(ink: Color = theme.text) {
-        line(item.name, 26, ink); line(item.secondary.orEmpty(), 16, ink); line(stats, 11, ink); line(badge, 18, theme.primary)
+        line(item.name, 26, ink); line(item.secondary.orEmpty(), 16, ink); line(stats, 13, ink); line(if (badge == "=") "STABLE" else badge, 18, theme.primary)
     }
-    Box(modifier.fillMaxSize().padding(16.dp), Alignment.Center) {
+    BoxWithConstraints(modifier.fillMaxSize().padding(16.dp), Alignment.Center) {
+        // Pochette carrée, entière, adaptée à la hauteur de l'écran.
+        val side = minOf(maxWidth - 40.dp, maxHeight * 0.48f)
         when (style) {
             1 -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                line("N°$rank", 64, theme.primary)
-                Box(Modifier.fillMaxWidth().height(260.dp)) {
-                    Box(Modifier.align(Alignment.CenterStart).offset(x = (110 * p).dp).size(220.dp).rotate(t / 8f)
-                        .clip(CircleShape).background(Color.Black).border(24.dp, Color.DarkGray, CircleShape), Alignment.Center) {
-                        cover(Modifier.size(90.dp).clip(CircleShape))
+                line("N°$rank", 56, theme.primary)
+                val disc = side * 0.8f
+                Box(Modifier.width(side * 0.8f + disc * 0.5f).height(side * 0.8f)) {
+                    Box(Modifier.align(Alignment.CenterEnd).size(disc).rotate(t / 8f).clip(CircleShape).background(Color(0xFF0B0B0B))
+                        .drawBehind {
+                            for (i in 5..19) drawCircle(Color.White.copy(alpha = if (i % 4 == 0) 0.22f else 0.08f),
+                                size.minDimension * i / 40f, style = Stroke(1.dp.toPx()))
+                        }, Alignment.Center) {
+                        cover(Modifier.size(disc * 0.38f).clip(CircleShape))
                     }
-                    cover(Modifier.align(Alignment.CenterStart).size(230.dp).clip(RoundedCornerShape(8.dp)))
+                    cover(Modifier.align(Alignment.CenterStart).size(side * 0.8f).clip(RoundedCornerShape(8.dp)))
                 }
-                infos()
+                Spacer(Modifier.height(16.dp))
+                line(item.name, 28); line(item.secondary.orEmpty(), 18); line(stats, 14); line(if (badge == "=") "STABLE" else badge, 22, theme.primary)
             }
             2 -> Column(Modifier.graphicsLayer { translationY = (p - 1f) * 1500f }.clip(RoundedCornerShape(16.dp))
                 .background(Color(0xFFF4ECD8)).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                cover(Modifier.fillMaxWidth().height(230.dp))
+                cover(Modifier.size(side * 0.85f))
                 line("N°$rank", 56, Color.Black)
                 infos(Color.Black)
                 line("- - - - - - - - - - - - - - - -", 16, Color.Black)
                 line("▌▌│▌│▌▌▌│▌▌│▌│▌▌", 28, Color.Black)
             }
-            3 -> Box(Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp))) {
-                cover(Modifier.fillMaxSize().scale(1.15f - 0.15f * p + 0.02f * sin(t / 600f)))
-                Text("NOVA", color = Color.White, fontSize = 72.sp, letterSpacing = 12.sp, fontWeight = FontWeight.Black,
-                    modifier = Modifier.align(Alignment.TopStart).padding(12.dp))
-                Text(rank, color = theme.primary, fontSize = 130.sp, fontWeight = FontWeight.Black,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(top = 80.dp, end = 12.dp).scale(2f - p))
-                Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color.Black.copy(alpha = 0.65f)).padding(12.dp)) {
-                    infos(Color.White)
+            3 -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("NOVA", color = theme.text, fontSize = 64.sp, letterSpacing = 12.sp, fontWeight = FontWeight.Black)
+                Box {
+                    cover(Modifier.size(side).scale(2f - p))
+                    Text(rank, color = theme.primary, fontSize = 96.sp, fontWeight = FontWeight.Black,
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(end = 8.dp))
                 }
+                infos()
             }
             4 -> Column(Modifier.graphicsLayer { rotationY = (1f - p) * 180f + sin(t / 700f) * 10f; cameraDistance = 16 * density }
                 .clip(RoundedCornerShape(20.dp)).background(theme.surface).border(6.dp, Color(0xFFFFD45A), RoundedCornerShape(20.dp))
                 .padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                cover(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp)))
+                cover(Modifier.size(side * 0.85f).clip(RoundedCornerShape(10.dp)))
                 line("#$rank", 52, Color(0xFFFFD45A))
                 infos()
             }
             else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                cover(Modifier.size(180.dp).clip(CircleShape))
+                cover(Modifier.size(side * 0.6f).clip(RoundedCornerShape(12.dp)))
                 Spacer(Modifier.height(16.dp))
                 var from = 0
                 listOf("NUMÉRO $rank", item.name, item.secondary.orEmpty(), badge).forEach { word ->

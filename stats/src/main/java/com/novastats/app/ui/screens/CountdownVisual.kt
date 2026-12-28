@@ -1,5 +1,13 @@
 package com.novastats.app.ui.screens
 
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.window.DialogWindowProvider
+import android.view.WindowManager
+import android.content.ContextWrapper
+import android.app.Activity
 import android.content.Context
 import android.content.ContentUris
 import android.content.Intent
@@ -78,24 +86,32 @@ internal fun CountdownVisualButton(items: List<ChartItem>, chart: Chart, period:
     Button({ open = true }, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) { Text("▶ Voir le Top 10 animé") }
     if (open) {
         val top = items.filter { it.officialPosition in 1..10 }.sortedByDescending { it.officialPosition }
-        Dialog({ open = false }, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-            Countdown(top, chart, labels(chart, period, anchor, current), Math.floorMod((anchor.toEpochDay() + 3) / 7, 6L).toInt()) { open = false }
+        // Hauteur réellement visible : écran moins barre d'état et barre de navigation.
+        val host = LocalView.current
+        val visible = with(LocalDensity.current) {
+            @Suppress("DEPRECATION")
+            val bars = host.rootWindowInsets?.let { it.systemWindowInsetTop + it.systemWindowInsetBottom } ?: 0
+            (host.rootView.height - bars).toDp()
+        }
+        DisposableEffect(Unit) {
+            val window = generateSequence(host.context) { (it as? ContextWrapper)?.baseContext }.filterIsInstance<Activity>().firstOrNull()?.window
+            window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+        }
+        Dialog({ open = false }, DialogProperties(usePlatformDefaultWidth = false)) {
+            Countdown(top, chart, labels(chart, period, anchor, current), Math.floorMod((anchor.toEpochDay() + 3) / 7, 6L).toInt(), visible) { open = false }
         }
     }
 }
 
 /** Étape 0 = ouverture, 1..n = éléments, n + 1 = récapitulatif. */
 @Composable
-private fun Countdown(top: List<ChartItem>, chart: Chart, l: Labels, style: Int, onClose: () -> Unit) {
+private fun Countdown(top: List<ChartItem>, chart: Chart, l: Labels, style: Int, visible: Dp, onClose: () -> Unit) {
     val context = LocalContext.current
     val theme = Nova.theme
     val scope = rememberCoroutineScope()
-    // L'écran reste allumé pendant toute la présentation.
-    val view = androidx.compose.ui.platform.LocalView.current
-    DisposableEffect(view) {
-        view.keepScreenOn = true
-        onDispose { view.keepScreenOn = false }
-    }
+    val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
+    SideEffect { dialogWindow?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     var step by remember { mutableIntStateOf(0) }
     var ms by remember { mutableIntStateOf(0) }
     var paused by remember { mutableStateOf(false) }
@@ -140,19 +156,15 @@ private fun Countdown(top: List<ChartItem>, chart: Chart, l: Labels, style: Int,
         )
     }
 
-    var drag by remember { mutableFloatStateOf(0f) }
-    Box(Modifier.fillMaxSize().background(theme.background)
-        .pointerInput(end) { detectTapGestures { if (step == 0) go(1) else if (step < end) paused = !paused } }
-        .pointerInput(end) {
-            detectHorizontalDragGestures(onDragStart = { drag = 0f }, onDragEnd = { if (abs(drag) > 100) go(if (drag < 0) step + 1 else step - 1) }) { _, d -> drag += d }
-        }) {
+    Box(Modifier.fillMaxSize().background(theme.background)) {
         val cover = (top.getOrNull(step - 1) ?: top.lastOrNull())?.coverUrl
-        if (cover != null) LocalCountdownBackdrop.current(cover)
-        Box(Modifier.fillMaxSize().background(theme.background.copy(alpha = 0.45f)))
+        if (step == end && cover != null) AsyncImage(cover, null, Modifier.fillMaxSize().blur(30.dp), contentScale = ContentScale.Crop)
+        else if (cover != null) LocalCountdownBackdrop.current(cover)
+        Box(Modifier.fillMaxSize().background(theme.background.copy(alpha = 0.68f)))
         if (step == 0 || (one && ms in 2000..5000)) Fx(theme.signature, if (step == 0) ms / 5000f else (ms - 2000) / 3000f)
-        Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+        Column(Modifier.fillMaxWidth().height(visible)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(l.header, color = theme.text, fontWeight = FontWeight.Black, modifier = Modifier.weight(1f))
+                Text(if (step == end) "" else l.header, color = theme.text, fontWeight = FontWeight.Black, modifier = Modifier.weight(1f))
                 TextButton(onClose) { Text("Fermer", color = theme.text) }
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -203,7 +215,7 @@ private fun Card(item: ChartItem, l: Labels, t: Int, climb: Int, duration: Int, 
     // Style « affiche ».
     Column(Modifier.fillMaxSize().alpha(((duration - t) / 300f).coerceIn(0f, 1f))) {
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            AsyncImage(item.coverUrl, item.name, Modifier.fillMaxWidth().fillMaxHeight(0.86f)
+            AsyncImage(item.coverUrl, item.name, Modifier.align(Alignment.TopCenter).fillMaxWidth().aspectRatio(1f, matchHeightConstraintsFirst = false)
                 .clip(GenericShape { z, _ -> lineTo(z.width, 0f); lineTo(z.width, z.height * 0.82f); lineTo(0f, z.height); close() })
                 .background(theme.surface), contentScale = ContentScale.Crop)
             Text(badge, color = theme.background, fontWeight = FontWeight.Black, modifier = Modifier.align(Alignment.TopEnd)
@@ -260,24 +272,33 @@ private fun Recap(items: List<ChartItem>, l: Labels, onReplay: () -> Unit, onSha
     var ms by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { while (ms < 4500) { delay(50); ms += 50 } }
     fun p(from: Int) = ((ms - from) / 450f).coerceIn(0f, 1f)
-    Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { ms = 4500 } }) {
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxWidth().graphicsLayer { translationY = (p(0) - 1f) * size.height }.background(theme.primary).padding(16.dp, 8.dp)) {
             Text(l.header, color = ink, fontSize = 24.sp, fontWeight = FontWeight.Black)
             Text(l.date, color = ink, fontSize = 12.sp)
+        }
+        items.firstOrNull { it.officialPosition == 1 && it.peakPosition == 1 }?.let {
+            Text("${it.timesAtPeak} ${l.count} AU N°1", color = theme.background, fontWeight = FontWeight.Black, fontSize = 13.sp,
+                modifier = Modifier.padding(start = 8.dp, top = 6.dp).clip(RoundedCornerShape(50)).background(theme.primary).padding(14.dp, 4.dp))
         }
         items.forEachIndexed { i, item ->
             val first = item.officialPosition == 1
             Row(Modifier.weight(if (first) 2.2f else 1f).fillMaxWidth().alpha(p(if (first) 2600 else 300 + (items.size - 1 - i) * 200))
                 .enter(theme.signature, p(if (first) 2600 else 300 + (items.size - 1 - i) * 200))
                 .padding(8.dp, 2.dp).clip(RoundedCornerShape(10.dp))
+                .border(if (item.officialPosition in 2..3) 1.5.dp else 0.dp, if (item.officialPosition in 2..3) theme.primary else Color.Transparent, RoundedCornerShape(10.dp))
                 .background((if (first) theme.primary else theme.surface).copy(alpha = if (first) 0.35f else 0.7f)).padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Text("${item.officialPosition}", color = theme.text, fontWeight = FontWeight.Black, modifier = Modifier.width(28.dp))
-                AsyncImage(item.coverUrl, null, Modifier.fillMaxHeight(0.9f).aspectRatio(1f).clip(RoundedCornerShape(6.dp)), contentScale = ContentScale.Crop)
+                Box(Modifier.fillMaxHeight(0.9f).aspectRatio(1f).clip(RoundedCornerShape(6.dp)).background(theme.surface), Alignment.Center) {
+                    Text("♪", color = theme.primary, fontSize = 20.sp)
+                    AsyncImage(item.coverUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                }
                 Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
                     Text(item.name, color = theme.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(item.secondary.orEmpty(), color = theme.textSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val names = item.secondary.orEmpty().split(", ")
+                    Text(if (names.size > 2) names.take(2).joinToString(", ") + " +${names.size - 2}" else names.joinToString(", "), color = theme.textSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 val move = item.movement
                 Text(when (move) {
