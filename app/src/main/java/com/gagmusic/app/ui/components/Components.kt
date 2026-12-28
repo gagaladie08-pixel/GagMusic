@@ -195,7 +195,7 @@ fun SwipeActions(key: String, enabled: Boolean, onNext: () -> Unit, onInfo: () -
 }
 
 @Composable
-fun TrackRow(track: Track, favorite: Boolean, current: Boolean, onPlay: () -> Unit, onFavorite: () -> Unit, onMenu: () -> Unit, onNext: () -> Unit, onInfo: () -> Unit, selected: Boolean = false, selecting: Boolean = false, onSelect: () -> Unit = {}, subtitle: String? = track.artist, themed: Boolean = false) {
+fun TrackRow(track: Track, favorite: Boolean, current: Boolean, onPlay: () -> Unit, onFavorite: () -> Unit, onMenu: () -> Unit, onNext: () -> Unit, onInfo: () -> Unit, selected: Boolean = false, selecting: Boolean = false, onSelect: () -> Unit = {}, subtitle: String? = track.artist, themed: Boolean = false, showAlbum: Boolean = true) {
     SwipeActions(track.id, enabled = !selecting && track.playable, onNext, onInfo) {
         Row(Modifier.fillMaxWidth().testTag("track_${track.id.substringAfterLast('/')}").background(if (current || selected) LocalUniverse.current.primary.copy(alpha = .11f) else Color.Transparent)
             .combinedClickable(onClick = { if (selecting) onSelect() else if (track.playable) onPlay() else onInfo() }, onLongClick = onSelect)
@@ -211,7 +211,7 @@ fun TrackRow(track: Track, favorite: Boolean, current: Boolean, onPlay: () -> Un
                     LyricBadge(track.id)
                     Text(subtitle ?: track.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Text(if (track.pending) "Durée inconnue · en attente" else listOf(track.shownAlbum, if (track.year > 0) "${track.year}" else "").filter { it.isNotEmpty() }.joinToString(" · "), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = LocalUniverse.current.text.copy(alpha = .75f))
+                if (showAlbum || track.pending) Text(if (track.pending) "Durée inconnue · en attente" else listOf(track.shownAlbum, if (track.year > 0) "${track.year}" else "").filter { it.isNotEmpty() }.joinToString(" · "), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = LocalUniverse.current.text.copy(alpha = .75f))
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(if (track.pending) "—" else durationLabel(track.durationMs), style = MaterialTheme.typography.labelSmall)

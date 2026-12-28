@@ -54,6 +54,9 @@ fun TrackListScreen(
      * arbitrary in the library. The caller knows which screen it is; the component does not.
      */
     screenKey: String = ListScreenKeys.LIBRARY,
+    /** Set on playlist pages: a large header with the covers replaces the compact one. */
+    hero: PlaylistHeroData? = null,
+    onHeroShuffle: (List<Track>) -> Unit = {},
 ) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("gagmusic_lists", 0) }
@@ -95,7 +98,10 @@ fun TrackListScreen(
     val scope = rememberCoroutineScope()
     Box(Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize().testTag("track_list"), state = listState) {
-        item {
+        if (hero != null && selected.isEmpty()) item {
+            PlaylistHero(hero, playQueue.isNotEmpty(), onBack, onPlay = { vm.play(playQueue, sourcePlaylist = sourcePlaylist) },
+                onShuffle = { onHeroShuffle(playQueue) }, onSearch = { searching = !searching }, extraActions = extraActions)
+        } else item {
             // One compact header instead of a display title then two full-width pills.
             // Four actions, ordered by how often they are used: play, shuffle, search,
             // sort. The words "Tout lire" and "Aléatoire" survive as content descriptions.
@@ -168,11 +174,14 @@ fun TrackListScreen(
             TrackRow(track, track.id in data.favorites, playback.currentId == track.id,
                 onPlay = { vm.play(playQueue, track, sourcePlaylist = sourcePlaylist) }, onFavorite = { vm.favorite(track) },
                 onMenu = { actions.menu(track) }, onNext = { vm.next(listOf(track)) }, onInfo = { actions.info(track) },
-                selected = track.id in selected, selecting = selected.isNotEmpty(), onSelect = { select(track) })
+                selected = track.id in selected, selecting = selected.isNotEmpty(), onSelect = { select(track) }, showAlbum = hero == null)
             }
         }
         item { Spacer(Modifier.height(24.dp)) }
     }
+    val scrolledAway by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 } }
+    if (hero != null && selected.isEmpty() && scrolledAway) PlaylistBar(hero, playQueue.isNotEmpty(), onBack,
+        onPlay = { vm.play(playQueue, sourcePlaylist = sourcePlaylist) }, modifier = Modifier.align(Alignment.TopCenter))
     AlphabetRail(
         buckets = railBuckets,
         active = searching && query.isNotBlank(),

@@ -215,7 +215,29 @@ fun PlaylistDetail(playlist: LocalPlaylist, tracks: List<Track>, data: LocalData
         smartResult?.tracks ?: playlist.trackIds.mapNotNull { byId[it] }
     }
     val missing = if (smart != null) 0 else playlist.trackIds.count { id -> data.hidden.let { id !in it } && tracks.none { it.id == id } }
+    val renewal = if (smart?.recipe?.name != "SIGNATURE_NOVA") null else remember(data.events) {
+        data.events.minOfOrNull { it.at }?.let { first ->
+            val day = java.time.Instant.ofEpochMilli(first).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+            signatureRenewalDays(java.time.temporal.ChronoUnit.DAYS.between(day, java.time.LocalDate.now()))
+        }
+    }
+    val hero = PlaylistHeroData(
+        name = playlist.name,
+        // A cover the person chose stands alone; otherwise the first albums melt together.
+        arts = playlist.cover?.let { listOf(it) } ?: available.mapNotNull { it.artwork?.takeIf { art -> art.isNotEmpty() } }.distinct().take(4),
+        count = "${available.size} titre${if (available.size > 1) "s" else ""} · ${totalDurationLabel(available.sumOf { it.durationMs })}",
+        renewal = renewal?.let { "Renouvelée dans $it jour${if (it > 1) "s" else ""}" },
+        onKeepCopy = if (smart == null) null else ({
+            val date = java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.FRENCH))
+            vm.savePlaylist(playlist.copy(id = java.util.UUID.randomUUID().toString(), name = "${playlist.name} · $date",
+                trackIds = available.map { it.id }, createdAt = System.currentTimeMillis(), pinnedAt = null, smart = null))
+            vm.message("Copie gardée dans vos playlists")
+        }),
+    )
     TrackListScreen(if (smart != null) "Playlist intelligente" else "Playlist", available, data, playback, vm, actions, onBack = onBack, sourcePlaylist = playlist.id, fixedOrder = true, screenKey = ListScreenKeys.playlist(playlist.id),
+        hero = hero,
+        // A computed list keeps refusing the shuffle mode: its copy is mixed once instead.
+        onHeroShuffle = { queue -> if (smart == null) vm.play(queue, shuffled = true, sourcePlaylist = playlist.id) else vm.play(queue.shuffled(), sourcePlaylist = playlist.id) },
         extraActions = {
             Box {
                 IconButton({ menu = true }) { Icon(Icons.Outlined.MoreVert, "Actions de la playlist") }
@@ -236,18 +258,11 @@ fun PlaylistDetail(playlist: LocalPlaylist, tracks: List<Track>, data: LocalData
             }
         }, header = {
             item {
-                Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Artwork(playlist.cover ?: available.firstOrNull()?.artwork, playlist.name, Modifier.fillMaxWidth(.7f).aspectRatio(1f))
-                    Spacer(Modifier.height(16.dp)); Text(playlist.name, style = MaterialTheme.typography.headlineMedium)
+                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     if (playlist.pinnedAt != null) Text("Épinglée à l’Accueil", style = MaterialTheme.typography.bodySmall)
                     if (smartResult != null) {
-                        Text(
-                            "${smartResult.tracks.size} titre(s) · ${totalDurationLabel(smartResult.tracks.sumOf { it.durationMs })} · recalculés à chaque ouverture",
-                            style = MaterialTheme.typography.bodySmall,
-                            textAlign = TextAlign.Center,
-                        )
-                        if (smartResult.note.isNotBlank()) Text(smartResult.note, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
-                    } else OutlinedButton(onAddTracks, Modifier.padding(top = 12.dp)) { Icon(Icons.Outlined.PlaylistAdd, null); Spacer(Modifier.width(8.dp)); Text("Ajouter des morceaux") }
+                        if (smartResult.note.isNotBlank()) Text(smartResult.note, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+                    } else OutlinedButton(onAddTracks, Modifier.padding(vertical = 8.dp)) { Icon(Icons.Outlined.PlaylistAdd, null); Spacer(Modifier.width(8.dp)); Text("Ajouter des morceaux") }
                 }
             }
             if (missing > 0) item { Notice("$missing référence(s) non disponible(s) ou hors filtre. Elles restent enregistrées sans être proposées à la lecture.") }
