@@ -5,6 +5,7 @@
 //                 track / playback  (hôte -> serveur : le morceau en cours et l'état du lecteur)
 //                 created / joined / members / ended / error / pong  (serveur -> client)
 //                 track / playback  (serveur -> invités, datés ; un nouvel arrivant reçoit les derniers)
+//                 voice             (tout membre -> tous, sous forme de ligne 'chat' avec le son ; les 5 derniers sont rejoués)
 //                 chat              (tout membre -> serveur -> tous, sans délai ; les 30 derniers sont rejoués aux arrivants)
 //   binaire     : l'hôte envoie des trames AAC (ADTS) ; chaque invité reçoit
 //                 [8 octets : heure du serveur en ms][4 octets : numéro de trame][trames ADTS]
@@ -39,6 +40,9 @@ const MAX_CHAT_CHARS = 500;
 const CHAT_HISTORY = 30;      // derniers messages rejoués à un nouvel arrivant
 const CHAT_WINDOW_MS = 5_000; // anti-inondation : 5 messages par fenêtre de 5 s et par personne
 const CHAT_WINDOW_MAX = 5;
+const MAX_VOICE_CHARS = 220_000; // vocal en base64 : 30 s en AAC mono tiennent largement
+const MAX_VOICE_MS = 30_000;
+const VOICES_KEPT = 5;        // au-delà, les anciens vocaux ne sont plus rejoués (mémoire du serveur)
 const MAX_LIST = 60;          // 12 titres pour 5 personnes
 const MAX_SHARE = 500;        // titres déclarés par une personne
 
@@ -207,7 +211,7 @@ export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now } = {}) 
       if (message.mode === 'entente') Object.assign(room, { entente: true, dj: client, list: null, accepted: new Set(), votes: new Set() });
       rooms.set(code, room);
       client.room = room;
-      return send(client, { t: 'created', code, id: client.id, members: membersOf(room), ...(room.entente && { mode: 'entente', dj: client.id }) });
+      return send(client, { t: 'created', voice: true, code, id: client.id, members: membersOf(room), ...(room.entente && { mode: 'entente', dj: client.id }) });
     }
 
     // Aperçu avant de rejoindre. Une session protégée ne dit rien de plus que « protégée ».
@@ -243,12 +247,12 @@ export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now } = {}) 
       client.name = cleanName(message.name, 'Invité');
       room.guests.set(client.id, client);
       client.room = room;
-      send(client, { t: 'joined', code, id: client.id, members: membersOf(room), ...(room.entente && { mode: 'entente', dj: room.dj.id }) });
+      send(client, { t: 'joined', voice: true, code, id: client.id, members: membersOf(room), ...(room.entente && { mode: 'entente', dj: room.dj.id }) });
       broadcastMembers(room);
       // Un nouvel arrivant voit tout de suite le morceau en cours, sans attendre le prochain changement.
       if (room.track) send(client, room.track);
       if (room.playback) send(client, room.playback);
-      for (const line of room.chat) send(client, line);
+      for (const line of room.chat) send(client, { ...line, old: true });
       if (room.entente) {
         if (room.list) send(client, room.list);
         send(client, { t: 'accepted', ids: [...room.accepted] });
@@ -256,19 +260,29 @@ export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now } = {}) 
       return;
     }
 
-    if (message.t === 'chat') {
+    if (message.t === 'chat' || message.t === 'voice') {
       const room = client.room;
       if (!room) return;
-      const body = typeof message.text === 'string' ? message.text.replace(/\s+/g, ' ').trim().slice(0, MAX_CHAT_CHARS) : '';
-      if (!body) return;
+      let body = '';
+      let voice = null;
+      if (message.t === 'chat') {
+        body = typeof message.text === 'string' ? message.text.replace(/\s+/g, ' ').trim().slice(0, MAX_CHAT_CHARS) : '';
+        if (!body) return;
+      } else {
+        const data = message.data;
+        if (typeof data !== 'string' || !data || data.length > MAX_VOICE_CHARS || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) return;
+        voice = { voice: data, ms: Math.min(count(message.ms), MAX_VOICE_MS) };
+      }
       const at = performance.now();
       client.chatTimes = client.chatTimes.filter((time) => at - time < CHAT_WINDOW_MS);
       if (client.chatTimes.length >= CHAT_WINDOW_MAX) return; // trop de messages d'affilée : ignoré
       client.chatTimes.push(at);
       // Le nom vient du serveur, jamais du message : personne ne peut écrire au nom d'un autre.
-      const line = { t: 'chat', n: room.chatSeq++, from: client.id, name: client.name, text: body, s: now() };
+      const line = { t: 'chat', n: room.chatSeq++, from: client.id, name: client.name, text: body, s: now(), ...voice };
       room.chat.push(line);
       if (room.chat.length > CHAT_HISTORY) room.chat.shift();
+      const voices = room.chat.filter((l) => l.voice);
+      if (voices.length > VOICES_KEPT) room.chat.splice(room.chat.indexOf(voices[0]), 1);
       for (const member of [room.host, ...room.guests.values()]) send(member, line);
       return;
     }

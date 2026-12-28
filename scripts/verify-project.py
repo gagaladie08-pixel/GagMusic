@@ -25,7 +25,8 @@ manifest = (root / 'app/src/main/AndroidManifest.xml').read_text()
 assert 'android.permission.INTERNET' in manifest
 assert 'android:usesCleartextTraffic="false"' in manifest
 assert 'MlKitInitProvider" tools:node="remove"' in manifest
-assert 'android.permission.RECORD_AUDIO' not in manifest
+# The microphone serves the Listening Party voice messages only, and stays optional.
+assert 'android:name="android.hardware.microphone" android:required="false"' in manifest
 assert 'android.permission.ACCESS_FINE_LOCATION' not in manifest
 assert 'android:allowBackup="false"' in manifest
 assert (root / 'gradle/wrapper/gradle-wrapper.jar').stat().st_size > 40000
@@ -34,4 +35,4 @@ for path in (root / 'app/src').rglob('*.kt'):
     text = path.read_text()
     assert '\r' not in text
     assert not any(line.rstrip() != line for line in text.splitlines()), path
-print('OK — 15 palettes / 120 exact tokens; 25 licensed font families; XML; explicit-network manifest / no microphone / no location; source hygiene.')
+print('OK — 15 palettes / 120 exact tokens; 25 licensed font families; XML; explicit-network manifest / optional microphone for voice messages / no location; source hygiene.')

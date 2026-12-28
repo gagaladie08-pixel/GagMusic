@@ -6,9 +6,11 @@ import android.content.Context
 interface PartySettings {
     var relayUrl: String?
     var displayName: String
+    var voiceAutoPlay: Boolean
 }
 
-class MemoryPartySettings(override var relayUrl: String? = null, override var displayName: String = "") : PartySettings
+class MemoryPartySettings(override var relayUrl: String? = null, override var displayName: String = "",
+    override var voiceAutoPlay: Boolean = true) : PartySettings
 
 /** The GagMusic relay, used until another address is typed. */
 const val DEFAULT_RELAY_URL = "wss://gagmusic-relay.onrender.com"
@@ -23,4 +25,8 @@ class StoredPartySettings(context: Context) : PartySettings {
     override var displayName: String
         get() = prefs.getString("name", "") ?: ""
         set(value) { prefs.edit().putString("name", value).apply() }
+
+    override var voiceAutoPlay: Boolean
+        get() = prefs.getBoolean("voice_auto", true)
+        set(value) { prefs.edit().putBoolean("voice_auto", value).apply() }
 }

@@ -17,7 +17,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -45,8 +44,6 @@ import com.gagmusic.app.PlaybackUi
 import com.gagmusic.app.data.PARTY_CODE_LENGTH
 import com.gagmusic.app.data.PARTY_MAX_MEMBERS
 import com.gagmusic.app.data.PARTY_MAX_PASSWORD
-import com.gagmusic.app.data.PARTY_MAX_CHAT
-import com.gagmusic.app.data.PartyChatLine
 import com.gagmusic.app.playback.SoundReport
 import com.gagmusic.app.data.PartyMessage
 import com.gagmusic.app.data.PartyRole
@@ -170,16 +167,18 @@ private fun SessionScreen(vm: PartyViewModel, session: PartySession, host: HostP
     var seen by rememberSaveable { mutableIntStateOf(0) }
     LaunchedEffect(chatOpen, chat.size) { if (chatOpen) seen = chat.size }
     val unread = if (chatOpen) 0 else (chat.size - seen).coerceAtLeast(0)
-    val bar: @Composable () -> Unit = { MembersBar(session, unread, chatOpen, onMinimize, { chatOpen = !chatOpen }) { confirmLeave = true } }
+    val bar: @Composable () -> Unit = { MembersBar(session, unread, onMinimize, { chatOpen = true }) { confirmLeave = true } }
 
     Box(modifier.fillMaxSize().testTag("party_session")) {
-        if (chatOpen || track == null) {
-            BackHandler { if (chatOpen) chatOpen = false else onMinimize() }
+        if (chatOpen) {
+            BackHandler { chatOpen = false }
+            PartyChatScreen(vm, session, track, playback.playing) { chatOpen = false }
+        } else if (track == null) {
+            BackHandler { onMinimize() }
             // The empty pointerInput keeps touches away from the library underneath.
             Column(Modifier.fillMaxSize().background(LocalUniverse.current.background).pointerInput(Unit) {}.safeDrawingPadding()) {
                 bar()
-                if (chatOpen) ChatPanel(chat, session.selfId, vm::sendChat, Modifier.weight(1f).fillMaxWidth())
-                else Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
                     Text(if (isHost) "Aucun morceau en cours. Réduisez la session avec la flèche et lancez un morceau."
                     else "En attente de la musique de l’hôte", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
                 }
@@ -230,7 +229,7 @@ private fun SessionScreen(vm: PartyViewModel, session: PartySession, host: HostP
 }
 
 @Composable
-private fun MembersBar(session: PartySession, unread: Int, chatOpen: Boolean, onMinimize: () -> Unit, onChat: () -> Unit, onLeave: () -> Unit) {
+private fun MembersBar(session: PartySession, unread: Int, onMinimize: () -> Unit, onChat: () -> Unit, onLeave: () -> Unit) {
     val t = LocalUniverse.current
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).testTag("party_members"), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onMinimize, Modifier.testTag("party_minimize")) { Icon(Icons.Outlined.KeyboardArrowDown, "Réduire la session") }
@@ -247,7 +246,6 @@ private fun MembersBar(session: PartySession, unread: Int, chatOpen: Boolean, on
         TextButton(onChat, Modifier.testTag("party_chat_toggle")) {
             Text(
                 when {
-                    chatOpen -> "Lecteur"
                     unread > 0 -> "Messages ($unread)"
                     else -> "Messages"
                 },
@@ -255,44 +253,6 @@ private fun MembersBar(session: PartySession, unread: Int, chatOpen: Boolean, on
         }
         IconButton(onLeave, Modifier.testTag("party_leave")) {
             Icon(Icons.Outlined.Close, if (session.role == PartyRole.HOST) "Terminer la session" else "Quitter la session")
-        }
-    }
-}
-
-@Composable
-private fun ChatPanel(lines: List<PartyChatLine>, selfId: String, onSend: (String) -> Boolean, modifier: Modifier) {
-    val t = LocalUniverse.current
-    val listState = rememberLazyListState()
-    var draft by rememberSaveable { mutableStateOf("") }
-    // Show the newest message whenever one arrives.
-    LaunchedEffect(lines.size) { if (lines.isNotEmpty()) listState.animateScrollToItem(lines.lastIndex) }
-    Column(modifier.padding(horizontal = 12.dp).testTag("party_chat")) {
-        if (lines.isEmpty()) {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text("Aucun message pour l’instant. Écrivez le premier !", Modifier.testTag("party_chat_empty"), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
-            }
-        } else {
-            LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(lines, key = { it.number }) { line ->
-                    val mine = line.fromId == selfId
-                    Column(Modifier.fillMaxWidth().testTag("party_chat_line"), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
-                        Column(Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(14.dp))
-                            .background(t.accent.copy(alpha = if (mine) .22f else .1f)).padding(horizontal = 12.dp, vertical = 8.dp)) {
-                            if (!mine) Text(line.name, style = MaterialTheme.typography.labelSmall, color = t.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(line.text, style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                }
-            }
-        }
-        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                draft, { draft = it.take(PARTY_MAX_CHAT) }, Modifier.weight(1f).testTag("party_chat_input"),
-                placeholder = { Text("Votre message") }, maxLines = 3,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-            )
-            Spacer(Modifier.width(8.dp))
-            Button({ if (onSend(draft)) draft = "" }, Modifier.testTag("party_chat_send"), enabled = draft.isNotBlank()) { Text("Envoyer") }
         }
     }
 }

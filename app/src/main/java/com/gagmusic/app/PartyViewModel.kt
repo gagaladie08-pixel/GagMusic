@@ -7,6 +7,9 @@ import androidx.lifecycle.viewModelScope
 import com.gagmusic.app.data.GuestNow
 import com.gagmusic.app.data.NoNetworkPartyTransport
 import com.gagmusic.app.data.NoPartyAudio
+import com.gagmusic.app.data.NoPartyVoice
+import com.gagmusic.app.data.PartyVoice
+import com.gagmusic.app.playback.AndroidPartyVoice
 import com.gagmusic.app.data.PartyAudio
 import com.gagmusic.app.data.PARTY_CHAT_KEPT
 import com.gagmusic.app.data.PartyChatLine
@@ -69,6 +72,7 @@ class PartyViewModel(
     private val injectedScope: CoroutineScope? = null,
     private val nowMs: () -> Long = { android.os.SystemClock.elapsedRealtime() },
     private val ping: suspend (String) -> Boolean = ::pingRelay,
+    private val voice: PartyVoice = NoPartyVoice,
 ) : ViewModel() {
     private val scope: CoroutineScope by lazy { injectedScope ?: viewModelScope }
     private val mutableState = MutableStateFlow(PartyState())
@@ -108,6 +112,73 @@ class PartyViewModel(
         mutableGuestPaused.value = !mutableGuestPaused.value
         audio.setMuted(mutableGuestPaused.value)
     }
+
+    private val mutableVoiceAuto = MutableStateFlow(settings.voiceAutoPlay)
+    /** Whether voice messages of others are read aloud as they arrive, on this phone. */
+    val voiceAutoPlay: StateFlow<Boolean> = mutableVoiceAuto.asStateFlow()
+
+    private val mutablePlayingVoice = MutableStateFlow<Int?>(null)
+    /** The number of the voice message being heard. */
+    val playingVoice: StateFlow<Int?> = mutablePlayingVoice.asStateFlow()
+
+    private val mutableRecording = MutableStateFlow(false)
+    val recording: StateFlow<Boolean> = mutableRecording.asStateFlow()
+
+    /** Voice messages waiting their turn: they are never heard on top of each other. */
+    private val waiting = ArrayDeque<PartyChatLine>()
+
+    fun setVoiceAutoPlay(on: Boolean) {
+        settings.voiceAutoPlay = on
+        mutableVoiceAuto.value = on
+        if (!on) waiting.clear()
+    }
+
+    /** A tap on a voice message: hear it now, or stop it when it is the one playing. */
+    fun toggleVoice(line: PartyChatLine) {
+        if (mutableRecording.value) return
+        val stop = mutablePlayingVoice.value == line.number
+        waiting.clear()
+        voice.stopPlaying()
+        mutablePlayingVoice.value = null
+        if (stop) duck() else hear(line)
+    }
+
+    fun startVoice() {
+        if (mutableRecording.value || mutableState.value.session?.voice != true) return
+        voice.stopPlaying()
+        mutablePlayingVoice.value = null
+        mutableRecording.value = voice.startRecording { finishVoice(send = true) }
+        duck()
+    }
+
+    fun finishVoice(send: Boolean) {
+        if (!mutableRecording.value) return
+        mutableRecording.value = false
+        if (send) voice.stopRecording()?.let { (sound, length) -> transport?.sendVoice(sound, length) }
+        else voice.cancelRecording()
+        hearNext()
+    }
+
+    private fun hear(line: PartyChatLine) {
+        val sound = line.voice ?: return
+        val session = epoch
+        mutablePlayingVoice.value = line.number
+        duck()
+        voice.play(sound) {
+            if (session == epoch) {
+                mutablePlayingVoice.value = null
+                hearNext()
+            }
+        }
+    }
+
+    private fun hearNext() {
+        if (mutablePlayingVoice.value != null || mutableRecording.value) return
+        val next = waiting.removeFirstOrNull()
+        if (next != null) hear(next) else duck()
+    }
+
+    private fun duck() = audio.setDucked(mutableRecording.value || mutablePlayingVoice.value != null)
 
     /** Bumped each time a session ends, so a delayed update from the old session is never applied to a new one. */
     private var epoch = 0
@@ -210,7 +281,7 @@ class PartyViewModel(
     private fun busy() = mutableState.value.session != null || mutableState.value.joining
 
     private fun enter(link: PartyTransport, entry: PartyEntry, role: PartyRole) {
-        mutableState.value = PartyState(session = PartySession(entry.code, role, entry.members, entry.selfId), live = role == PartyRole.GUEST || entry.members.size >= 2)
+        mutableState.value = PartyState(session = PartySession(entry.code, role, entry.members, entry.selfId, entry.voice), live = role == PartyRole.GUEST || entry.members.size >= 2)
         mutableGuestNow.value = GuestNow()
         mutableChat.value = emptyList()
         eventsJob = scope.launch { link.events.collect { onEvent(it) } }
@@ -252,9 +323,16 @@ class PartyViewModel(
                         durationMs = if (event.info.durationMs > 0) event.info.durationMs else it.durationMs)
                 }
             }
-            is PartyEvent.ChatReceived -> mutableChat.update { lines ->
+            is PartyEvent.ChatReceived -> {
+                val line = event.line
                 // A line the relay replays to a late joiner must not appear twice.
-                if (lines.any { it.number == event.line.number }) lines else (lines + event.line).takeLast(PARTY_CHAT_KEPT)
+                if (mutableChat.value.any { it.number == line.number }) return
+                mutableChat.update { (it + line).takeLast(PARTY_CHAT_KEPT) }
+                val mine = line.fromId == mutableState.value.session?.selfId
+                if (line.voice != null && !line.old && !mine && mutableVoiceAuto.value) {
+                    waiting.addLast(line)
+                    hearNext()
+                }
             }
             is PartyEvent.Entente -> Unit
             PartyEvent.Ended -> closeSession(PartyMessage.ENDED)
@@ -284,6 +362,12 @@ class PartyViewModel(
         epoch++
         mutableGuestNow.value = GuestNow()
         mutableChat.value = emptyList()
+        waiting.clear()
+        voice.cancelRecording()
+        voice.stopPlaying()
+        mutableRecording.value = false
+        mutablePlayingVoice.value = null
+        audio.setDucked(false)
         audio.stop()
         mutableGuestPaused.value = false
         eventsJob?.cancel()
@@ -300,5 +384,6 @@ class PartyViewModelFactory(private val application: Application) : ViewModelPro
         StoredPartySettings(application),
         { url -> if (url == null) NoNetworkPartyTransport() else RelayPartyTransport(url) },
         AndroidPartyAudio(),
+        voice = AndroidPartyVoice(application),
     ) as T
 }

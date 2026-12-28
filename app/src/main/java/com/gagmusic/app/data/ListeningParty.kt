@@ -18,6 +18,9 @@ const val PARTY_CODE_LENGTH = 5
 const val PARTY_MAX_PASSWORD = 32
 const val PARTY_MAX_CHAT = 500
 const val PARTY_CHAT_KEPT = 100
+const val PARTY_MAX_VOICE_MS = 30_000L
+/** A shorter press is a slip of the finger, not a message. */
+const val PARTY_MIN_VOICE_MS = 1_000L
 
 /**
  * Sound reaches a guest this long after the relay received it, and so does everything shown on screen
@@ -33,9 +36,13 @@ enum class PartyRole { HOST, GUEST }
 data class PartyMember(val id: String, val name: String, val isHost: Boolean = false)
 
 /** One written message. [fromId] and [name] are the relay's, never the sender's own claim. */
-data class PartyChatLine(val number: Int, val fromId: String, val name: String, val text: String, val serverTimeMs: Long)
+data class PartyChatLine(val number: Int, val fromId: String, val name: String, val text: String, val serverTimeMs: Long,
+    /** A voice message's sound (AAC in an MP4 file), null for a written one. */
+    val voice: ByteArray? = null, val voiceMs: Long = 0,
+    /** Replayed by the relay to a late joiner: never read aloud by itself. */
+    val old: Boolean = false)
 
-data class PartySession(val code: String, val role: PartyRole, val members: List<PartyMember>, val selfId: String = "") {
+data class PartySession(val code: String, val role: PartyRole, val members: List<PartyMember>, val selfId: String = "", val voice: Boolean = false) {
     val isFull: Boolean get() = members.size >= PARTY_MAX_MEMBERS
     val host: PartyMember? get() = members.firstOrNull { it.isHost }
 }
@@ -83,7 +90,7 @@ class PartyWrongPasswordException : Exception("Mot de passe incorrect")
 class PartyUnreachableException : Exception("Le serveur est injoignable")
 
 /** What the relay gives back when a session is created or joined. */
-data class PartyEntry(val code: String, val selfId: String, val members: List<PartyMember>)
+data class PartyEntry(val code: String, val selfId: String, val members: List<PartyMember>, val voice: Boolean = false)
 
 sealed interface PartyEvent {
     data class MembersChanged(val members: List<PartyMember>) : PartyEvent
@@ -112,6 +119,8 @@ interface PartyTransport {
     fun publishPlayback(info: PlaybackInfo)
     /** Any member: a written message for everyone, the sender included. */
     fun sendChat(text: String)
+    /** Any member: a voice message for everyone, the sender included. */
+    fun sendVoice(sound: ByteArray, durationMs: Long) = Unit
     /** A Terrain d'Entente message, already written as JSON. */
     fun sendRaw(json: String) = Unit
     fun setAudioListener(listener: ((AudioPacket) -> Unit)?)
@@ -128,6 +137,27 @@ interface PartyAudio {
     fun stop()
     /** A guest's own pause: the stream goes on silently, so resuming is instantly back in step. */
     fun setMuted(muted: Boolean) = Unit
+    /** A guest's music goes down while a voice message is heard or recorded. */
+    fun setDucked(ducked: Boolean) = Unit
+}
+
+/** Voice messages on this phone: one recording or one playback at a time. */
+interface PartyVoice {
+    /** [onLimit] is called when the longest allowed message is reached. False when the microphone cannot start. */
+    fun startRecording(onLimit: () -> Unit): Boolean
+    /** The sound and its length, or null when there is nothing worth sending. */
+    fun stopRecording(): Pair<ByteArray, Long>?
+    fun cancelRecording()
+    fun play(sound: ByteArray, onDone: () -> Unit)
+    fun stopPlaying()
+}
+
+object NoPartyVoice : PartyVoice {
+    override fun startRecording(onLimit: () -> Unit) = false
+    override fun stopRecording(): Pair<ByteArray, Long>? = null
+    override fun cancelRecording() = Unit
+    override fun play(sound: ByteArray, onDone: () -> Unit) = onDone()
+    override fun stopPlaying() = Unit
 }
 
 object NoPartyAudio : PartyAudio {

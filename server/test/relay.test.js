@@ -471,3 +471,25 @@ test('entente : la session continue sans le créateur tant qu\'il reste deux per
   fresh.people[0].ws.close();
   await fresh.people[1].next('ended');
 });
+
+test('un vocal arrive chez tout le monde, et est marqué ancien pour un nouvel arrivant', async () => {
+  const { host, code, created } = await newRoom();
+  assert.equal(created.voice, true);
+  const guest = await connect();
+  guest.send({ t: 'join', code, name: 'Bob' });
+  await guest.next('joined');
+  host.send({ t: 'voice', data: 'AAAA', ms: 99_000 });
+  const line = await guest.next('chat');
+  assert.deepEqual([line.voice, line.ms, line.name, line.old], ['AAAA', 30_000, 'Awa', undefined]);
+  const late = await connect();
+  late.send({ t: 'join', code, name: 'Issa' });
+  assert.equal((await late.next('chat')).old, true);
+});
+
+test('un vocal trop gros ou mal formé est ignoré', async () => {
+  const { host } = await newRoom();
+  host.send({ t: 'voice', data: 'A'.repeat(230_000), ms: 1000 });
+  host.send({ t: 'voice', data: '<x>', ms: 1000 });
+  host.send({ t: 'chat', text: 'ok' });
+  assert.equal((await host.next('chat')).text, 'ok');
+});

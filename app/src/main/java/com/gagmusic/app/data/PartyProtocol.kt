@@ -22,8 +22,8 @@ data class PlaybackInfo(val playing: Boolean, val positionMs: Long, val duration
 
 /** What the relay can tell the app. */
 sealed interface RelayMessage {
-    data class Created(val code: String, val selfId: String, val members: List<PartyMember>, val dj: String = "") : RelayMessage
-    data class Joined(val code: String, val selfId: String, val members: List<PartyMember>, val dj: String = "") : RelayMessage
+    data class Created(val code: String, val selfId: String, val members: List<PartyMember>, val dj: String = "", val voice: Boolean = false) : RelayMessage
+    data class Joined(val code: String, val selfId: String, val members: List<PartyMember>, val dj: String = "", val voice: Boolean = false) : RelayMessage
     data class Members(val members: List<PartyMember>) : RelayMessage
     object Ended : RelayMessage
     data class Peek(val preview: PartyPreview) : RelayMessage
@@ -53,14 +53,16 @@ object PartyProtocol {
         .put("positionMs", info.positionMs).put("durationMs", info.durationMs).toString()
     fun peek(code: String): String = JSONObject().put("t", "peek").put("code", code).toString()
     fun chat(text: String): String = JSONObject().put("t", "chat").put("text", text).toString()
+    fun voice(sound: ByteArray, durationMs: Long): String =
+        JSONObject().put("t", "voice").put("data", Base64.getEncoder().encodeToString(sound)).put("ms", durationMs).toString()
     fun ping(clientTimeMs: Long): String = JSONObject().put("t", "ping").put("c", clientTimeMs).toString()
 
     /** Null when the text is not something this app understands: unknown messages are ignored, never fatal. */
     fun parse(text: String): RelayMessage? = try {
         val json = JSONObject(text)
         when (json.optString("t")) {
-            "created" -> RelayMessage.Created(json.getString("code"), json.getString("id"), members(json.getJSONArray("members")), json.optString("dj"))
-            "joined" -> RelayMessage.Joined(json.getString("code"), json.getString("id"), members(json.getJSONArray("members")), json.optString("dj"))
+            "created" -> RelayMessage.Created(json.getString("code"), json.getString("id"), members(json.getJSONArray("members")), json.optString("dj"), json.optBoolean("voice"))
+            "joined" -> RelayMessage.Joined(json.getString("code"), json.getString("id"), members(json.getJSONArray("members")), json.optString("dj"), json.optBoolean("voice"))
             "members" -> RelayMessage.Members(members(json.getJSONArray("members")))
             "ended" -> RelayMessage.Ended
             "peek" -> RelayMessage.Peek(PartyPreview(json.optBoolean("protected"), json.optString("host"), json.optInt("members"), json.optString("title"), json.optString("artist")))
@@ -71,7 +73,9 @@ object PartyProtocol {
                 json.optString("cover").takeIf { it.isNotEmpty() }?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() },
                 json.optString("lyrics"), json.optString("timing")))
             "playback" -> RelayMessage.Playback(json.getLong("s"), PlaybackInfo(json.optBoolean("playing"), json.optLong("positionMs"), json.optLong("durationMs")))
-            "chat" -> RelayMessage.Chat(PartyChatLine(json.optInt("n"), json.getString("from"), json.optString("name"), json.getString("text"), json.optLong("s")))
+            "chat" -> RelayMessage.Chat(PartyChatLine(json.optInt("n"), json.getString("from"), json.optString("name"), json.getString("text"), json.optLong("s"),
+                json.optString("voice").takeIf { it.isNotEmpty() }?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() },
+                json.optLong("ms"), json.optBoolean("old")))
             else -> EntenteProtocol.parse(json)?.let { RelayMessage.Entente(it) }
         }
     } catch (_: Exception) {

@@ -75,6 +75,10 @@ class RelayPartyTransport(
         if (open) socket?.send(PartyProtocol.chat(text))
     }
 
+    override fun sendVoice(sound: ByteArray, durationMs: Long) {
+        if (open) socket?.send(PartyProtocol.voice(sound, durationMs))
+    }
+
     override fun sendRaw(json: String) {
         if (open) socket?.send(json)
     }
@@ -107,8 +111,8 @@ class RelayPartyTransport(
         val message = withTimeoutOrNull(REPLY_TIMEOUT_MS) { answer.await() }
             ?: return Result.failure(PartyUnreachableException())
         return when (message) {
-            is RelayMessage.Created -> Result.success(PartyEntry(message.code, message.selfId, message.members)).also { startClockSync() }
-            is RelayMessage.Joined -> Result.success(PartyEntry(message.code, message.selfId, message.members)).also { startClockSync() }
+            is RelayMessage.Created -> Result.success(PartyEntry(message.code, message.selfId, message.members, message.voice)).also { startClockSync() }
+            is RelayMessage.Joined -> Result.success(PartyEntry(message.code, message.selfId, message.members, message.voice)).also { startClockSync() }
             is RelayMessage.Error -> Result.failure(PartyProtocol.failureFor(message.reason))
             else -> Result.failure(PartyUnreachableException())
         }

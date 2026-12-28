@@ -398,4 +398,35 @@ class PartyViewModelTest {
         vm.joinNow("ABC23", "Bob")
         assertEquals("me", vm.state.value.session?.selfId)
     }
+
+    private class FakeVoice : com.gagmusic.app.data.PartyVoice {
+        val heard = mutableListOf<Int>()
+        var done: (() -> Unit)? = null
+        override fun startRecording(onLimit: () -> Unit) = true
+        override fun stopRecording(): Pair<ByteArray, Long> = byteArrayOf(7) to 2_000L
+        override fun cancelRecording() = Unit
+        override fun play(sound: ByteArray, onDone: () -> Unit) { heard += sound[0].toInt(); done = onDone }
+        override fun stopPlaying() = Unit
+    }
+
+    private fun voiceLine(number: Int, from: String = "h1", old: Boolean = false) =
+        PartyEvent.ChatReceived(PartyChatLine(number, from, "Awa", "", 0, byteArrayOf(number.toByte()), 2_000, old))
+
+    @Test fun voiceMessagesAreHeardOneAfterTheOtherButNeverOnesOwnOrOldOnes() = runBlocking {
+        val link = transport()
+        val voice = FakeVoice()
+        val vm = PartyViewModel(MemoryPartySettings(), { link }, FakeAudio(), CoroutineScope(Dispatchers.Unconfined), voice = voice)
+        vm.joinNow("ABC23", "Bob")
+        link.shared.emit(voiceLine(1, old = true))
+        link.shared.emit(voiceLine(2, from = "me"))
+        link.shared.emit(voiceLine(3))
+        link.shared.emit(voiceLine(4))
+        assertEquals(listOf(3), voice.heard)
+        voice.done!!.invoke()
+        assertEquals(listOf(3, 4), voice.heard)
+        voice.done!!.invoke()
+        vm.setVoiceAutoPlay(false)
+        link.shared.emit(voiceLine(5))
+        assertEquals(listOf(3, 4), voice.heard)
+    }
 }

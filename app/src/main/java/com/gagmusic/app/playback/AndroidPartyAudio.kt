@@ -34,6 +34,10 @@ class AndroidPartyAudio(private val nowMs: () -> Long = SystemClock::elapsedReal
         player?.muted = muted
     }
 
+    override fun setDucked(ducked: Boolean) {
+        player?.ducked = ducked
+    }
+
     override fun stop() {
         encoder?.stop()
         encoder = null
