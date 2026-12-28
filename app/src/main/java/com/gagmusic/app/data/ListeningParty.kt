@@ -18,7 +18,7 @@ const val PARTY_CODE_LENGTH = 5
 const val PARTY_MAX_PASSWORD = 32
 const val PARTY_MAX_CHAT = 500
 const val PARTY_CHAT_KEPT = 100
-const val PARTY_MAX_VOICE_MS = 30_000L
+const val PARTY_MAX_VOICE_MS = 60_000L
 /** A shorter press is a slip of the finger, not a message. */
 const val PARTY_MIN_VOICE_MS = 1_000L
 

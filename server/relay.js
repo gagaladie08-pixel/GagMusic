@@ -5,7 +5,7 @@
 //                 track / playback  (hôte -> serveur : le morceau en cours et l'état du lecteur)
 //                 created / joined / members / ended / error / pong  (serveur -> client)
 //                 track / playback  (serveur -> invités, datés ; un nouvel arrivant reçoit les derniers)
-//                 voice             (tout membre -> tous, sous forme de ligne 'chat' avec le son ; les 5 derniers sont rejoués)
+//                 voice             (tout membre -> tous, sous forme de ligne 'chat' avec le son ; les 3 derniers sont rejoués)
 //                 chat              (tout membre -> serveur -> tous, sans délai ; les 30 derniers sont rejoués aux arrivants)
 //   binaire     : l'hôte envoie des trames AAC (ADTS) ; chaque invité reçoit
 //                 [8 octets : heure du serveur en ms][4 octets : numéro de trame][trames ADTS]
@@ -30,7 +30,7 @@ export const HEADER_BYTES = 12;
 
 const MAX_ROOMS = 200;
 const MAX_FAILED_JOINS = 5;
-const MAX_FRAME_BYTES = 256 * 1024;
+const MAX_FRAME_BYTES = 384 * 1024;
 const MAX_QUEUED_BYTES = 1_000_000; // au-delà, un invité trop lent saute des trames au lieu de tout ralentir
 const HEARTBEAT_MS = 30_000;
 const MAX_PASSWORD = 32;
@@ -40,9 +40,9 @@ const MAX_CHAT_CHARS = 500;
 const CHAT_HISTORY = 30;      // derniers messages rejoués à un nouvel arrivant
 const CHAT_WINDOW_MS = 5_000; // anti-inondation : 5 messages par fenêtre de 5 s et par personne
 const CHAT_WINDOW_MAX = 5;
-const MAX_VOICE_CHARS = 220_000; // vocal en base64 : 30 s en AAC mono tiennent largement
-const MAX_VOICE_MS = 30_000;
-const VOICES_KEPT = 5;        // au-delà, les anciens vocaux ne sont plus rejoués (mémoire du serveur)
+const MAX_VOICE_CHARS = 360_000; // vocal en base64 : 60 s en AAC mono tiennent largement
+const MAX_VOICE_MS = 60_000;
+const VOICES_KEPT = 3;        // au-delà, les anciens vocaux ne sont plus rejoués (mémoire du serveur)
 const MAX_LIST = 60;          // 12 titres pour 5 personnes
 const MAX_SHARE = 500;        // titres déclarés par une personne
 

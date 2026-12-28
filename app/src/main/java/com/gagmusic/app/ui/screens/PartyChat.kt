@@ -175,7 +175,7 @@ private fun Bubble(line: PartyChatLine, mine: Boolean, heard: Boolean, onVoice: 
     }
 }
 
-private fun seconds(ms: Long): String = "0:%02d".format((ms / 1000).coerceIn(0, 59))
+private fun seconds(ms: Long): String = (ms / 1000).coerceAtLeast(0).let { "%d:%02d".format(it / 60, it % 60) }
 
 /** A rounded field; its button sends the text, or records a voice message while held when the field is empty. */
 @Composable

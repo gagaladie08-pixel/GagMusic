@@ -96,7 +96,7 @@ le comportement avec l'écran éteint.
 ## Messages vocaux (écran Messages)
 
 Demandés par l'utilisateur le 28/12/2026 : la permission `RECORD_AUDIO` est désormais déclarée, pour eux seuls,
-et demandée au premier appui sur le micro. Un vocal dure 30 s au plus (AAC mono 24 kbit/s), part par le relais
+et demandée au premier appui sur le micro. Un vocal dure 60 s au plus (AAC mono 24 kbit/s), part par le relais
 (`t: voice`), et se lit automatiquement chez les autres, un à la fois, musique baissée. « Lecture auto » se coupe
 sur chaque téléphone. Le relais doit être à jour : il annonce `voice: true` à la création et à l'arrivée.
 La voix en direct reste non faite.

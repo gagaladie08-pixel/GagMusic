@@ -480,15 +480,21 @@ test('un vocal arrive chez tout le monde, et est marqué ancien pour un nouvel a
   await guest.next('joined');
   host.send({ t: 'voice', data: 'AAAA', ms: 99_000 });
   const line = await guest.next('chat');
-  assert.deepEqual([line.voice, line.ms, line.name, line.old], ['AAAA', 30_000, 'Awa', undefined]);
+  assert.deepEqual([line.voice, line.ms, line.name, line.old], ['AAAA', 60_000, 'Awa', undefined]);
   const late = await connect();
   late.send({ t: 'join', code, name: 'Issa' });
   assert.equal((await late.next('chat')).old, true);
 });
 
+test('un vocal d\'une minute passe', async () => {
+  const { host } = await newRoom();
+  host.send({ t: 'voice', data: 'A'.repeat(300_000), ms: 60_000 });
+  assert.equal((await host.next('chat')).voice.length, 300_000);
+});
+
 test('un vocal trop gros ou mal formé est ignoré', async () => {
   const { host } = await newRoom();
-  host.send({ t: 'voice', data: 'A'.repeat(230_000), ms: 1000 });
+  host.send({ t: 'voice', data: 'A'.repeat(370_000), ms: 1000 });
   host.send({ t: 'voice', data: '<x>', ms: 1000 });
   host.send({ t: 'chat', text: 'ok' });
   assert.equal((await host.next('chat')).text, 'ok');
