@@ -123,10 +123,14 @@ private fun Countdown(top: List<ChartItem>, chart: Chart, l: Labels, style: Int,
     fun go(s: Int) { ms = 0; step = s.coerceIn(0, end) }
 
     DisposableEffect(Unit) { onDispose { mixer.release() } }
+    val missing = remember { mutableStateMapOf<Long, Boolean>() }
     LaunchedEffect(Unit) {
+        mixer.focus()
         withContext(Dispatchers.IO) {
             top.forEach { item ->
-                findUri(context, item, chart, targetTrack(context, item, chart))?.let {
+                val found = findUri(context, item, chart, targetTrack(context, item, chart))
+                if (found == null) missing[item.entityId] = true
+                found?.let {
                     // Lecture possible tout de suite (40 % du titre), affinée après analyse.
                     clips[item.entityId] = it to -1
                     if (!ready) { clips[item.entityId] = it to excerpt(context, it); ready = true }
@@ -143,15 +147,15 @@ private fun Countdown(top: List<ChartItem>, chart: Chart, l: Labels, style: Int,
         while (ready && !paused && step < end && ms < duration) { delay(50); ms += 50 }
         if (ready && !paused && step < end && ms >= duration) go(step + 1)
     }
-    // Le son suivant démarre 2 s avant le changement de fiche.
-    val early = step in 1 until top.size && ms >= duration - 2000
+    // Le son suivant démarre 1 s avant le changement de fiche.
+    val early = step in 1 until top.size && ms >= duration - 1000
     val heard = if (early) step + 1 else step
     val item = if (step == 0) top.firstOrNull() else if (step == end) top.lastOrNull() else top.getOrNull(heard - 1)
     val silent = step < end && item?.officialPosition == 1 && step != 0 && (early || ms < 2000)
     LaunchedEffect(item?.entityId, silent, step == 0, step == end, ready, clips[item?.entityId]?.first) {
         if (ready) mixer.crossfade(
             if (silent) null else item?.let { clips[it.entityId] },
-            millis = if (one && !silent) 100 else if (early) 2000 else 500,
+            millis = if (one && !silent) 100 else if (early) 1000 else 500,
             level = if (step == 0 || step == end) 0.4f else 1f,
         )
     }
@@ -167,6 +171,9 @@ private fun Countdown(top: List<ChartItem>, chart: Chart, l: Labels, style: Int,
                 Text(if (step == end) "" else l.header, color = theme.text, fontWeight = FontWeight.Black, modifier = Modifier.weight(1f))
                 TextButton(onClose) { Text("Fermer", color = theme.text) }
             }
+            if (ready && step < end && item != null && (missing[item.entityId] == true || mixer.failed))
+                Text((if (mixer.failed) "Lecture impossible : " else "Fichier introuvable : ") + item.name,
+                    color = theme.textSecondary, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 12.dp))
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when {
                     step == 0 -> Box(Modifier.fillMaxSize(), Alignment.Center) {
@@ -201,7 +208,7 @@ private fun Card(item: ChartItem, l: Labels, t: Int, climb: Int, duration: Int, 
     fun a(from: Int) = ((t - from) / 500f).coerceIn(0f, 1f)
     val move = item.movement
     val badge = when {
-        move == Movement.New -> "NOUVEAU"
+        move == Movement.New -> "NEW"
         move == Movement.Reentry -> "RETOUR"
         move is Movement.Up && move.places == climb -> "PLUS FORTE MONTÉE ▲ $climb"
         move is Movement.Up -> "▲ ${move.places}"
@@ -227,14 +234,20 @@ private fun Card(item: ChartItem, l: Labels, t: Int, climb: Int, duration: Int, 
             Text(item.name, color = theme.text, fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(item.secondary.orEmpty(), color = theme.textSecondary, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Row(Modifier.fillMaxWidth().padding(14.dp).alpha(a(1300)).clip(RoundedCornerShape(14.dp))
-            .background(theme.background.copy(alpha = 0.75f)).padding(vertical = 10.dp)) {
-            listOf(l.last to (item.previousPosition?.toString() ?: "–"), "MEILLEUR RANG" to "${item.peakPosition}",
-                l.count to "${item.periodsInChart}").forEach { (label, value) ->
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(value, color = theme.text, fontSize = 26.sp, fontWeight = FontWeight.Black)
-                    Text(label, color = theme.accent, fontSize = 11.sp)
-                }
+        Stats(item, l, theme.text, Modifier.padding(14.dp).alpha(a(1300)).clip(RoundedCornerShape(14.dp))
+            .background(theme.background.copy(alpha = 0.75f)).padding(vertical = 10.dp))
+    }
+}
+
+/** Les trois chiffres clés, en grand. */
+@Composable
+internal fun Stats(item: ChartItem, l: Labels, ink: Color, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth()) {
+        listOf(l.last to (item.previousPosition?.toString() ?: "–"), "PEAK" to "${item.peakPosition}",
+            l.count to "${item.periodsInChart}").forEach { (label, value) ->
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(value, color = ink, fontSize = 34.sp, lineHeight = 38.sp, fontWeight = FontWeight.Black)
+                Text(label, color = ink.copy(alpha = 0.7f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -302,7 +315,7 @@ private fun Recap(items: List<ChartItem>, l: Labels, onReplay: () -> Unit, onSha
                 }
                 val move = item.movement
                 Text(when (move) {
-                    Movement.New -> "NOUVEAU"
+                    Movement.New -> "NEW"
                     Movement.Reentry -> "RETOUR"
                     is Movement.Up -> "▲ ${move.places}"
                     is Movement.Down -> "▼ ${move.places}"
@@ -383,6 +396,12 @@ private class Mixer(private val context: Context) {
     private var paused = false
     private val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     @Suppress("DEPRECATION")
+    suspend fun focus() {
+        audio.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+        delay(300) // laisse le lecteur principal se mettre en pause
+    }
+    var failed by mutableStateOf(false)
+    @Suppress("DEPRECATION")
     suspend fun crossfade(clip: Pair<Uri, Int>?, millis: Int, level: Float) {
         if (clip?.first != uri || current == null) {
             val next = clip?.let { (u, start) ->
@@ -391,9 +410,9 @@ private class Mixer(private val context: Context) {
                     it.seekTo(if (start >= 0) start else (it.duration * 0.4f).toInt())
                 }
             }
-            old?.release(); old = current; current = next; uri = clip?.first
+            failed = clip != null && next == null
+            old?.release(); old = current; current = next; uri = if (next == null) null else clip?.first
             volume = 0f
-            audio.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
             if (!paused) current?.start()
         }
         val from = volume

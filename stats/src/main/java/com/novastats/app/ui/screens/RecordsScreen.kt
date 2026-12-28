@@ -1223,7 +1223,7 @@ private fun MostConsistentSpotlight(
             Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 MostConsistentMetric(runPoints.firstOrNull()?.label ?: "—", "DÉBUT", accent, Modifier.weight(1f))
                 MostConsistentMetric(runPoints.lastOrNull()?.label ?: "—", "FIN", accent, Modifier.weight(1f))
-                MostConsistentMetric(bestPosition?.let { "#$it" } ?: "—", "MEILLEUR RANG", NovaColors.Gold, Modifier.weight(1f))
+                MostConsistentMetric(bestPosition?.let { "#$it" } ?: "—", "PEAK", NovaColors.Gold, Modifier.weight(1f))
             }
             Spacer(Modifier.height(13.dp))
             Text("TRAJECTOIRE · SÉRIE RECORD EN SURBRILLANCE", color = theme.textSecondary, fontWeight = FontWeight.Black, style = MaterialTheme.typography.labelSmall)
@@ -1338,7 +1338,7 @@ private fun MostWeeksBlockedSpotlight(
             }
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                MostConsistentMetric(bestPosition?.let { "#$it" } ?: "—", "MEILLEUR RANG", NovaColors.Gold, Modifier.weight(1f))
+                MostConsistentMetric(bestPosition?.let { "#$it" } ?: "—", "PEAK", NovaColors.Gold, Modifier.weight(1f))
                 MostConsistentMetric(secondPlaceCount.toString(), "PASSAGES #2", accent, Modifier.weight(1f))
                 MostConsistentMetric(period?.label ?: "—", "CADENCE", color, Modifier.weight(1f))
             }
@@ -1529,7 +1529,7 @@ private fun LongestLifespanSpotlight(
             }
             Spacer(Modifier.height(11.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                RecordSpotlightMetric(bestPosition?.let { "#$it" } ?: "—", "MEILLEUR RANG EN ZONE", gold, Modifier.weight(1f))
+                RecordSpotlightMetric(bestPosition?.let { "#$it" } ?: "—", "PEAK EN ZONE", gold, Modifier.weight(1f))
                 RecordSpotlightMetric(period?.label ?: "—", "CADENCE", accent, Modifier.weight(1f))
             }
             Spacer(Modifier.height(13.dp))
@@ -3404,7 +3404,7 @@ private fun SongReachSpotlight(
                             Spacer(Modifier.width(8.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(track.name, color = theme.text, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("Meilleur rang #${track.peakPosition} · ${track.peakDate}", color = color, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelSmall)
+                                Text("Peak #${track.peakPosition} · ${track.peakDate}", color = color, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelSmall)
                                 Text("${track.chartPeriods} appar. · ${track.top5Periods} Top 5 · ${track.numberOnePeriods} #1", color = theme.textSecondary, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }

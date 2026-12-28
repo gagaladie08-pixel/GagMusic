@@ -295,7 +295,7 @@ internal fun YearEndEntryPremiumPopup(entry: YearEndPopupEntry, onDismiss: () ->
 
         PopupSection("PARCOURS DANS LE CHART", accent)
         PopupInfoRow("Semaines créditées", "${row.weeks} sur ${entry.weeksCounted} examinées")
-        PopupInfoRow("Meilleur rang hebdomadaire", if (row.peak > 0) "#${row.peak} sur $limit" else "—")
+        PopupInfoRow("Peak hebdomadaire", if (row.peak > 0) "#${row.peak} sur $limit" else "—")
         PopupInfoRow("Semaines au rang #1", "${row.weeksAt1}")
         Text(
             "Une semaine est dite créditée si elle a effectivement ajouté des points. Si la règle de récurrence a arrêté le titre, les semaines qui suivent ne sont pas incluses dans ce compteur.",

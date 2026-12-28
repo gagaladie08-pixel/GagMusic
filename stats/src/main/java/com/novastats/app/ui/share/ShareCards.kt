@@ -883,7 +883,7 @@ object ShareCards {
             val tx = rect.left + 148f
             val maxW = rect.right - tx - 18f
             c.drawText("${index + 1}. " + ellipsize(track.name, textPaint(bold, 27f, theme.text.toArgb()), maxW - 55f), tx, rect.top + 40f, textPaint(bold, 27f, theme.text.toArgb()))
-            c.drawText("Meilleur rang #${track.peakPosition} · ${track.peakDate} · ${track.chartPeriods} apparitions", tx, rect.top + 76f, textPaint(inter, 21f, theme.textSecondary.toArgb()))
+            c.drawText("Peak #${track.peakPosition} · ${track.peakDate} · ${track.chartPeriods} apparitions", tx, rect.top + 76f, textPaint(inter, 21f, theme.textSecondary.toArgb()))
             val path = "Chart ${track.firstChartDate} → Top 10 ${track.firstTop10Date ?: "—"} → Top 5 ${track.firstTop5Date ?: "—"} → #1 ${track.firstNumberOneDate ?: "—"}"
             drawWrapped(c, path, tx, rect.top + 118f, maxW, textPaint(inter, 18f, theme.accent.toArgb()), maxLines = 2, lineH = 22f)
             rowY += 178f

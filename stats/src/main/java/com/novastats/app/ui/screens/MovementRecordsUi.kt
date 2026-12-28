@@ -269,7 +269,7 @@ internal fun MovementArchiveSpotlight(
                 Spacer(Modifier.height(7.dp))
                 MovementRouteGraph(def.id, story.timeline, period, accent, selectedIndex, reveal.value, zoneLimit)
                 Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("#1 · MEILLEUR RANG", color = theme.textSecondary, style = androidx.compose.material3.MaterialTheme.typography.labelSmall)
+                    Text("#1 · PEAK", color = theme.textSecondary, style = androidx.compose.material3.MaterialTheme.typography.labelSmall)
                     Text(
                         if (zoneLimit != null && zoneLimit < Int.MAX_VALUE) "SEUIL · ${zoneLabel ?: "ZONE"} · #$zoneLimit" else "⋯ · PÉRIODE SANS APPARITION",
                         color = theme.textSecondary, style = androidx.compose.material3.MaterialTheme.typography.labelSmall, textAlign = TextAlign.End
@@ -528,7 +528,7 @@ internal fun movementProofFacts(recordId: String, facts: List<Pair<String, Strin
     val predicates: List<(String) -> Boolean> = when (recordId) {
         "BIGGEST_JUMP", "BIGGEST_FALL" -> listOf({ it == "Avant" }, { it == "Après" })
         "BIGGEST_COMEBACK" -> listOf({ it == "Départ" }, { it == "Absence" }, { it == "Retour" })
-        "BIGGEST_CLIMBER", "SLEEPER_HIT" -> listOf({ it == "Entrée dans le chart" }, { it == "Ascension" }, { it == "Meilleure position" })
+        "BIGGEST_CLIMBER", "SLEEPER_HIT" -> listOf({ it == "Entrée dans le chart" }, { it == "Ascension" }, { it == "Peak" })
         "FASTEST_RISE", "LONGEST_ROAD" -> listOf({ it == "Entrée dans le chart" }, { it == "Objectif atteint" }, { it == "Délai" })
         "MOST_REENTRIES" -> listOf({ it.startsWith("Apparitions dans ") }, { it == "Retours après absence" }, { it.startsWith("Première fois dans ") }, { it.startsWith("Dernière fois dans ") })
         "LONGEST_ABSENCE_RETURN" -> listOf({ it == "Plus longue absence" }, { it.startsWith("Première fois dans ") }, { it.startsWith("Dernière fois dans ") }, { it == "Retours après absence" })

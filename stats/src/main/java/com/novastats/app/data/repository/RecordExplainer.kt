@@ -1363,7 +1363,7 @@ class RecordExplainer(private val db: NovaDatabase) {
         val totalPlays = s.sumOf { it.plays }
         val base = listOf(
             "Entrée dans le chart" to "${on(p, first.date)} · ${pos(first.position)} · ${first.plays} ▶",
-            "Meilleure position" to "${pos(peak.position)} · ${on(p, peak.date)}",
+            "Peak" to "${pos(peak.position)} · ${on(p, peak.date)}",
             "Dernière apparition" to "${on(p, last.date)} · ${pos(last.position)}",
             "Écoutes cumulées dans le chart" to "$totalPlays ▶"
         )
