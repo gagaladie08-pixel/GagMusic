@@ -92,18 +92,26 @@ fun PartyScreen(vm: PartyViewModel, host: HostPlayer, modifier: Modifier = Modif
 
 private const val HOST_AWAY = "L’hôte est déconnecté, patientez…"
 
-/** The message a guest reads on a black screen once the host has ended the session. */
-private const val ENDED_TITLE = "La session est terminée"
-private const val ENDED_TEXT = "Merci d’avoir écouté ensemble."
+/** What a guest may read on a black screen once the host has ended the session: one is drawn each time. */
+private val ENDINGS = listOf(
+    "La session est terminée" to "Merci d’avoir écouté ensemble.",
+    "Fin de la party 🎶" to "À la prochaine !",
+    "La musique s’arrête ici" to "L’hôte a terminé la session.",
+    "C’était un bon moment" to "Reviens quand tu veux sur GagMusic.",
+    "Rideau !" to "Merci d’avoir partagé ce moment.",
+    "Le dernier morceau est passé" to "On remet ça bientôt ?",
+)
 
 @Composable
 fun PartyEndedScreen(onClose: () -> Unit) {
+    // Kept through a rotation, drawn again for the next session.
+    val (title, text) = ENDINGS[rememberSaveable { ENDINGS.indices.random() }]
     BackHandler(onBack = onClose)
     // The empty pointerInput keeps touches away from what is underneath.
     Column(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) {}.safeDrawingPadding().padding(32.dp).testTag("party_ended"),
         verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(ENDED_TITLE, color = Color.White, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
-        Text(ENDED_TEXT, Modifier.padding(top = 12.dp), color = Color.White.copy(alpha = .7f), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+        Text(title, color = Color.White, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+        Text(text, Modifier.padding(top = 12.dp), color = Color.White.copy(alpha = .7f), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
         TextButton(onClose, Modifier.padding(top = 32.dp).testTag("party_ended_close")) { Text("Fermer", color = Color.White) }
     }
 }
