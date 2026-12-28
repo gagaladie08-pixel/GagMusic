@@ -43,7 +43,9 @@ data class PartyChatLine(val number: Int, val fromId: String, val name: String, 
     /** A voice message's sound (AAC in an MP4 file), null for a written one. */
     val voice: ByteArray? = null, val voiceMs: Long = 0,
     /** Replayed by the relay to a late joiner: never read aloud by itself. */
-    val old: Boolean = false)
+    val old: Boolean = false,
+    /** Written by the relay about a member (joined, left, cut, back): shown as a line of its own. */
+    val notice: Boolean = false)
 
 data class PartySession(val code: String, val role: PartyRole, val members: List<PartyMember>, val selfId: String = "", val voice: Boolean = false) {
     val isFull: Boolean get() = members.size >= PARTY_MAX_MEMBERS
@@ -72,6 +74,8 @@ data class PartyState(
     val live: Boolean = false,
     /** The network dropped and the link to the relay is being restored. */
     val reconnecting: Boolean = false,
+    /** A guest's view: the host's network dropped and the session waits for it. */
+    val hostAway: Boolean = false,
 )
 
 /** What a guest currently sees of the host's player. The position is extrapolated from [anchorLocalMs]. */
@@ -105,6 +109,7 @@ sealed interface PartyEvent {
     object Lost : PartyEvent
     /** The link dropped and is being restored; [Reconnected], [Ended] or [Lost] follows. */
     object Reconnecting : PartyEvent
+    data class HostAway(val away: Boolean) : PartyEvent
     data class Reconnected(val members: List<PartyMember>) : PartyEvent
     /** The host changed song. [serverTimeMs] is the relay's clock when it heard it. */
     data class TrackChanged(val serverTimeMs: Long, val info: TrackInfo) : PartyEvent

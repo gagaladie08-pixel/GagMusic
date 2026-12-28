@@ -91,7 +91,9 @@ internal fun PartyChatScreen(vm: PartyViewModel, session: PartySession, track: T
                 LaunchedEffect(lines.size) { list.animateScrollToItem(lines.lastIndex) }
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom)) {
                     items(lines, key = { it.number }) { line ->
-                        Bubble(line, line.fromId == session.selfId, playingVoice == line.number) { vm.toggleVoice(line) }
+                        if (line.notice) Text(line.text, Modifier.fillMaxWidth().padding(vertical = 4.dp).testTag("party_notice_${line.number}"),
+                            style = MaterialTheme.typography.labelMedium, color = LocalUniverse.current.accent, textAlign = TextAlign.Center)
+                        else Bubble(line, line.fromId == session.selfId, playingVoice == line.number) { vm.toggleVoice(line) }
                     }
                 }
             }

@@ -25,6 +25,7 @@ sealed interface RelayMessage {
     data class Created(val code: String, val selfId: String, val members: List<PartyMember>, val dj: String = "", val voice: Boolean = false, val token: String = "") : RelayMessage
     data class Joined(val code: String, val selfId: String, val members: List<PartyMember>, val dj: String = "", val voice: Boolean = false, val token: String = "") : RelayMessage
     /** The place was taken back after a network cut. */
+    data class HostAway(val away: Boolean) : RelayMessage
     data class Resumed(val members: List<PartyMember>) : RelayMessage
     data class Members(val members: List<PartyMember>) : RelayMessage
     object Ended : RelayMessage
@@ -66,6 +67,10 @@ object PartyProtocol {
         when (json.optString("t")) {
             "created" -> RelayMessage.Created(json.getString("code"), json.getString("id"), members(json.getJSONArray("members")), json.optString("dj"), json.optBoolean("voice"), json.optString("token"))
             "joined" -> RelayMessage.Joined(json.getString("code"), json.getString("id"), members(json.getJSONArray("members")), json.optString("dj"), json.optBoolean("voice"), json.optString("token"))
+            "host" -> RelayMessage.HostAway(json.optBoolean("away"))
+            "notice" -> noticeText(json.optString("kind"), json.optString("name"))?.let { text ->
+                RelayMessage.Chat(PartyChatLine(json.optInt("n"), "", "", text, json.optLong("s"), old = json.optBoolean("old"), notice = true))
+            }
             "resumed" -> RelayMessage.Resumed(members(json.getJSONArray("members")))
             "members" -> RelayMessage.Members(members(json.getJSONArray("members")))
             "ended" -> RelayMessage.Ended
@@ -84,6 +89,14 @@ object PartyProtocol {
         }
     } catch (_: Exception) {
         null
+    }
+
+    private fun noticeText(kind: String, name: String): String? = when (kind) {
+        "joined" -> "$name a rejoint la session"
+        "left" -> "$name a quitté la session"
+        "lost" -> "$name s’est déconnecté"
+        "back" -> "$name est revenu"
+        else -> null
     }
 
     /** Splits the relay's binary message into its date, its number and the frames. */

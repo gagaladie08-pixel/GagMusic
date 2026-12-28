@@ -548,3 +548,26 @@ test('un jeton inconnu ne reprend rien, et la place expire après le délai', as
   other.ws.terminate();
   await short.close();
 });
+
+test('les messages disent qui rejoint, quitte, est coupé et revient ; les invités savent si l\'hôte est coupé', async () => {
+  const host = await connect();
+  host.send({ t: 'create', name: 'Awa', resume: true });
+  const created = await host.next('created');
+  const guest = await connect();
+  guest.send({ t: 'join', code: created.code, name: 'Bob', resume: true });
+  assert.equal((await guest.next('notice')).kind, 'joined');
+  assert.equal((await host.next('notice')).name, 'Bob');
+
+  host.ws.terminate();
+  assert.equal((await guest.next('notice')).kind, 'lost');
+  assert.equal((await guest.next('host')).away, true);
+  const back = await connect();
+  back.send({ t: 'resume', code: created.code, token: created.token });
+  assert.equal((await guest.next('host')).away, false);
+  assert.equal((await guest.next('notice')).kind, 'back');
+
+  guest.ws.close(1000);
+  let line = await back.next('notice');
+  while (line.kind !== 'left') line = await back.next('notice');
+  assert.equal(line.name, 'Bob');
+});

@@ -469,4 +469,18 @@ class PartyViewModelTest {
         assertNotNull(audio.clock)
         vm.leave()
     }
+
+    @Test fun aGuestIsToldWhenTheHostIsCutAndItsSoundRestartsAfter() = runBlocking {
+        val link = transport()
+        val audio = FakeAudio()
+        val vm = viewModel(link, audio)
+        vm.joinNow("ABC23", "Bob")
+        link.shared.emit(PartyEvent.HostAway(true))
+        assertTrue(vm.state.value.hostAway)
+        audio.clock = null
+        link.shared.emit(PartyEvent.HostAway(false))
+        assertFalse(vm.state.value.hostAway)
+        assertNotNull(audio.clock)
+        vm.leave()
+    }
 }

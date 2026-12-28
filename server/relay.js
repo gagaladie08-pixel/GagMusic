@@ -9,6 +9,8 @@
 //                 chat              (tout membre -> serveur -> tous, sans délai ; les 30 derniers sont rejoués aux arrivants)
 //   resume            (membre coupé -> serveur, avec son jeton) -> resumed. Seuls les clients qui ont
 //                     demandé « resume: true » à la création ou à l'arrivée gardent leur place pendant la coupure.
+//   notice            (serveur -> tous) : un membre rejoint, quitte, est déconnecté ou revient
+//   host              (serveur -> invités) : { away } l'hôte est coupé, ou de retour
 //   binaire     : l'hôte envoie des trames AAC (ADTS) ; chaque invité reçoit
 //                 [8 octets : heure du serveur en ms][4 octets : numéro de trame][trames ADTS]
 //
@@ -34,7 +36,7 @@ const MAX_ROOMS = 200;
 const MAX_FAILED_JOINS = 5;
 const MAX_FRAME_BYTES = 384 * 1024;
 const MAX_QUEUED_BYTES = 1_000_000; // au-delà, un invité trop lent saute des trames au lieu de tout ralentir
-const HEARTBEAT_MS = 30_000;
+const HEARTBEAT_MS = 15_000; // une coupure est remarquée en 30 s au plus
 const MAX_PASSWORD = 32;
 const RESUME_GRACE_MS = 90_000; // place gardée après une coupure réseau
 const MAX_COVER_CHARS = 120_000; // une pochette réduite en base64 ; plus grosse, elle est écartée
@@ -138,6 +140,17 @@ export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now, graceMs
 
   const everyone = (room) => [room.host, ...room.guests.values()];
   // Qui diffuse : l'hôte d'une Listening Party, le propriétaire du titre dans un Terrain d'Entente.
+  // Une ligne écrite par le serveur dans les messages (pas dans un Terrain d'Entente). Gardée comme les autres.
+  const notice = (room, kind, name) => {
+    if (room.entente) return;
+    const line = { t: 'notice', n: room.chatSeq++, kind, name, s: now() };
+    room.chat.push(line);
+    if (room.chat.length > CHAT_HISTORY) room.chat.shift();
+    for (const member of everyone(room)) send(member, line);
+  };
+  const tellHost = (room, away) => {
+    for (const guest of room.guests.values()) send(guest, { t: 'host', away });
+  };
   const djOf = (room) => (room.entente ? room.dj : room.host);
   const setDj = (room, member) => {
     if (room.dj === member) return;
@@ -185,10 +198,14 @@ export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now, graceMs
     const room = client.room;
     if (!room) return;
     if (!intentional && client.token) {
-      client.awayTimer ??= setTimeout(() => leave(client, true), graceMs);
+      if (client.awayTimer) return;
+      client.awayTimer = setTimeout(() => leave(client, true), graceMs);
       client.awayTimer.unref();
+      notice(room, 'lost', client.name);
+      if (room.host === client) tellHost(room, true);
       return;
     }
+    const wasAway = Boolean(client.awayTimer);
     clearTimeout(client.awayTimer);
     client.room = null;
     if (room.entente) return leaveEntente(client, room);
@@ -200,6 +217,8 @@ export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now, graceMs
       }
     } else if (room.guests.delete(client.id)) {
       broadcastMembers(room);
+      // Après « déconnecté », une place qui expire n'annonce rien de plus.
+      if (!wasAway) notice(room, 'left', client.name);
     }
   };
 
@@ -265,6 +284,8 @@ export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now, graceMs
       if (room.track) send(client, room.track);
       if (room.playback) send(client, room.playback);
       for (const line of room.chat) send(client, { ...line, old: true });
+      if (room.host.awayTimer) send(client, { t: 'host', away: true });
+      notice(room, 'joined', client.name);
       if (room.entente) {
         if (room.list) send(client, room.list);
         send(client, { t: 'accepted', ids: [...room.accepted] });
@@ -282,6 +303,7 @@ export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now, graceMs
         if (++client.failedJoins >= MAX_FAILED_JOINS) client.ws.close(1008, 'trop d\'essais');
         return;
       }
+      const wasAway = Boolean(old.awayTimer);
       clearTimeout(old.awayTimer);
       Object.assign(client, { id: old.id, name: old.name, token: old.token, chatTimes: old.chatTimes, room });
       const isHost = room.host === old;
@@ -294,7 +316,9 @@ export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now, graceMs
         if (room.track) send(client, room.track);
         if (room.playback) send(client, room.playback);
         for (const line of room.chat) send(client, { ...line, old: true });
-      }
+        send(client, { t: 'host', away: Boolean(room.host.awayTimer) });
+      } else if (wasAway) tellHost(room, false);
+      if (wasAway) notice(room, 'back', client.name);
       return;
     }
 

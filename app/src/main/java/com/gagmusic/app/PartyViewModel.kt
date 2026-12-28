@@ -402,6 +402,7 @@ class PartyViewModel(
                 mutableState.update { it.copy(reconnecting = true) }
             }
             is PartyEvent.Reconnected -> resume(event.members)
+            is PartyEvent.HostAway -> hostAway(event.away)
             PartyEvent.Ended -> closeSession(PartyMessage.ENDED)
             PartyEvent.Lost -> closeSession(PartyMessage.CONNECTION_LOST)
         }
@@ -414,13 +415,23 @@ class PartyViewModel(
             // The song may have changed during the cut.
             sentSong = null
             scope.launch { sendHost() }
-        } else {
-            val link = transport ?: return
-            // A fresh player: the old one would stay behind by the length of the cut.
-            audio.startPlaying(link::toLocalTime)
-            audio.setMuted(mutableGuestPaused.value)
-            duck()
-        }
+        } else restartGuestSound()
+    }
+
+    private fun hostAway(away: Boolean) {
+        if (mutableState.value.session?.role != PartyRole.GUEST || mutableState.value.hostAway == away) return
+        mutableState.update { it.copy(hostAway = away) }
+        // The picture stops where it is until the host says otherwise.
+        if (away) mutableGuestNow.update { it.copy(playing = false, positionMs = it.positionAt(nowMs()), anchorLocalMs = nowMs()) }
+        // The host is back: a fresh player, or the sound would stay behind by the length of the cut.
+        else restartGuestSound()
+    }
+
+    private fun restartGuestSound() {
+        val link = transport ?: return
+        audio.startPlaying(link::toLocalTime)
+        audio.setMuted(mutableGuestPaused.value)
+        duck()
     }
 
     /**

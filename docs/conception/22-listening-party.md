@@ -92,6 +92,11 @@ le comportement avec l'écran éteint.
 1. Redéployer le relais, puis essayer avec deux téléphones.
 2. Voix en direct, après décision sur la permission micro.
 
+## Présence et fin de session
+
+Les messages indiquent qui rejoint, quitte, est déconnecté ou revient (lignes écrites par le relais). Un invité
+voit « L’hôte est déconnecté, patientez… » pendant une coupure de l'hôte, et un écran noir quand la session se termine.
+
 ## Messages vocaux (écran Messages)
 
 Demandés par l'utilisateur le 28/12/2026 : la permission `RECORD_AUDIO` est désormais déclarée, pour eux seuls,

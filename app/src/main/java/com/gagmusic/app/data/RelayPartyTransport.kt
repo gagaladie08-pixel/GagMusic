@@ -210,6 +210,7 @@ class RelayPartyTransport(
                     open = true
                     reply?.complete(message)
                 }
+                is RelayMessage.HostAway -> mutableEvents.tryEmit(PartyEvent.HostAway(message.away))
                 is RelayMessage.Members -> mutableEvents.tryEmit(PartyEvent.MembersChanged(message.members))
                 RelayMessage.Ended -> mutableEvents.tryEmit(PartyEvent.Ended)
                 is RelayMessage.Track -> mutableEvents.tryEmit(PartyEvent.TrackChanged(message.serverTimeMs, message.info))

@@ -27,6 +27,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
@@ -86,6 +87,24 @@ fun PartyScreen(vm: PartyViewModel, host: HostPlayer, modifier: Modifier = Modif
         session == null -> EntryScreen(vm, state, host, modifier)
         !state.live -> LobbyScreen(vm, session, state.reconnecting, modifier)
         else -> SessionScreen(vm, state, session, host, modifier, onMinimize)
+    }
+}
+
+private const val HOST_AWAY = "L’hôte est déconnecté, patientez…"
+
+/** The message a guest reads on a black screen once the host has ended the session. */
+private const val ENDED_TITLE = "La session est terminée"
+private const val ENDED_TEXT = "Merci d’avoir écouté ensemble."
+
+@Composable
+fun PartyEndedScreen(onClose: () -> Unit) {
+    BackHandler(onBack = onClose)
+    // The empty pointerInput keeps touches away from what is underneath.
+    Column(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) {}.safeDrawingPadding().padding(32.dp).testTag("party_ended"),
+        verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(ENDED_TITLE, color = Color.White, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+        Text(ENDED_TEXT, Modifier.padding(top = 12.dp), color = Color.White.copy(alpha = .7f), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+        TextButton(onClose, Modifier.padding(top = 32.dp).testTag("party_ended_close")) { Text("Fermer", color = Color.White) }
     }
 }
 
@@ -181,7 +200,7 @@ private fun SessionScreen(vm: PartyViewModel, state: PartyState, session: PartyS
                 bar()
                 Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
                     Text(if (isHost) "Aucun morceau en cours. Réduisez la session avec la flèche et lancez un morceau."
-                    else "En attente de la musique de l’hôte", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                    else if (state.hostAway) HOST_AWAY else "En attente de la musique de l’hôte", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
                 }
             }
         } else PlayerStage(
@@ -206,6 +225,7 @@ private fun SessionScreen(vm: PartyViewModel, state: PartyState, session: PartyS
                     )
                     SoundStatus(isHost, when {
                         state.reconnecting -> "Connexion coupée · reconnexion…"
+                        state.hostAway -> HOST_AWAY
                         isHost -> "Vos invités vous entendent"
                         paused -> "En pause pour vous seul"
                         else -> "En direct avec ${session.members.firstOrNull { it.isHost }?.name.orEmpty()}"
