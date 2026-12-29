@@ -15,6 +15,9 @@ import com.gagmusic.app.data.PartyKeepAlive
 import com.gagmusic.app.data.NoPartyKeepAlive
 import com.gagmusic.app.data.PartyMember
 import com.gagmusic.app.data.PARTY_BITRATES
+import com.gagmusic.app.data.PARTY_REACTIONS
+import com.gagmusic.app.data.PartyReaction
+import com.gagmusic.app.data.PartySummary
 import com.gagmusic.app.data.CoverEncoder
 import com.gagmusic.app.playback.AndroidPartyKeepAlive
 import kotlinx.coroutines.flow.Flow
@@ -54,6 +57,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+private const val REACTION_SHOWN_MS = 3_000L
 
 /** Whether the relay has answered since the tab was opened. */
 enum class RelayStatus { IDLE, CONNECTING, READY, UNREACHABLE }
@@ -132,6 +137,28 @@ class PartyViewModel(
         mutableBitrate.value = value
         audio.setBitrate(value)
     }
+
+    private val mutableReactions = MutableStateFlow<List<PartyReaction>>(emptyList())
+    /** The reactions now rising on the player; each one goes away by itself. */
+    val reactions: StateFlow<List<PartyReaction>> = mutableReactions.asStateFlow()
+    private var reactionNumber = 0
+
+    fun sendReaction(emoji: String) {
+        if (mutableState.value.session == null || mutableState.value.reconnecting || emoji !in PARTY_REACTIONS) return
+        transport?.sendReaction(emoji)
+    }
+
+    private fun showReaction(emoji: String, name: String) {
+        val reaction = PartyReaction(reactionNumber++, emoji, name)
+        mutableReactions.update { (it + reaction).takeLast(12) }
+        scope.launch {
+            delay(REACTION_SHOWN_MS)
+            mutableReactions.update { list -> list - reaction }
+        }
+    }
+
+    private val songsHeard = mutableSetOf<String>()
+    private var joinedAtMs = 0L
 
     private var hostSong: HostSong? = null
     private var hostPosition: () -> PlaybackInfo? = { null }
@@ -336,7 +363,9 @@ class PartyViewModel(
         mutableGuestNow.value = GuestNow()
         mutableChat.value = emptyList()
         eventsJob = scope.launch { link.events.collect { onEvent(it) } }
-        keepAlive.start()
+        songsHeard.clear()
+        joinedAtMs = nowMs()
+        keepAlive.start(role == PartyRole.HOST, ::leave)
         if (role == PartyRole.HOST) {
             audio.setBitrate(mutableBitrate.value)
             audio.startSending(link::sendAudio)
@@ -377,6 +406,7 @@ class PartyViewModel(
                 if (session == null) current else current.copy(session = session.copy(members = event.members), live = current.live || event.members.size >= 2)
             }
             is PartyEvent.TrackChanged -> whenHeard(event.serverTimeMs) { anchor ->
+                songsHeard += event.info.id
                 mutableGuestNow.value = GuestNow(track = event.info, positionMs = 0, anchorLocalMs = anchor, durationMs = event.info.durationMs)
             }
             is PartyEvent.PlaybackChanged -> whenHeard(event.serverTimeMs) { anchor ->
@@ -403,6 +433,7 @@ class PartyViewModel(
             }
             is PartyEvent.Reconnected -> resume(event.members)
             is PartyEvent.HostAway -> hostAway(event.away)
+            is PartyEvent.Reaction -> showReaction(event.emoji, event.name)
             PartyEvent.Ended -> closeSession(PartyMessage.ENDED)
             PartyEvent.Lost -> closeSession(PartyMessage.CONNECTION_LOST)
         }
@@ -457,6 +488,8 @@ class PartyViewModel(
         heartbeat?.cancel()
         heartbeat = null
         sentSong = null
+        val summary = if (message == PartyMessage.ENDED && songsHeard.isNotEmpty()) PartySummary(songsHeard.size, nowMs() - joinedAtMs) else null
+        mutableReactions.value = emptyList()
         keepAlive.stop()
         mutableGuestNow.value = GuestNow()
         mutableChat.value = emptyList()
@@ -472,7 +505,7 @@ class PartyViewModel(
         eventsJob = null
         transport?.close()
         transport = null
-        mutableState.value = PartyState(message = message)
+        mutableState.value = PartyState(message = message, summary = summary)
     }
 }
 

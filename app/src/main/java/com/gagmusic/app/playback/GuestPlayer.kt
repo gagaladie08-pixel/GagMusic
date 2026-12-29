@@ -108,7 +108,7 @@ class GuestPlayer(
                 }
                 val audio = track ?: continue
                 val start = startAtMs ?: continue
-                audio.setVolume(if (muted) 0f else if (ducked) .2f else 1f)
+                audio.setVolume(if (muted) 0f else if (ducked) .08f else 1f)
                 if (!playing && nowMs() >= start) {
                     audio.play()
                     playing = true

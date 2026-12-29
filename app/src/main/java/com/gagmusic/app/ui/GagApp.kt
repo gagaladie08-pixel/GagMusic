@@ -360,7 +360,7 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                 onEditLyrics = { editingLyrics = current }, onLyricsInfo = { lyricsInfo = current },
                 blocked = menuTrack != null || addTracks != null || editingLyrics != null || infoTrack != null || lyricsInfo != null || deleteTracks != null || enrichment != null) }
             // The host ended the session: a black screen says so to the guest, wherever they are in the app.
-            if (partyState.message == com.gagmusic.app.data.PartyMessage.ENDED) com.gagmusic.app.ui.screens.PartyEndedScreen { partyVm.dismissMessage() }
+            if (partyState.message == com.gagmusic.app.data.PartyMessage.ENDED) com.gagmusic.app.ui.screens.PartyEndedScreen(partyState.summary) { partyVm.dismissMessage() }
         }
         // The queue, from the mini player: the same sheet the full player opens, so there is one
         // list of gestures to learn. A long press on the cover is the smallest possible door.

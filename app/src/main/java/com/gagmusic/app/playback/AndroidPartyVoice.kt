@@ -6,6 +6,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.MediaRecorder
+import android.media.audiofx.LoudnessEnhancer
 import android.os.Build
 import android.os.SystemClock
 import com.gagmusic.app.data.PARTY_MAX_VOICE_MS
@@ -25,6 +26,7 @@ class AndroidPartyVoice(private val context: Context) : PartyVoice {
     private val heard = File(context.cacheDir, "party-voice-in.m4a")
     private var recorder: MediaRecorder? = null
     private var player: MediaPlayer? = null
+    private var booster: LoudnessEnhancer? = null
     private var startedAt = 0L
 
     override fun startRecording(onLimit: () -> Unit): Boolean {
@@ -34,12 +36,12 @@ class AndroidPartyVoice(private val context: Context) : PartyVoice {
         val next = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(context) else MediaRecorder()
         return runCatching {
             manager.requestAudioFocus(focus)
-            next.setAudioSource(MediaRecorder.AudioSource.MIC)
+            next.setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
             next.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
             next.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
             next.setAudioChannels(1)
-            next.setAudioSamplingRate(22_050)
-            next.setAudioEncodingBitRate(24_000)
+            next.setAudioSamplingRate(44_100)
+            next.setAudioEncodingBitRate(32_000)
             next.setMaxDuration(PARTY_MAX_VOICE_MS.toInt())
             next.setOnInfoListener { _, what, _ -> if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED) onLimit() }
             next.setOutputFile(recorded.path)
@@ -81,10 +83,14 @@ class AndroidPartyVoice(private val context: Context) : PartyVoice {
             next.setOnCompletionListener { stopPlaying(); onDone() }
             next.setOnErrorListener { _, _, _ -> stopPlaying(); onDone(); true }
             next.prepare()
+            // Voices are recorded far quieter than music is mastered: they are amplified, when the phone can.
+            booster = runCatching { LoudnessEnhancer(next.audioSessionId).apply { setTargetGain(BOOST_MILLIBELS); enabled = true } }.getOrNull()
             next.start()
             player = next
         }.isSuccess
         if (!started) {
+            booster?.release()
+            booster = null
             next.release()
             manager.abandonAudioFocusRequest(focus)
             onDone()
@@ -94,7 +100,14 @@ class AndroidPartyVoice(private val context: Context) : PartyVoice {
     override fun stopPlaying() {
         val current = player ?: return
         player = null
+        booster?.release()
+        booster = null
         current.release()
         manager.abandonAudioFocusRequest(focus)
+    }
+
+    private companion object {
+        /** +12 dB. */
+        const val BOOST_MILLIBELS = 1_200
     }
 }

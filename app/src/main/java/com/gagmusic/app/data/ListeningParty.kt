@@ -36,7 +36,28 @@ const val PARTY_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 
 enum class PartyRole { HOST, GUEST }
 
-data class PartyMember(val id: String, val name: String, val isHost: Boolean = false)
+data class PartyMember(val id: String, val name: String, val isHost: Boolean = false,
+    /** Cut from the network: the place is kept for a while. */
+    val away: Boolean = false)
+
+/** The quick reactions; the relay accepts no other. */
+val PARTY_REACTIONS = listOf("❤️", "🔥", "😂", "👏")
+
+/** One reaction rising on the player; [number] only tells them apart on this phone. */
+data class PartyReaction(val number: Int, val emoji: String, val name: String)
+
+/** What a guest is told once the session is over: songs heard and time spent in it. */
+data class PartySummary(val songs: Int, val durationMs: Long) {
+    fun sentence(): String {
+        val minutes = durationMs / 60_000
+        val time = when {
+            minutes < 1 -> "moins d’une minute"
+            minutes == 1L -> "1 minute"
+            else -> "$minutes minutes"
+        }
+        return "$songs ${if (songs > 1) "morceaux" else "morceau"}, $time ensemble"
+    }
+}
 
 /** One written message. [fromId] and [name] are the relay's, never the sender's own claim. */
 data class PartyChatLine(val number: Int, val fromId: String, val name: String, val text: String, val serverTimeMs: Long,
@@ -76,6 +97,7 @@ data class PartyState(
     val reconnecting: Boolean = false,
     /** A guest's view: the host's network dropped and the session waits for it. */
     val hostAway: Boolean = false,
+    val summary: PartySummary? = null,
 )
 
 /** What a guest currently sees of the host's player. The position is extrapolated from [anchorLocalMs]. */
@@ -110,6 +132,7 @@ sealed interface PartyEvent {
     /** The link dropped and is being restored; [Reconnected], [Ended] or [Lost] follows. */
     object Reconnecting : PartyEvent
     data class HostAway(val away: Boolean) : PartyEvent
+    data class Reaction(val emoji: String, val name: String) : PartyEvent
     data class Reconnected(val members: List<PartyMember>) : PartyEvent
     /** The host changed song. [serverTimeMs] is the relay's clock when it heard it. */
     data class TrackChanged(val serverTimeMs: Long, val info: TrackInfo) : PartyEvent
@@ -132,6 +155,8 @@ interface PartyTransport {
     fun publishPlayback(info: PlaybackInfo)
     /** Any member: a written message for everyone, the sender included. */
     fun sendChat(text: String)
+    /** Any member: a quick reaction for everyone, the sender included. */
+    fun sendReaction(emoji: String) = Unit
     /** Any member: a voice message for everyone, the sender included. */
     fun sendVoice(sound: ByteArray, durationMs: Long) = Unit
     /** A Terrain d'Entente message, already written as JSON. */
@@ -158,12 +183,13 @@ interface PartyAudio {
 
 /** Keeps a running session alive when the app is no longer on screen. */
 interface PartyKeepAlive {
-    fun start()
+    /** [leave] is called when the person leaves from outside the app (the notification). */
+    fun start(host: Boolean, leave: () -> Unit)
     fun stop()
 }
 
 object NoPartyKeepAlive : PartyKeepAlive {
-    override fun start() = Unit
+    override fun start(host: Boolean, leave: () -> Unit) = Unit
     override fun stop() = Unit
 }
 

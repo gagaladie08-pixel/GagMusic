@@ -483,4 +483,13 @@ class PartyViewModelTest {
         assertNotNull(audio.clock)
         vm.leave()
     }
+
+    @Test fun aGuestGetsASummaryWhenTheHostEndsTheSession() = runBlocking {
+        val link = transport()
+        val vm = viewModel(link)
+        vm.joinNow("ABC23", "Bob")
+        link.shared.emit(PartyEvent.TrackChanged(0, track("Un")))
+        link.shared.emit(PartyEvent.Ended)
+        assertEquals("1 morceau, moins d’une minute ensemble", vm.state.value.summary?.sentence())
+    }
 }

@@ -161,7 +161,7 @@ class EntenteViewModel(application: Application) : AndroidViewModel(application)
             PartyEvent.Lost -> close("Connexion perdue.")
             is PartyEvent.PlaybackChanged, is PartyEvent.ChatReceived -> Unit
             // A Terrain d'Entente does not take its place back after a cut.
-            PartyEvent.Reconnecting, is PartyEvent.Reconnected, is PartyEvent.HostAway -> Unit
+            PartyEvent.Reconnecting, is PartyEvent.Reconnected, is PartyEvent.HostAway, is PartyEvent.Reaction -> Unit
         }
     }
 

@@ -26,6 +26,7 @@ sealed interface RelayMessage {
     data class Joined(val code: String, val selfId: String, val members: List<PartyMember>, val dj: String = "", val voice: Boolean = false, val token: String = "") : RelayMessage
     /** The place was taken back after a network cut. */
     data class HostAway(val away: Boolean) : RelayMessage
+    data class Reaction(val emoji: String, val name: String) : RelayMessage
     data class Resumed(val members: List<PartyMember>) : RelayMessage
     data class Members(val members: List<PartyMember>) : RelayMessage
     object Ended : RelayMessage
@@ -59,6 +60,7 @@ object PartyProtocol {
     fun chat(text: String): String = JSONObject().put("t", "chat").put("text", text).toString()
     fun voice(sound: ByteArray, durationMs: Long): String =
         JSONObject().put("t", "voice").put("data", Base64.getEncoder().encodeToString(sound)).put("ms", durationMs).toString()
+    fun reaction(emoji: String): String = JSONObject().put("t", "react").put("emoji", emoji).toString()
     fun ping(clientTimeMs: Long): String = JSONObject().put("t", "ping").put("c", clientTimeMs).toString()
 
     /** Null when the text is not something this app understands: unknown messages are ignored, never fatal. */
@@ -67,6 +69,7 @@ object PartyProtocol {
         when (json.optString("t")) {
             "created" -> RelayMessage.Created(json.getString("code"), json.getString("id"), members(json.getJSONArray("members")), json.optString("dj"), json.optBoolean("voice"), json.optString("token"))
             "joined" -> RelayMessage.Joined(json.getString("code"), json.getString("id"), members(json.getJSONArray("members")), json.optString("dj"), json.optBoolean("voice"), json.optString("token"))
+            "react" -> RelayMessage.Reaction(json.getString("emoji"), json.optString("name"))
             "host" -> RelayMessage.HostAway(json.optBoolean("away"))
             "notice" -> noticeText(json.optString("kind"), json.optString("name"))?.let { text ->
                 RelayMessage.Chat(PartyChatLine(json.optInt("n"), "", "", text, json.optLong("s"), old = json.optBoolean("old"), notice = true))
@@ -118,7 +121,7 @@ object PartyProtocol {
     private fun members(array: JSONArray): List<PartyMember> =
         (0 until array.length()).map { index ->
             val item = array.getJSONObject(index)
-            PartyMember(item.getString("id"), item.getString("name"), item.optBoolean("isHost", false))
+            PartyMember(item.getString("id"), item.getString("name"), item.optBoolean("isHost", false), item.optBoolean("away", false))
         }
 }
 

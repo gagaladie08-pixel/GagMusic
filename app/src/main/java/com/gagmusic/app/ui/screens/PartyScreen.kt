@@ -1,5 +1,12 @@
 package com.gagmusic.app.ui.screens
 
+import com.gagmusic.app.data.PartySummary
+import com.gagmusic.app.data.PARTY_REACTIONS
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.alpha
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.Animatable
 import android.os.SystemClock
 import java.io.File
 import kotlinx.coroutines.withContext
@@ -103,7 +110,7 @@ private val ENDINGS = listOf(
 )
 
 @Composable
-fun PartyEndedScreen(onClose: () -> Unit) {
+fun PartyEndedScreen(summary: PartySummary?, onClose: () -> Unit) {
     // Kept through a rotation, drawn again for the next session.
     val (title, text) = ENDINGS[rememberSaveable { ENDINGS.indices.random() }]
     BackHandler(onBack = onClose)
@@ -112,6 +119,9 @@ fun PartyEndedScreen(onClose: () -> Unit) {
         verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(title, color = Color.White, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
         Text(text, Modifier.padding(top = 12.dp), color = Color.White.copy(alpha = .7f), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+        summary?.let {
+            Text(it.sentence(), Modifier.padding(top = 24.dp).testTag("party_ended_summary"), color = Color.White, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        }
         TextButton(onClose, Modifier.padding(top = 32.dp).testTag("party_ended_close")) { Text("Fermer", color = Color.White) }
     }
 }
@@ -132,7 +142,7 @@ private fun LobbyScreen(vm: PartyViewModel, session: PartySession, reconnecting:
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp).testTag("party_member_${member.id}"), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.Person, null, Modifier.size(22.dp), tint = LocalUniverse.current.accent)
                 Spacer(Modifier.width(16.dp))
-                Text(member.name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                Text(if (member.away) "${member.name} · déconnecté" else member.name, Modifier.weight(1f).alpha(if (member.away) .45f else 1f), style = MaterialTheme.typography.titleSmall)
                 if (member.isHost) Text("Hôte", style = MaterialTheme.typography.labelMedium, color = LocalUniverse.current.accent)
             }
         }
@@ -231,6 +241,11 @@ private fun SessionScreen(vm: PartyViewModel, state: PartyState, session: PartyS
                         onQueue = { queueOpen = true }, onRepeatTimes = { repeatDialog = true },
                         commands = isHost, showsPause = if (isHost) playback.playing else !paused,
                     )
+                    Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                        PARTY_REACTIONS.forEach { emoji ->
+                            Text(emoji, Modifier.clip(CircleShape).clickable { vm.sendReaction(emoji) }.padding(8.dp).testTag("party_player_react_$emoji"), fontSize = 22.sp)
+                        }
+                    }
                     SoundStatus(isHost, when {
                         state.reconnecting -> "Connexion coupée · reconnexion…"
                         state.hostAway -> HOST_AWAY
@@ -244,6 +259,7 @@ private fun SessionScreen(vm: PartyViewModel, state: PartyState, session: PartyS
             onPrevious = if (isHost) host.onPrevious else null,
             onNext = if (isHost) host.onNext else null,
         )
+        if (!chatOpen) RisingReactions(vm)
     }
     if (queueOpen) host.queueSheet(snackbar, scope) { queueOpen = false }
     if (repeatDialog) RepeatTimesDialog(host.playback.repeatTimes, onDismiss = { repeatDialog = false }) { times ->
@@ -258,6 +274,26 @@ private fun SessionScreen(vm: PartyViewModel, state: PartyState, session: PartyS
     )
 }
 
+/** Reactions float up over the cover and fade. Nothing here takes touches. */
+@Composable
+private fun RisingReactions(vm: PartyViewModel) {
+    val reactions by vm.reactions.collectAsStateWithLifecycle()
+    Box(Modifier.fillMaxSize()) {
+        reactions.forEach { reaction ->
+            key(reaction.number) {
+                val rise = remember { Animatable(0f) }
+                LaunchedEffect(Unit) { rise.animateTo(1f, tween(2_800)) }
+                Column(Modifier.align(Alignment.BottomEnd)
+                    .padding(end = (20 + reaction.number % 5 * 44).dp, bottom = (200 + rise.value * 260).dp)
+                    .alpha(1f - rise.value), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(reaction.emoji, fontSize = 34.sp)
+                    Text(reaction.name, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun MembersBar(session: PartySession, unread: Int, onMinimize: () -> Unit, onChat: () -> Unit, onLeave: () -> Unit) {
     val t = LocalUniverse.current
@@ -266,10 +302,10 @@ private fun MembersBar(session: PartySession, unread: Int, onMinimize: () -> Uni
         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             session.members.forEach { member ->
                 Row(Modifier.clip(RoundedCornerShape(50)).background(t.accent.copy(alpha = if (member.isHost) .22f else .12f))
-                    .padding(horizontal = 12.dp, vertical = 6.dp).testTag("party_member_${member.id}"), verticalAlignment = Alignment.CenterVertically) {
+                    .padding(horizontal = 12.dp, vertical = 6.dp).alpha(if (member.away) .4f else 1f).testTag("party_member_${member.id}"), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.Person, null, Modifier.size(16.dp), tint = t.accent)
                     Spacer(Modifier.width(6.dp))
-                    Text(if (member.isHost) "${member.name} · hôte" else member.name, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                    Text(listOfNotNull(member.name, "hôte".takeIf { member.isHost }, "déconnecté".takeIf { member.away }).joinToString(" · "), style = MaterialTheme.typography.labelLarge, maxLines = 1)
                 }
             }
         }

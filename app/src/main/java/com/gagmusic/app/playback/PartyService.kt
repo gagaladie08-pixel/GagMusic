@@ -28,6 +28,11 @@ class PartyService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_LEAVE) {
+            onLeave?.invoke()
+            stopSelf()
+            return START_NOT_STICKY
+        }
         // Android may refuse (the app left the screen in the meantime): the session then runs without it.
         runCatching {
             val type = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0
@@ -48,6 +53,8 @@ class PartyService : Service() {
             .setContentTitle("Listening Party en cours")
             .setContentText("Toucher pour revenir à la session")
             .setContentIntent(open)
+            .addAction(Notification.Action.Builder(null, if (hosting) "Terminer" else "Quitter",
+                PendingIntent.getService(this, 1, Intent(this, PartyService::class.java).setAction(ACTION_LEAVE), PendingIntent.FLAG_IMMUTABLE)).build())
             .setOngoing(true)
             .build()
     }
@@ -71,7 +78,12 @@ class PartyService : Service() {
         super.onDestroy()
     }
 
-    private companion object {
+    internal companion object {
+        const val ACTION_LEAVE = "com.gagmusic.app.PARTY_LEAVE"
+        /** Set by the running session; there is one at a time. */
+        var onLeave: (() -> Unit)? = null
+        var hosting = false
+
         const val CHANNEL = "gagmusic_party"
         const val NOTIFICATION = 4712
         /** A safety net only: the lock is released when the session ends. */
@@ -83,7 +95,14 @@ class AndroidPartyKeepAlive(context: Context) : PartyKeepAlive {
     private val app = context.applicationContext
 
     // Called while the app is on screen, where a plain start is allowed; the service then goes foreground.
-    override fun start() { runCatching { app.startService(Intent(app, PartyService::class.java)) } }
+    override fun start(host: Boolean, leave: () -> Unit) {
+        PartyService.hosting = host
+        PartyService.onLeave = leave
+        runCatching { app.startService(Intent(app, PartyService::class.java)) }
+    }
 
-    override fun stop() { runCatching { app.stopService(Intent(app, PartyService::class.java)) } }
+    override fun stop() {
+        PartyService.onLeave = null
+        runCatching { app.stopService(Intent(app, PartyService::class.java)) }
+    }
 }

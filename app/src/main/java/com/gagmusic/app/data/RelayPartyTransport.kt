@@ -79,6 +79,10 @@ class RelayPartyTransport(
         if (open) socket?.send(PartyProtocol.chat(text))
     }
 
+    override fun sendReaction(emoji: String) {
+        if (open) socket?.send(PartyProtocol.reaction(emoji))
+    }
+
     override fun sendVoice(sound: ByteArray, durationMs: Long) {
         if (open) socket?.send(PartyProtocol.voice(sound, durationMs))
     }
@@ -210,6 +214,7 @@ class RelayPartyTransport(
                     open = true
                     reply?.complete(message)
                 }
+                is RelayMessage.Reaction -> mutableEvents.tryEmit(PartyEvent.Reaction(message.emoji, message.name))
                 is RelayMessage.HostAway -> mutableEvents.tryEmit(PartyEvent.HostAway(message.away))
                 is RelayMessage.Members -> mutableEvents.tryEmit(PartyEvent.MembersChanged(message.members))
                 RelayMessage.Ended -> mutableEvents.tryEmit(PartyEvent.Ended)

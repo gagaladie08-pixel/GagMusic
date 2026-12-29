@@ -170,7 +170,7 @@ private fun QualityChoice(vm: PartyViewModel) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PARTY_BITRATES.forEach { rate ->
                 FilterChip(chosen == rate, { vm.setBitrate(rate) },
-                    label = { Text(if (rate == PARTY_DEFAULT_BITRATE) "${rate / 1000} kbit/s · économe" else "${rate / 1000} kbit/s") },
+                    label = { Text(if (rate == PARTY_DEFAULT_BITRATE) "Économe" else "Haute qualité") },
                     modifier = Modifier.testTag("party_quality_${rate / 1000}"))
             }
         }

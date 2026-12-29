@@ -11,6 +11,7 @@
 //                     demandé « resume: true » à la création ou à l'arrivée gardent leur place pendant la coupure.
 //   notice            (serveur -> tous) : un membre rejoint, quitte, est déconnecté ou revient
 //   host              (serveur -> invités) : { away } l'hôte est coupé, ou de retour
+//   react             (tout membre -> tous) : une réaction, jamais gardée
 //   binaire     : l'hôte envoie des trames AAC (ADTS) ; chaque invité reçoit
 //                 [8 octets : heure du serveur en ms][4 octets : numéro de trame][trames ADTS]
 //
@@ -38,6 +39,8 @@ const MAX_FRAME_BYTES = 384 * 1024;
 const MAX_QUEUED_BYTES = 1_000_000; // au-delà, un invité trop lent saute des trames au lieu de tout ralentir
 const HEARTBEAT_MS = 15_000; // une coupure est remarquée en 30 s au plus
 const MAX_PASSWORD = 32;
+const REACTIONS = ['❤️', '🔥', '😂', '👏'];
+const REACTION_WINDOW_MAX = 10; // par fenêtre de 5 s et par personne
 const RESUME_GRACE_MS = 90_000; // place gardée après une coupure réseau
 const MAX_COVER_CHARS = 120_000; // une pochette réduite en base64 ; plus grosse, elle est écartée
 const MIN_PLAYBACK_GAP_MS = 200;
@@ -130,8 +133,8 @@ export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now, graceMs
     if (client.ws.readyState === 1) client.ws.send(JSON.stringify(message));
   };
   const membersOf = (room) => [
-    { id: room.host.id, name: room.host.name, isHost: true },
-    ...[...room.guests.values()].map((g) => ({ id: g.id, name: g.name, isHost: false })),
+    { id: room.host.id, name: room.host.name, isHost: true, ...(room.host.awayTimer && { away: true }) },
+    ...[...room.guests.values()].map((g) => ({ id: g.id, name: g.name, isHost: false, ...(g.awayTimer && { away: true }) })),
   ];
   const broadcastMembers = (room) => {
     const members = membersOf(room);
@@ -201,6 +204,7 @@ export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now, graceMs
       if (client.awayTimer) return;
       client.awayTimer = setTimeout(() => leave(client, true), graceMs);
       client.awayTimer.unref();
+      broadcastMembers(room);
       notice(room, 'lost', client.name);
       if (room.host === client) tellHost(room, true);
       return;
@@ -319,6 +323,17 @@ export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now, graceMs
         send(client, { t: 'host', away: Boolean(room.host.awayTimer) });
       } else if (wasAway) tellHost(room, false);
       if (wasAway) notice(room, 'back', client.name);
+      return;
+    }
+
+    if (message.t === 'react') {
+      const room = client.room;
+      if (!room || room.entente || !REACTIONS.includes(message.emoji)) return;
+      const at = performance.now();
+      client.reactTimes = (client.reactTimes ?? []).filter((time) => at - time < CHAT_WINDOW_MS);
+      if (client.reactTimes.length >= REACTION_WINDOW_MAX) return;
+      client.reactTimes.push(at);
+      for (const member of everyone(room)) send(member, { t: 'react', emoji: message.emoji, name: client.name });
       return;
     }
 

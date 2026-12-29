@@ -59,7 +59,7 @@ import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.delay
 
-private val REACTIONS = listOf("❤️", "🔥", "😍", "👏")
+private val REACTIONS = com.gagmusic.app.data.PARTY_REACTIONS
 
 /** The session's messages over the song's living cover, the same one as behind the lyrics. */
 @Composable

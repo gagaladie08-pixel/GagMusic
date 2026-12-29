@@ -571,3 +571,20 @@ test('les messages disent qui rejoint, quitte, est coupé et revient ; les invit
   while (line.kind !== 'left') line = await back.next('notice');
   assert.equal(line.name, 'Bob');
 });
+
+test('une réaction va à tous, et un membre coupé est signalé dans la liste', async () => {
+  const host = await connect();
+  host.send({ t: 'create', name: 'Awa', resume: true });
+  const created = await host.next('created');
+  const guest = await connect();
+  guest.send({ t: 'join', code: created.code, name: 'Bob', resume: true });
+  await guest.next('joined');
+  await host.next('members');
+  guest.send({ t: 'react', emoji: '🔥' });
+  assert.equal((await host.next('react')).name, 'Bob');
+  assert.equal((await guest.next('react')).emoji, '🔥');
+  guest.ws.terminate();
+  const update = await host.next('members');
+  assert.deepEqual(update.members.map((m) => Boolean(m.away)), [false, true]);
+  host.ws.close(1000);
+});
