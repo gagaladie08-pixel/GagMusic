@@ -471,3 +471,120 @@ test('entente : la session continue sans le créateur tant qu\'il reste deux per
   fresh.people[0].ws.close();
   await fresh.people[1].next('ended');
 });
+
+test('un vocal arrive chez tout le monde, et est marqué ancien pour un nouvel arrivant', async () => {
+  const { host, code, created } = await newRoom();
+  assert.equal(created.voice, true);
+  const guest = await connect();
+  guest.send({ t: 'join', code, name: 'Bob' });
+  await guest.next('joined');
+  host.send({ t: 'voice', data: 'AAAA', ms: 99_000 });
+  const line = await guest.next('chat');
+  assert.deepEqual([line.voice, line.ms, line.name, line.old], ['AAAA', 60_000, 'Awa', undefined]);
+  const late = await connect();
+  late.send({ t: 'join', code, name: 'Issa' });
+  assert.equal((await late.next('chat')).old, true);
+});
+
+test('un vocal d\'une minute passe', async () => {
+  const { host } = await newRoom();
+  host.send({ t: 'voice', data: 'A'.repeat(300_000), ms: 60_000 });
+  assert.equal((await host.next('chat')).voice.length, 300_000);
+});
+
+test('un vocal trop gros ou mal formé est ignoré', async () => {
+  const { host } = await newRoom();
+  host.send({ t: 'voice', data: 'A'.repeat(370_000), ms: 1000 });
+  host.send({ t: 'voice', data: '<x>', ms: 1000 });
+  host.send({ t: 'chat', text: 'ok' });
+  assert.equal((await host.next('chat')).text, 'ok');
+});
+
+test('après une coupure, hôte et invité reprennent leur place avec leur jeton', async () => {
+  const host = await connect();
+  host.send({ t: 'create', name: 'Awa', resume: true, password: 'secret' });
+  const created = await host.next('created');
+  const guest = await connect();
+  guest.send({ t: 'join', code: created.code, name: 'Bob', password: 'secret', resume: true });
+  const joined = await guest.next('joined');
+  assert.ok(created.token && joined.token);
+
+  host.ws.terminate(); // coupure réseau : pas de fermeture propre
+  const back = await connect();
+  back.send({ t: 'resume', code: created.code, token: created.token });
+  const resumed = await back.next('resumed');
+  assert.equal(resumed.id, created.id);
+  assert.deepEqual(resumed.members.map((m) => m.name), ['Awa', 'Bob']);
+
+  guest.ws.terminate();
+  const again = await connect();
+  again.send({ t: 'resume', code: created.code, token: joined.token });
+  assert.equal((await again.next('resumed')).id, joined.id);
+
+  back.ws.close(1000); // départ volontaire : la session se termine tout de suite
+  await again.next('ended');
+});
+
+test('un jeton inconnu ne reprend rien, et la place expire après le délai', async () => {
+  const short = await startRelay({ port: 0, host: '127.0.0.1', graceMs: 50 });
+  const { default: WebSocket } = await import('ws');
+  const open_ = () => new Promise((resolve) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${short.port}`);
+    const got = [];
+    ws.on('message', (d) => got.push(JSON.parse(d)));
+    ws.on('open', () => resolve({ ws, got }));
+  });
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const host = await open_();
+  host.ws.send(JSON.stringify({ t: 'create', name: 'Awa', resume: true }));
+  await wait(100);
+  const other = await open_();
+  other.ws.send(JSON.stringify({ t: 'resume', code: host.got[0].code, token: 'faux' }));
+  await wait(100);
+  assert.equal(other.got[0].reason, 'not_found');
+  host.ws.terminate();
+  await wait(200);
+  assert.equal(short.roomCount(), 0);
+  other.ws.terminate();
+  await short.close();
+});
+
+test('les messages disent qui rejoint, quitte, est coupé et revient ; les invités savent si l\'hôte est coupé', async () => {
+  const host = await connect();
+  host.send({ t: 'create', name: 'Awa', resume: true });
+  const created = await host.next('created');
+  const guest = await connect();
+  guest.send({ t: 'join', code: created.code, name: 'Bob', resume: true });
+  assert.equal((await guest.next('notice')).kind, 'joined');
+  assert.equal((await host.next('notice')).name, 'Bob');
+
+  host.ws.terminate();
+  assert.equal((await guest.next('notice')).kind, 'lost');
+  assert.equal((await guest.next('host')).away, true);
+  const back = await connect();
+  back.send({ t: 'resume', code: created.code, token: created.token });
+  assert.equal((await guest.next('host')).away, false);
+  assert.equal((await guest.next('notice')).kind, 'back');
+
+  guest.ws.close(1000);
+  let line = await back.next('notice');
+  while (line.kind !== 'left') line = await back.next('notice');
+  assert.equal(line.name, 'Bob');
+});
+
+test('une réaction va à tous, et un membre coupé est signalé dans la liste', async () => {
+  const host = await connect();
+  host.send({ t: 'create', name: 'Awa', resume: true });
+  const created = await host.next('created');
+  const guest = await connect();
+  guest.send({ t: 'join', code: created.code, name: 'Bob', resume: true });
+  await guest.next('joined');
+  await host.next('members');
+  guest.send({ t: 'react', emoji: '🔥' });
+  assert.equal((await host.next('react')).name, 'Bob');
+  assert.equal((await guest.next('react')).emoji, '🔥');
+  guest.ws.terminate();
+  const update = await host.next('members');
+  assert.deepEqual(update.members.map((m) => Boolean(m.away)), [false, true]);
+  host.ws.close(1000);
+});

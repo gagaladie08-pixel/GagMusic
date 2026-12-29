@@ -46,6 +46,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.gagmusic.app.data.durationLabel
 import com.gagmusic.app.MainViewModel
+import com.gagmusic.app.PlaybackUi
 import com.gagmusic.app.data.*
 import com.gagmusic.app.ui.components.*
 import com.gagmusic.app.ui.theme.*
@@ -210,20 +211,33 @@ fun MiniPlayer(
     }
 }
 
+/**
+ * The stage of the full player: backdrop, immersive mode, swipes, cover and lyrics. The real player and
+ * the Listening Party both stand on it, so a change made here shows in both. What belongs to one screen
+ * only (header, commands) is handed in by that screen and never reaches the other.
+ */
 @Composable
-fun FullPlayer(track: Track, data: LocalData, tracks: List<Track>, vm: MainViewModel,
-               lyrics: SavedLyrics, automatic: com.gagmusic.app.enrichment.AutoLyricState,
-               onDismiss: () -> Unit, onMenu: () -> Unit, onTranslateLyrics: () -> Unit, onAdd: () -> Unit,
-               onEditLyrics: () -> Unit, onLyricsInfo: () -> Unit, blocked: Boolean) {
+internal fun PlayerStage(
+    track: Track, playback: PlaybackUi, lyrics: SavedLyrics, automatic: com.gagmusic.app.enrichment.AutoLyricState,
+    blocked: Boolean, snackbar: SnackbarHostState, onBack: () -> Unit,
+    header: @Composable (compact: Boolean, lyricsPage: Boolean) -> Unit,
+    footer: @Composable (compact: Boolean) -> Unit,
+    onSeek: (Long) -> Unit = {},
+    onPrevious: (() -> Unit)? = null,
+    onNext: (() -> Unit)? = null,
+    coverActions: Boolean = false,
+    favorite: Boolean = false,
+    onFavorite: () -> Unit = {},
+    onAdd: () -> Unit = {},
+    onTranslateLyrics: (() -> Unit)? = null,
+    onEditLyrics: () -> Unit = {},
+    onLyricsInfo: () -> Unit = {},
+) {
     var lyricsPage by rememberSaveable { mutableStateOf(false) }
     var controls by remember { mutableStateOf(true) }
     var lastTouch by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var touched by remember { mutableStateOf(false) }
-    var queue by remember { mutableStateOf(false) }
     var french by rememberSaveable { mutableStateOf(false) }
-    val snackbar = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
-    val playback by vm.playback.collectAsStateWithLifecycle()
     Box(Modifier.fillMaxSize()) {
         val view = LocalView.current
         val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -234,13 +248,12 @@ fun FullPlayer(track: Track, data: LocalData, tracks: List<Track>, vm: MainViewM
             lifecycle.addObserver(observer); applyKeepScreen()
             onDispose { lifecycle.removeObserver(observer); view.keepScreenOn = previous }
         }
-        BackHandler { if (lyricsPage) { lyricsPage = false; controls = true } else onDismiss() }
-        LaunchedEffect(lastTouch, controls, lyricsPage, blocked, touched, queue) {
-            if (controls && !lyricsPage && !blocked && !queue && !touched) { delay(7000); controls = false }
+        BackHandler { if (lyricsPage) { lyricsPage = false; controls = true } else onBack() }
+        LaunchedEffect(lastTouch, controls, lyricsPage, blocked, touched) {
+            if (controls && !lyricsPage && !blocked && !touched) { delay(7000); controls = false }
         }
         var dx by remember { mutableFloatStateOf(0f) }
         var dy by remember { mutableFloatStateOf(0f) }
-        var repeatTimes by remember { mutableStateOf(false) }
         val currentControls by rememberUpdatedState(controls)
         val currentLyrics by rememberUpdatedState(lyricsPage)
         val t = LocalUniverse.current
@@ -287,7 +300,7 @@ fun FullPlayer(track: Track, data: LocalData, tracks: List<Track>, vm: MainViewM
                             if (nextPage != currentLyrics) { lyricsPage = nextPage; french = false; controls = true }
                         }
                     } else if (!currentControls && !currentLyrics && abs(dy) > 75.dp.toPx()) {
-                        if (dy < 0) vm.previous() else vm.forward()
+                        if (dy < 0) onPrevious?.invoke() else onNext?.invoke()
                     }
                     dx = 0f; dy = 0f
                 }, onDragCancel = { dx = 0f; dy = 0f }) { change, amount ->
@@ -307,9 +320,9 @@ fun FullPlayer(track: Track, data: LocalData, tracks: List<Track>, vm: MainViewM
                 insets = WindowInsets.safeDrawing.union(WindowInsets.safeGestures).union(rememberPlayerWindowInsets()),
                 // Immersive mode hides the header: the title used to be shown twice, once
                 // in the header and once in the body. The cover page owns it now.
-                header = { compact -> if (controls || lyricsPage) PlayerHeader(track, lyricsPage, compact, onDismiss, onMenu) },
+                header = { compact -> if (controls || lyricsPage) header(compact, lyricsPage) },
                 footer = { compact ->
-                    if (controls || lyricsPage) PlayerTransport(playback, compact, vm::seek, vm::toggle, vm::previous, vm::forward, vm::cycleRepeat, { queue = true }, { repeatTimes = true })
+                    if (controls || lyricsPage) footer(compact)
                     else if (!immersive) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         TextButton({ controls = true }) { Text("Afficher les commandes") }
                     }
@@ -321,10 +334,10 @@ fun FullPlayer(track: Track, data: LocalData, tracks: List<Track>, vm: MainViewM
                         Spacer(Modifier.height(8.dp))
                         Text("La version originale est conservée. Vous pouvez créer une traduction française depuis les actions du morceau.", style = MaterialTheme.typography.bodyMedium)
                         Spacer(Modifier.height(16.dp))
-                        Button(onClick = onTranslateLyrics, modifier = Modifier.testTag("player_create_translation")) { Text("Créer une traduction") }
+                        if (onTranslateLyrics != null) Button(onClick = onTranslateLyrics, modifier = Modifier.testTag("player_create_translation")) { Text("Créer une traduction") }
                     }
                 } else if (lyricsPage) Column(Modifier.fillMaxSize().testTag("player_lyrics_page")) {
-                    LyricsBody(track.id, text, timed, active, lyricPosition, playback.playing, automatic, Modifier.weight(1f), { vm.seek(it + delay) })
+                    LyricsBody(track.id, text, timed, active, lyricPosition, playback.playing, automatic, Modifier.weight(1f), { onSeek(it + delay) })
                     val credit = if (showFrench) saved.frenchSource else saved.originalSource
                     if (credit.isNotBlank() || saved.french.isNotBlank()) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         if (credit.isNotBlank()) TextButton(onLyricsInfo, Modifier.weight(1f)) {
@@ -339,17 +352,45 @@ fun FullPlayer(track: Track, data: LocalData, tracks: List<Track>, vm: MainViewM
                 } else if (immersive) Spacer(Modifier.fillMaxSize())
                 else PlayerCoverPage(track, controls, compact, lyricWindow(timed, active),
                     text.isBlank() && automatic.trackId == track.id && automatic.status == com.gagmusic.app.enrichment.AutoLyricStatus.LOADING,
-                    track.id in data.favorites, onReveal = { controls = true; lastTouch = System.currentTimeMillis() },
-                    onFavorite = { vm.favorite(track) }, onAdd = onAdd, onLyrics = { lyricsPage = true }, onEditLyrics = onEditLyrics)
+                    favorite, actions = coverActions, onReveal = { controls = true; lastTouch = System.currentTimeMillis() },
+                    onFavorite = onFavorite, onAdd = onAdd, onLyrics = { lyricsPage = true }, onEditLyrics = onEditLyrics)
             }
             if (immersive) ImmersiveLyrics(track.title, track.artist, timed, active, lyricPosition, playback.playing, track.artwork) {
                 controls = true; lastTouch = System.currentTimeMillis()
             }
         }
-        if (repeatTimes) RepeatTimesDialog(playback.repeatTimes, onDismiss = { repeatTimes = false }) { times ->
-            vm.setRepeatTimes(times); repeatTimes = false
-        }
-        if (queue) ModalBottomSheet(onDismissRequest = { queue = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    }
+}
+
+@Composable
+fun FullPlayer(track: Track, data: LocalData, tracks: List<Track>, vm: MainViewModel,
+               lyrics: SavedLyrics, automatic: com.gagmusic.app.enrichment.AutoLyricState,
+               onDismiss: () -> Unit, onMenu: () -> Unit, onTranslateLyrics: () -> Unit, onAdd: () -> Unit,
+               onEditLyrics: () -> Unit, onLyricsInfo: () -> Unit, blocked: Boolean) {
+    var queue by remember { mutableStateOf(false) }
+    var repeatTimes by remember { mutableStateOf(false) }
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val playback by vm.playback.collectAsStateWithLifecycle()
+    PlayerStage(
+        track, playback, lyrics, automatic, blocked = blocked || queue, snackbar = snackbar, onBack = onDismiss,
+        header = { compact, lyricsPage -> PlayerHeader(track, lyricsPage, compact, onDismiss, onMenu) },
+        footer = { compact -> PlayerTransport(playback, compact, vm::seek, vm::toggle, vm::previous, vm::forward, vm::cycleRepeat, { queue = true }, { repeatTimes = true }) },
+        onSeek = vm::seek, onPrevious = vm::previous, onNext = vm::forward,
+        coverActions = true, favorite = track.id in data.favorites, onFavorite = { vm.favorite(track) }, onAdd = onAdd,
+        onTranslateLyrics = onTranslateLyrics, onEditLyrics = onEditLyrics, onLyricsInfo = onLyricsInfo,
+    )
+    if (repeatTimes) RepeatTimesDialog(playback.repeatTimes, onDismiss = { repeatTimes = false }) { times ->
+        vm.setRepeatTimes(times); repeatTimes = false
+    }
+    if (queue) PlayerQueueSheet(vm, playback, tracks, snackbar, scope) { queue = false }
+}
+
+/** The queue as the full player opens it, shared with the Listening Party host. */
+@Composable
+internal fun PlayerQueueSheet(vm: MainViewModel, playback: PlaybackUi, tracks: List<Track>,
+                              snackbar: SnackbarHostState, scope: kotlinx.coroutines.CoroutineScope, onClose: () -> Unit) {
+        ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             val byId = remember(tracks) { tracks.associateBy { it.id } }
             QueueSheet(
                 queue = playback.queue,
@@ -380,10 +421,9 @@ fun FullPlayer(track: Track, data: LocalData, tracks: List<Track>, vm: MainViewM
                         }
                     }
                 },
-                onDismiss = { queue = false },
+                onDismiss = onClose,
             )
         }
-    }
 }
 
 /** The cover behind the player; the night screen draws exactly the same one. */
@@ -410,14 +450,14 @@ internal fun PlayerHeader(track: Track, lyricsPage: Boolean, compact: Boolean, o
 @Composable
 internal fun PlayerCoverPage(track: Track, controls: Boolean, compact: Boolean, lyrics: LyricWindow, loading: Boolean,
                              favorite: Boolean, onReveal: () -> Unit, onFavorite: () -> Unit, onAdd: () -> Unit,
-                             onLyrics: () -> Unit, onEditLyrics: () -> Unit) {
+                             onLyrics: () -> Unit, onEditLyrics: () -> Unit, actions: Boolean = true) {
     val t = LocalUniverse.current
     BoxWithConstraints(Modifier.fillMaxSize().testTag("player_cover_page").clickable(onClick = onReveal)) {
         // The lyric window is the centre of the screen, as asked: the cover sits above it and
         // is sized from the height that remains once the fixed 132 dp window and the actions
         // are removed. Previously the window was pinned under a cover that took 58 % of the
         // screen, which pushed the three lines down to roughly 70 % of the height.
-        val actionsDp = if (controls) 56f else 20f
+        val actionsDp = if (controls && actions) 56f else 20f
         val coverSize = minOf(maxWidth * .86f, maxHeight * centeredCoverFraction(maxHeight.value - actionsDp))
         Column(Modifier.fillMaxSize().padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
@@ -432,7 +472,7 @@ internal fun PlayerCoverPage(track: Track, controls: Boolean, compact: Boolean, 
                 }
             }
             LyricsWindowView(lyrics, loading, Modifier.fillMaxWidth().clickable(onClick = onLyrics))
-            if (controls) Row(Modifier.fillMaxWidth().padding(bottom = if (compact) 4.dp else 12.dp),
+            if (controls && actions) Row(Modifier.fillMaxWidth().padding(bottom = if (compact) 4.dp else 12.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly) {
                 IconButton(onFavorite, Modifier.themedChrome()) { Icon(if (favorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, "Favori", tint = if (favorite) t.primary else t.text) }
                 IconButton(onAdd, Modifier.themedChrome()) { Icon(Icons.Outlined.PlaylistAdd, "Ajouter à une playlist") }

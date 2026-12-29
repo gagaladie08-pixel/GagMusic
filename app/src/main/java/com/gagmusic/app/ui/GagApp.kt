@@ -43,6 +43,7 @@ import com.novastats.app.ui.theme.ThemeFxHost
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gagmusic.app.PartyViewModel
 import com.gagmusic.app.PartyViewModelFactory
+import com.gagmusic.app.hostSongs
 import com.gagmusic.app.INITIAL_TAB
 import com.gagmusic.app.MainViewModel
 import com.gagmusic.app.PlaybackUi
@@ -187,6 +188,11 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
     // Terrain d'Entente: the session drives this phone's player when one of its titles is on.
     val ententeVm: com.gagmusic.app.EntenteViewModel = viewModel()
     var ententeShown by rememberSaveable { mutableStateOf(false) }
+    // An invitation link opens the Listening Party tab.
+    val invite by com.gagmusic.app.data.PartyInvite.code.collectAsStateWithLifecycle()
+    LaunchedEffect(invite) {
+        if (invite != null) { tab = 5; route = ""; routeParent = ""; ententeShown = false; presentation = presentation.dismiss() }
+    }
     ententeVm.player = remember(vm) {
         com.gagmusic.app.EntentePlayer(
             tracks = vm::ententeTracks,
@@ -200,25 +206,19 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
     // Listening Party: while hosting, tell the guests what is playing and where the player is.
     val partyState by partyVm.state.collectAsStateWithLifecycle()
     val hosting = partyState.session?.role == PartyRole.HOST
-    val partyContext = LocalContext.current.applicationContext
     val partyLyrics = if (current != null && (hosting || tab == 5)) lyricsFor(current.id) else SavedLyrics()
-    val livePlayback by rememberUpdatedState(playback)
-    LaunchedEffect(hosting, current?.id, partyLyrics.original, partyLyrics.originalTiming) {
-        val track = current
-        if (!hosting || track == null) return@LaunchedEffect
-        val cover = withContext(Dispatchers.IO) { CoverEncoder.encode(partyContext, track.artwork) }
-        partyVm.publishTrack(TrackInfo(track.id, track.title, track.artist, track.durationMs, cover, partyLyrics.original, partyLyrics.originalTiming))
-        partyVm.publishPlayback(PlaybackInfo(livePlayback.playing, livePlayback.position, livePlayback.duration))
+    // The party follows the player from its view model, so it goes on when the screen is locked.
+    LaunchedEffect(partyVm, vm) {
+        partyVm.followHost(hostSongs(vm)) { vm.playback.value.let { PlaybackInfo(it.playing, it.position, it.duration) } }
     }
-    LaunchedEffect(hosting, playback.playing, playback.currentId) {
-        if (hosting) partyVm.publishPlayback(PlaybackInfo(livePlayback.playing, livePlayback.position, livePlayback.duration))
-    }
-    LaunchedEffect(hosting) {
-        // Guests extrapolate the position between messages; a regular update corrects any drift or seek.
-        while (hosting) {
-            delay(3_000)
-            partyVm.publishPlayback(PlaybackInfo(livePlayback.playing, livePlayback.position, livePlayback.duration))
-        }
+    // A live Listening Party takes the whole screen, like the full player.
+    val partyFull = tab == 5 && route.isEmpty() && !ententeShown && !playerOpen && partyState.session != null && partyState.live
+    val partyScreen: @Composable (Modifier) -> Unit = { modifier ->
+        PartyScreen(partyVm, HostPlayer(
+            playback, current, partyLyrics, vm::toggle, vm::previous, vm::forward, vm::seek,
+            automatic = automatic, onRepeat = vm::cycleRepeat, onRepeatTimes = vm::setRepeatTimes,
+            queueSheet = { sheetSnackbar, sheetScope, close -> com.gagmusic.app.ui.screens.PlayerQueueSheet(vm, playback, playable, sheetSnackbar, sheetScope, close) },
+        ), modifier, onMinimize = { tab = 1 })
     }
     // The Stats home shows exactly what the mini player shows.
     val loaded = playable.firstOrNull { it.id == playback.currentId }
@@ -236,7 +236,7 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
             com.gagmusic.app.ui.components.LocalLyricBadges provides badges) {
         Box(Modifier.fillMaxSize().testTag("app_window")) {
             UniverseBackdrop(novaAmbience = true)
-            Scaffold(modifier = if (playerOpen && current != null) Modifier.clearAndSetSemantics {} else Modifier,
+            Scaffold(modifier = if (partyFull || (playerOpen && current != null)) Modifier.clearAndSetSemantics {} else Modifier,
                 containerColor = Color.Transparent, snackbarHost = { SnackbarHost(snackbar) }, topBar = {
                 // On the Stats tab its own header (GagStats) is the only one.
                 if (!(tab == mainTabs.lastIndex && route.isEmpty())) com.novastats.app.ui.navigation.BrandBar(title = "GAGMUSIC") {
@@ -363,13 +363,21 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                                         } else PlaylistIndex(playable, data, vm, ::openPlaylist) { createPlaylist = true }
                                     }
                                     5 -> androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
-                                        androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-                                            androidx.compose.material3.FilterChip(!ententeShown, { ententeShown = false }, { androidx.compose.material3.Text("Listening Party") })
-                                            androidx.compose.foundation.layout.Spacer(Modifier.padding(horizontal = 4.dp))
-                                            androidx.compose.material3.FilterChip(ententeShown, { ententeShown = true }, { androidx.compose.material3.Text("Terrain d’Entente") })
+                                        androidx.compose.foundation.layout.Row(
+                                            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
+                                            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            listOf(false to "Listening Party", true to "Terrain d’Entente").forEach { (entente, label) ->
+                                                val style = Modifier.weight(1f).height(52.dp)
+                                                val text: @androidx.compose.runtime.Composable () -> Unit = {
+                                                    androidx.compose.material3.Text(label, maxLines = 1, style = androidx.compose.material3.MaterialTheme.typography.titleSmall)
+                                                }
+                                                if (ententeShown == entente) androidx.compose.material3.Button({}, style, contentPadding = androidx.compose.foundation.layout.PaddingValues(4.dp)) { text() }
+                                                else androidx.compose.material3.OutlinedButton({ ententeShown = entente }, style, contentPadding = androidx.compose.foundation.layout.PaddingValues(4.dp)) { text() }
+                                            }
                                         }
                                         if (ententeShown) com.gagmusic.app.ui.screens.EntenteScreen(ententeVm, Modifier.weight(1f))
-                                        else PartyScreen(partyVm, HostPlayer(playback, current, partyLyrics, vm::toggle, vm::previous, vm::forward, vm::seek), Modifier.weight(1f))
+                                        else if (!partyFull) partyScreen(Modifier.weight(1f))
                                     }
                                     7 -> NovaStatsTheme(theme = if (settings.selected == "custom") com.gagmusic.app.ui.theme.ThemeLink.novaTheme(settings.universe) else NovaThemes.byId(statsThemeId)) { NovaApp() }
                                     else -> EmptyState("YouTube", "Cet onglet reste à concevoir ensemble. Aucun service YouTube ni téléchargement n’est activé dans cette version.", Icons.Outlined.OndemandVideo, Modifier.fillMaxSize())
@@ -381,6 +389,7 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                     }
                 }
             }
+            if (partyFull) ThemeFxHost(Modifier.fillMaxSize(), active = settings.effects) { partyScreen(Modifier.fillMaxSize()) }
             // Same activity window and real measured viewport as the application. A second
             // edge-to-edge Dialog can report a different height/inset set on some devices.
             if (playerOpen && current != null) ThemeFxHost(Modifier.fillMaxSize(), active = settings.effects && !com.gagmusic.app.ui.components.angelImmersive) { FullPlayer(current, data, playable, vm, lyricsFor(current.id), automatic,
@@ -392,6 +401,8 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
             if (syncing && current != null) com.gagmusic.app.ui.screens.SyncScreen(current, lyricsFor(current.id), automatic, vm) { syncing = false }
             editingLyrics?.let { track -> LyricsEditor(track, lyricsFor(track.id), vm, onDismiss = { editingLyrics = null }, onSearch = { editingLyrics = null; enrichment = EnrichmentRequest(EnrichmentMode.LYRICS, track) }, onTranslate = { editingLyrics = null; enrichment = EnrichmentRequest(EnrichmentMode.TRANSLATE, track) }, onSync = { editingLyrics = null; syncing = true }) }
             if (equalizing) com.gagmusic.app.ui.screens.EqualizerScreen { equalizing = false }
+            // The host ended the session: a black screen says so to the guest, wherever they are in the app.
+            if (partyState.message == com.gagmusic.app.data.PartyMessage.ENDED) com.gagmusic.app.ui.screens.PartyEndedScreen(partyState.summary) { partyVm.dismissMessage() }
         }
         // The queue, from the mini player: the same sheet the full player opens, so there is one
         // list of gestures to learn. A long press on the cover is the smallest possible door.

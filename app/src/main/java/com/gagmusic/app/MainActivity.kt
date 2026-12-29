@@ -109,6 +109,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         PendingNav.handle(intent)
         inSmallScreen.value = isInMultiWindowMode
+        handleInvite(intent)
         setContent {
             val theme by vm.themes.state.collectAsStateWithLifecycle()
             // Read during composition, not only inside SideEffect, so a theme
@@ -165,11 +166,18 @@ class MainActivity : ComponentActivity() {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         inPip.value = isInPictureInPictureMode
     }
+    private fun handleInvite(intent: Intent?) {
+        val code = com.gagmusic.app.data.PartyInvite.codeIn(intent?.dataString ?: return) ?: return
+        com.gagmusic.app.data.PartyInvite.code.value = code
+        intent.data = null
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         // A Stats notification (new certification, weekly charts…) opens the Stats tab on the right page.
         PendingNav.handle(intent)
+        handleInvite(intent)
     }
     override fun onResume() {
         super.onResume()
