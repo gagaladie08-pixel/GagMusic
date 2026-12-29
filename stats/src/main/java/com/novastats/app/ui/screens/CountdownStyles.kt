@@ -28,12 +28,13 @@ internal fun Styled(style: Int, item: ChartItem, l: Labels, t: Int, badge: Strin
     val theme = Nova.theme
     val p = (t / 900f).coerceIn(0f, 1f)
     val rank = "${item.officialPosition}"
+    fun a(from: Int) = Modifier.alpha(((t - from) / 500f).coerceIn(0f, 1f))
     @Composable fun cover(m: Modifier) = AsyncImage(item.coverUrl, item.name, m, contentScale = ContentScale.Crop)
-    @Composable fun line(text: String, size: Int, color: Color = theme.text) =
+    @Composable fun line(text: String, size: Int, color: Color = theme.text, m: Modifier = Modifier) =
         Text(text, color = color, fontSize = size.sp, lineHeight = (size + 4).sp, fontWeight = FontWeight.Black,
-            textAlign = TextAlign.Center, maxLines = 2)
+            textAlign = TextAlign.Center, maxLines = 2, modifier = m)
     @Composable fun infos(ink: Color = theme.text) {
-        line(item.name, 26, ink); line(item.secondary.orEmpty(), 16, ink); Stats(item, l, ink); line(if (badge == "=") "STABLE" else badge, 18, theme.primary)
+        line(item.name, 26, ink, a(1000)); line(item.secondary.orEmpty(), 16, ink, a(1000)); Stats(item, l, ink, a(2600)); line(if (badge == "=") "STABLE" else badge, 18, theme.primary, a(1800))
     }
     BoxWithConstraints(modifier.fillMaxSize().padding(16.dp), Alignment.Center) {
         // Pochette carrée, entière, adaptée à la hauteur de l'écran.
@@ -53,7 +54,7 @@ internal fun Styled(style: Int, item: ChartItem, l: Labels, t: Int, badge: Strin
                     cover(Modifier.align(Alignment.CenterStart).size(side * 0.8f).clip(RoundedCornerShape(8.dp)))
                 }
                 Spacer(Modifier.height(16.dp))
-                line(item.name, 28); line(item.secondary.orEmpty(), 18); Stats(item, l, theme.text); line(if (badge == "=") "STABLE" else badge, 22, theme.primary)
+                line(item.name, 28, m = a(1000)); line(item.secondary.orEmpty(), 18, m = a(1000)); Stats(item, l, theme.text, a(2600)); line(if (badge == "=") "STABLE" else badge, 22, theme.primary, a(1800))
             }
             2 -> Column(Modifier.graphicsLayer { translationY = (p - 1f) * 1500f }.clip(RoundedCornerShape(16.dp))
                 .background(Color(0xFFF4ECD8)).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -95,7 +96,7 @@ internal fun Styled(style: Int, item: ChartItem, l: Labels, t: Int, badge: Strin
                         }
                     }
                 }
-                Stats(item, l, theme.text)
+                Stats(item, l, theme.text, a(2600))
             }
         }
     }

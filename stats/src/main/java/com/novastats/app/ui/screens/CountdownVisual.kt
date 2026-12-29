@@ -108,6 +108,7 @@ internal fun CountdownReplaySection(vm: BillboardViewModel = androidx.lifecycle.
     var chart by remember { mutableStateOf(Chart.HOT_100) }
     var period by remember { mutableStateOf(Period.WEEKLY) }
     var asked by remember { mutableStateOf(false) }
+    var short by remember { mutableStateOf(shortMode(context)) }
     var shown by remember { mutableStateOf<BillboardUiState?>(null) }
     LaunchedEffect(asked, state.chart, state.period, state.items) {
         if (!asked) return@LaunchedEffect
@@ -135,6 +136,11 @@ internal fun CountdownReplaySection(vm: BillboardViewModel = androidx.lifecycle.
             listOf(Period.WEEKLY to "Semaine", Period.MONTHLY to "Mois", Period.YEARLY to "Année")
                 .forEach { (p, label) -> choice(label, p == period) { period = p } }
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(true to "Court (6 s)", false to "Complet (10 s)").forEach { (v, label) ->
+                choice(label, v == short) { short = v; setShortMode(context, v) }
+            }
+        }
         Button({ vm.selectPeriod(period); vm.selectChart(chart); asked = true }, Modifier.fillMaxWidth()) { Text("▶ Revoir") }
     }
     shown?.let { CountdownDialog(it.items, it.chart, it.period, it.anchor, it.isCurrent) { shown = null } }
@@ -143,6 +149,7 @@ internal fun CountdownReplaySection(vm: BillboardViewModel = androidx.lifecycle.
 @Composable
 private fun CountdownDialog(items: List<ChartItem>, chart: Chart, period: Period, anchor: LocalDate, current: Boolean, onClose: () -> Unit) {
         val top = items.filter { it.officialPosition in 1..10 }.sortedByDescending { it.officialPosition }
+        val exits = items.filter { it.officialPosition > 10 && (it.previousPosition ?: 99) <= 10 }.sortedBy { it.previousPosition }
         // Hauteur réellement visible : écran moins barre d'état et barre de navigation.
         val host = LocalView.current
         val visible = with(LocalDensity.current) {
@@ -156,13 +163,13 @@ private fun CountdownDialog(items: List<ChartItem>, chart: Chart, period: Period
             onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
         }
         Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
-            Countdown(top, chart, labels(chart, period, anchor, current), Math.floorMod((anchor.toEpochDay() + 3) / 7, 6L).toInt(), visible, onClose)
+            Countdown(top, exits, chart, labels(chart, period, anchor, current), Math.floorMod((anchor.toEpochDay() + 3) / 7, 6L).toInt(), visible, onClose)
         }
 }
 
 /** Étape 0 = ouverture, 1..n = éléments, n + 1 = récapitulatif. */
 @Composable
-private fun Countdown(source: List<ChartItem>, chart: Chart, l: Labels, style: Int, visible: Dp, onClose: () -> Unit) {
+private fun Countdown(source: List<ChartItem>, exits: List<ChartItem>, chart: Chart, l: Labels, style: Int, visible: Dp, onClose: () -> Unit) {
     val context = LocalContext.current
     val art = remember { mutableStateMapOf<Long, String>() }
     val top = source.map { item -> art[item.entityId]?.let { item.copy(coverUrl = it) } ?: item }
@@ -176,8 +183,19 @@ private fun Countdown(source: List<ChartItem>, chart: Chart, l: Labels, style: I
     val mixer = remember { Mixer(context) }
     val clips = remember { mutableStateMapOf<Long, Pair<Uri, Int>>() }
     var ready by remember { mutableStateOf(false) }
-    val end = top.size + 1
-    val one = step in 1..top.size && top[step - 1].officialPosition == 1
+    val end = top.size + 1 + if (exits.isEmpty()) 0 else 1
+    val playing = step in 1..top.size
+    val current = if (playing) top[step - 1] else null
+    val one = current?.officialPosition == 1
+    val cardMs = remember { if (shortMode(context)) 6000 else 10000 }
+    // Écrans joués avant la fiche : duel (n°2), teasing (n°1), course des positions.
+    val duel = current?.officialPosition == 2 && top.any { it.officialPosition == 1 }
+    val duelMs = if (duel) 3000 else 0
+    val teaseMs = if (one) 3000 else 0
+    val raceMs = if (current != null && current.previousPosition != null &&
+        current.movement != Movement.New && current.movement != Movement.Reentry) 2500 else 0
+    val intro = duelMs + teaseMs + raceMs
+    val t = ms - intro
     fun go(s: Int) { ms = 0; step = s.coerceIn(0, end) }
 
     DisposableEffect(Unit) { onDispose { mixer.release() } }
@@ -202,22 +220,25 @@ private fun Countdown(source: List<ChartItem>, chart: Chart, l: Labels, style: I
             ready = true
         }
     }
-    val duration = if (step == 0) 5000 else if (one) 15000 else 10000
+    val duration = if (step == 0 || (!playing && step < end)) 5000 else intro + cardMs
     LaunchedEffect(paused) { mixer.pause(paused) }
     LaunchedEffect(step, paused, ready) {
         while (ready && !paused && step < end && ms < duration) { delay(50); ms += 50 }
         if (ready && !paused && step < end && ms >= duration) go(step + 1)
     }
-    // Le son suivant démarre 1 s avant le changement de fiche.
-    val early = step in 1 until top.size && ms >= duration - 1000
-    val heard = if (early) step + 1 else step
-    val item = if (step == 0) top.firstOrNull() else if (step == end) top.lastOrNull() else top.getOrNull(heard - 1)
-    val silent = step < end && item?.officialPosition == 1 && step != 0 && (early || ms < 2000)
+    // L'extrait démarre avec la fiche : le rang et les infos sont calés dessus.
+    val item = when {
+        step == 0 -> top.firstOrNull()
+        !playing -> top.lastOrNull()
+        t < 0 && step > 1 -> top[step - 2]
+        else -> current
+    }
+    val silent = one && t < 0
     LaunchedEffect(item?.entityId, silent, step == 0, step == end, ready, clips[item?.entityId]?.first) {
         if (ready) mixer.crossfade(
             if (silent) null else item?.let { clips[it.entityId] },
-            millis = if (one && !silent) 100 else if (early) 1000 else 500,
-            level = if (step == 0 || step == end) 0.4f else 1f,
+            millis = if (one && !silent) 100 else 800,
+            level = if (!playing) 0.4f else 1f,
         )
     }
 
@@ -226,7 +247,10 @@ private fun Countdown(source: List<ChartItem>, chart: Chart, l: Labels, style: I
         if (step == end && cover != null) AsyncImage(cover, null, Modifier.fillMaxSize().blur(30.dp), contentScale = ContentScale.Crop)
         else if (cover != null) LocalCountdownBackdrop.current(cover)
         Box(Modifier.fillMaxSize().background(theme.background.copy(alpha = 0.68f)))
-        if (step == 0 || (one && ms in 2000..5000)) Fx(theme.signature, if (step == 0) ms / 5000f else (ms - 2000) / 3000f)
+        // Tous les effets sont dessinés ici, derrière les pochettes et les textes.
+        if (step == 0) Fx(theme.signature, ms / 5000f)
+        else if (playing && one && t < 3000) Fx(theme.signature, if (t < 0) ms / 3000f else t / 3000f)
+        else if (playing && t in 0..700) Fx(theme.signature, t / 700f)
         Column(Modifier.fillMaxWidth().height(visible)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(if (step == end) "" else l.header, color = theme.text, fontWeight = FontWeight.Black, modifier = Modifier.weight(1f))
@@ -245,17 +269,15 @@ private fun Countdown(source: List<ChartItem>, chart: Chart, l: Labels, style: I
                         if (ms in 3000..4000) Text(l.date, color = theme.accent, modifier = Modifier.align(Alignment.BottomCenter).padding(48.dp))
                     }
                     step == end -> Recap(top.asReversed(), l, { go(0) }) { scope.launch { share(context, top.asReversed(), l, theme.primary.toArgb(), theme.background.toArgb()) } }
-                    one && ms < 2000 -> Box(Modifier.fillMaxSize(), Alignment.Center) {
-                        Text("ET LE N°1 EST…", color = theme.primary, fontSize = 32.sp, fontWeight = FontWeight.Black,
-                            modifier = Modifier.enter(theme.signature, (ms % 1000 / 700f).coerceAtMost(1f)))
-                        Fx(theme.signature, ms / 2000f)
-                    }
+                    !playing -> Exits(exits, ms)
+                    current == null -> Unit
+                    ms < duelMs -> Duel(current, top.first { it.officialPosition == 1 }, ms)
+                    ms < duelMs + teaseMs -> Teasing(current, ms - duelMs)
+                    t < 0 -> Race(current, ms - duelMs - teaseMs)
                     else -> {
-                        val item = top[step - 1]
                         val climb = top.maxOfOrNull { (it.movement as? Movement.Up)?.places ?: 0 } ?: 0
-                        val t = if (one) ms - 2000 else ms
-                        Box(Modifier.enter(theme.signature, (t / 700f).coerceIn(0f, 1f))) { Card(item, l, t, climb, if (one) 13000 else 10000, style) }
-                        if (t < 700) Fx(theme.signature, t / 700f)
+                        Box(Modifier.enter(theme.signature, (t / 500f).coerceIn(0f, 1f))) { Card(current, l, t, climb, cardMs, style) }
+                        eventOf(current, top, l)?.let { (title, detail) -> EventBanner(title, detail, t, cardMs) }
                     }
                 }
             }
@@ -289,13 +311,13 @@ private fun Card(item: ChartItem, l: Labels, t: Int, climb: Int, duration: Int, 
             Text(badge, color = theme.background, fontWeight = FontWeight.Black, modifier = Modifier.align(Alignment.TopEnd)
                 .padding(12.dp).alpha(a(1800)).clip(RoundedCornerShape(8)).background(theme.primary).padding(10.dp, 14.dp))
             Text("${item.officialPosition}", color = theme.text, fontSize = 150.sp, fontWeight = FontWeight.Black,
-                modifier = Modifier.align(Alignment.BottomStart).padding(start = 12.dp).scale(2f - a(300)).alpha(a(300)))
+                modifier = Modifier.align(Alignment.BottomStart).padding(start = 12.dp).scale(2f - a(0)).alpha(a(0)))
         }
-        Column(Modifier.padding(horizontal = 20.dp).alpha(a(900))) {
+        Column(Modifier.padding(horizontal = 20.dp).alpha(a(1000))) {
             Text(item.name, color = theme.text, fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(item.secondary.orEmpty(), color = theme.textSecondary, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Stats(item, l, theme.text, Modifier.padding(14.dp).alpha(a(1300)).clip(RoundedCornerShape(14.dp))
+        Stats(item, l, theme.text, Modifier.padding(14.dp).alpha(a(2600)).clip(RoundedCornerShape(14.dp))
             .background(theme.background.copy(alpha = 0.75f)).padding(vertical = 10.dp))
     }
 }
@@ -304,7 +326,7 @@ private fun Card(item: ChartItem, l: Labels, t: Int, climb: Int, duration: Int, 
 @Composable
 internal fun Stats(item: ChartItem, l: Labels, ink: Color, modifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth()) {
-        listOf(l.last to (item.previousPosition?.toString() ?: "–"), "PEAK" to "${item.peakPosition}",
+        listOfNotNull(item.previousPosition?.let { l.last to "$it" }, "PEAK" to "${item.peakPosition}",
             l.count to "${item.periodsInChart}").forEach { (label, value) ->
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(value, color = ink, fontSize = 34.sp, lineHeight = 38.sp, fontWeight = FontWeight.Black)
@@ -349,6 +371,7 @@ private fun Recap(items: List<ChartItem>, l: Labels, onReplay: () -> Unit, onSha
     androidx.compose.material3.ProvideTextStyle(androidx.compose.material3.LocalTextStyle.current.copy(
         fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif, fontWeight = FontWeight.Bold)) {
     Box(Modifier.fillMaxSize()) {
+    if (ms in 2600..3600) Fx(theme.signature, (ms - 2600) / 1000f)
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxWidth().graphicsLayer { translationY = (p(0) - 1f) * size.height }.background(theme.primary).padding(16.dp, 8.dp)) {
             Text(l.header, color = ink, fontSize = 24.sp, fontWeight = FontWeight.Black)
@@ -392,7 +415,6 @@ private fun Recap(items: List<ChartItem>, l: Labels, onReplay: () -> Unit, onSha
             Button(onShare) { Text("Partager l’image") }
         }
     }
-    if (ms in 2600..3600) Fx(theme.signature, (ms - 2600) / 1000f)
     }
     }
 }
