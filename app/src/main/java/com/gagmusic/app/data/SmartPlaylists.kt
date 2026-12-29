@@ -94,7 +94,7 @@ enum class SmartRecipe(val title: String, val summary: String, val implemented: 
     PASSERELLE("Passerelle", "Deux titres de départ et d’arrivée reliés par un artiste, un crédit ou un genre commun.", true),
     ODYSSEE_NOVA("Odyssée Nova", "25 titres en cinq actes : Prologue, Élan, Détour, Apogée, Finale.", true),
     CAMELEON("Caméléon", "Une liste qui s’ajuste après chaque « Plus comme ça » ou « Moins de ça ».", true),
-    ATLAS_NOVA("Atlas Nova", "Un découpage par artistes, par albums locaux ou par genres renseignés.", false),
+    ATLAS_NOVA("Atlas Nova", "Un découpage par artistes, par albums locaux ou par genres renseignés.", true),
     RESONANCE("Résonance", "Une proximité sonore avec 1 à 3 morceaux de référence.", false),
     FIL_ROUGE("Fil Rouge", "Des titres dont les paroles développent réellement un même thème.", false),
     ;
@@ -948,6 +948,10 @@ object SmartPlaylists {
 
             SmartRecipe.CAMELEON -> SmartResult(spec.recipe, chameleon(all, library, spec.params.second),
                 "Réagissez avec 👍 ou 👎 sous chaque titre.")
+
+            SmartRecipe.ATLAS_NOVA -> SmartResult(spec.recipe,
+                atlasOrder(atlasTracks(all, library.choices), emptySet(), library.events.groupingBy { it.trackId }.eachCount()),
+                "Votre bibliothèque à explorer, territoire par territoire.")
 
             SmartRecipe.PASSERELLE -> {
                 val parts = spec.params.second.split('|')

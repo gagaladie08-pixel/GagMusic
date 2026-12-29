@@ -355,7 +355,8 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                                     }
                                     4 -> {
                                         val playlist = data.playlists.find { it.id == playlistId }
-                                        if (playlist != null) PlaylistDetail(playlist, playable, data, playback, vm, actions, { playlistId = null }, { pickPlaylist = playlist.id }, { onChooseImage("playlist", playlist.id) }) {
+                                        if (playlist?.smart?.recipe == com.gagmusic.app.data.SmartRecipe.ATLAS_NOVA) com.gagmusic.app.ui.screens.AtlasScreen(playable, data, vm, playlist.id) { playlistId = null }
+                                        else if (playlist != null) PlaylistDetail(playlist, playable, data, playback, vm, actions, { playlistId = null }, { pickPlaylist = playlist.id }, { onChooseImage("playlist", playlist.id) }) {
                                             vm.deletePlaylist(playlist) {
                                                 playlistId = null
                                                 scope.launch { if (snackbar.showSnackbar("Playlist supprimée · fichiers conservés", "Annuler", duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) vm.savePlaylist(playlist) }

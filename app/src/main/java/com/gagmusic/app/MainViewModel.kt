@@ -671,6 +671,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun ententeTracks() = playableTracks(repository.library.value.tracks, repository.data.value.hidden)
 
+    fun atlasEvents(): List<ListenEvent> = listenEvents()
+
     private fun listenEvents(): List<ListenEvent> = app.insights.value?.events ?: repository.data.value.events
 
     /** The current moment of the day, read once a minute. */
@@ -927,6 +929,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             chameleon = com.gagmusic.app.data.chameleonBase(playable, shared).size,
             passage = com.gagmusic.app.data.passage(playable, shared).tracks.size,
             feats = feats,
+            atlas = com.gagmusic.app.data.atlasTracks(playable, local.catalog).size,
         )
     }
 

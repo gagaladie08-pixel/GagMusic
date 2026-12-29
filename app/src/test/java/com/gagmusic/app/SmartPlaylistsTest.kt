@@ -428,8 +428,8 @@ class SmartPlaylistsTest {
         // Panorama left the tenable recipes with the listener, not by accident: it is counted
         // with the concepts so that its name still reads back, and so that the catalogue keeps
         // its seventeen entries instead of silently losing one.
-        assertEquals(13, SmartRecipe.available.size)
-        assertEquals(4, SmartRecipe.later.size)
+        assertEquals(14, SmartRecipe.available.size)
+        assertEquals(3, SmartRecipe.later.size)
         assertEquals(17, SmartRecipe.entries.size)
         assertEquals(SmartRecipe.PANORAMA, SmartRecipe.fromName("PANORAMA"))
     }

@@ -52,6 +52,8 @@ data class SmartReadiness(
     val passage: Int = 0,
     /** Titles credited to two people or more: what a constellation travels on. */
     val feats: Int = 0,
+    /** Titles held by an Atlas Nova territory. */
+    val atlas: Int = 0,
 )
 
 /** Days of history a recipe needs before it can even be counted. */
@@ -107,6 +109,7 @@ fun recipeAvailable(recipe: SmartRecipe, readiness: SmartReadiness): Boolean = w
     SmartRecipe.ODYSSEE_NOVA -> readiness.odyssey > 0
     SmartRecipe.CAMELEON -> readiness.chameleon >= 10
     SmartRecipe.PASSERELLE -> readiness.passage > 0
+    SmartRecipe.ATLAS_NOVA -> readiness.atlas > 0
     // A recipe whose method is not validated never gets a card, greyed or not.
     else -> false
 }
