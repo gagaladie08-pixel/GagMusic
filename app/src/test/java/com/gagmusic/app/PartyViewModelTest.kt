@@ -88,7 +88,7 @@ class PartyViewModelTest {
     private fun track(title: String = "Titre", cover: ByteArray? = byteArrayOf(1, 2)) = TrackInfo("m1", title, "Artiste", 200_000, cover, "ligne", "")
 
     @Test fun withoutAnAddressTheSessionStaysOnThePhoneAndSaysSo() = runBlocking {
-        val vm = PartyViewModel(MemoryPartySettings(), { NoNetworkPartyTransport() }, FakeAudio(), CoroutineScope(Dispatchers.Unconfined))
+        val vm = PartyViewModel(MemoryPartySettings(), { NoNetworkPartyTransport() }, FakeAudio(), CoroutineScope(Dispatchers.Unconfined), { 100_000L })
         assertNull(vm.relayUrl.value)
         vm.createNow("Awa")
         val session = vm.state.value.session
@@ -417,7 +417,7 @@ class PartyViewModelTest {
     @Test fun voiceMessagesAreHeardOneAfterTheOtherButNeverOnesOwnOrOldOnes() = runBlocking {
         val link = transport()
         val voice = FakeVoice()
-        val vm = PartyViewModel(MemoryPartySettings(), { link }, FakeAudio(), CoroutineScope(Dispatchers.Unconfined), voice = voice)
+        val vm = PartyViewModel(MemoryPartySettings(), { link }, FakeAudio(), CoroutineScope(Dispatchers.Unconfined), { 100_000L }, voice = voice)
         vm.joinNow("ABC23", "Bob")
         link.shared.emit(voiceLine(1, old = true))
         link.shared.emit(voiceLine(2, from = "me"))
