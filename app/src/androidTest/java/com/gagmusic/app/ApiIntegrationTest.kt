@@ -27,6 +27,7 @@ class ApiIntegrationTest {
     private fun ensureServicesPage() {
         if (compose.onAllNodesWithTag("api_tab_services").fetchSemanticsNodes().isEmpty()) {
             compose.onNodeWithContentDescription("Réglages").performClick()
+            compose.onNodeWithTag("settings_list").performScrollToNode(hasText("API et clés"))
             compose.onNodeWithText("API et clés").performClick()
         }
     }
@@ -35,6 +36,7 @@ class ApiIntegrationTest {
         val http = app.remote.transport as RemoteHttp
         val before = http.requestCount
         compose.onNodeWithContentDescription("Réglages").performClick()
+        compose.onNodeWithTag("settings_list").performScrollToNode(hasText("API et clés"))
         compose.onNodeWithText("API et clés").performClick()
         compose.onNodeWithTag("api_tab_services").performClick()
         compose.onNodeWithTag("api_settings").performScrollToNode(hasTestTag("credential_LASTFM"))
@@ -59,6 +61,7 @@ class ApiIntegrationTest {
     }
     @Test fun unsavedCredentialIsNotRestoredAcrossRecreation() {
         compose.onNodeWithContentDescription("Réglages").performClick()
+        compose.onNodeWithTag("settings_list").performScrollToNode(hasText("API et clés"))
         compose.onNodeWithText("API et clés").performClick()
         compose.onNodeWithTag("api_tab_services").performClick()
         compose.onNodeWithTag("api_settings").performScrollToNode(hasTestTag("credential_GENIUS"))
@@ -155,6 +158,7 @@ class ApiIntegrationTest {
         assertFalse("A connectivity event must not start a library-wide lyrics scan", app.automaticLibraryLyrics.state.value.running)
         assertEquals(0, app.automaticLibraryLyrics.state.value.total)
         compose.onNodeWithContentDescription("Réglages").performClick()
+        compose.onNodeWithTag("settings_list").performScrollToNode(hasText("API et clés"))
         compose.onNodeWithText("API et clés").performClick()
         compose.onNodeWithTag("api_tab_library").performClick()
         compose.onNodeWithTag("api_settings").performScrollToNode(hasTestTag("library_lyrics"))
@@ -166,6 +170,7 @@ class ApiIntegrationTest {
     @Test fun automaticLyricsPreferenceIsPersistentAndDoesNotEnableTranslationOrCallAService() {
         val before = (app.remote.transport as RemoteHttp).requestCount
         compose.onNodeWithContentDescription("Réglages").performClick()
+        compose.onNodeWithTag("settings_list").performScrollToNode(hasText("API et clés"))
         compose.onNodeWithText("API et clés").performClick()
         compose.onNodeWithTag("api_tab_listening").performClick()
         compose.onNodeWithTag("api_settings").performScrollToNode(hasTestTag("automatic_lyrics"))
