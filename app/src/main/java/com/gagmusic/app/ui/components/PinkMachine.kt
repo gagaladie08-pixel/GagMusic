@@ -45,13 +45,13 @@ import androidx.compose.ui.unit.Dp
 @Composable
 internal fun BoxScope.PinkGumballs(line: LyricLine, now: Long, effects: Boolean, wide: Dp, startOf: (Int) -> Long) {
     val words = Regex("\\S+").findAll(line.text).toList()
-    val font = MaterialTheme.typography.titleLarge.fontFamily
+    val font = PinkBubble
     // Where each word sits, so its gumball knows where to fly.
     val places = remember(line) { mutableStateMapOf<Int, Offset>() }
         run {
             val longest = words.maxOfOrNull { it.value.length } ?: 1
             val size = minOf(36f, (wide.value - 60f) / (longest * .72f))
-            val style = TextStyle(fontFamily = font, fontWeight = FontWeight.Black, fontSize = size.sp,
+            val style = TextStyle(fontFamily = font, fontSize = size.sp,
                 lineHeight = (size * 1.6f).sp, textAlign = TextAlign.Center)
             FlowRow(Modifier.align(BiasAlignment(0f, -.05f)).fillMaxWidth().padding(horizontal = 30.dp),
                 horizontalArrangement = Arrangement.Center) {
@@ -61,8 +61,9 @@ internal fun BoxScope.PinkGumballs(line: LyricLine, now: Long, effects: Boolean,
                         .graphicsLayer {
                             val t = if (effects) ((now - startOf(i) - 260) / 220f).coerceIn(0f, 1f) else 1f
                             alpha = if (t > 0f) 1f else 0f
-                            scaleX = .4f + .6f * t + sin(t * PI.toFloat()) * .2f
-                            scaleY = scaleX
+                            val squash = sin(t * PI.toFloat() * 2f) * (1f - t)
+                            scaleX = .7f + .3f * t + squash * .5f
+                            scaleY = .7f + .3f * t - squash * .5f
                         }) {
                         Text(word.value.uppercase(), style = style.copy(color = PinkHot, drawStyle = Stroke(15f, join = StrokeJoin.Round)))
                         Text(word.value.uppercase(), style = style.copy(color = Color.White))
@@ -70,17 +71,15 @@ internal fun BoxScope.PinkGumballs(line: LyricLine, now: Long, effects: Boolean,
                 }
             }
             if (effects) Canvas(Modifier.fillMaxSize()) {
-                val height = this.size.height * .34f
-                val mouth = Offset(this.size.width / 2, this.size.height - height * .18f)
                 val radius = this.size.width * .055f
                 words.indices.forEach { i ->
                     val to = places[i] ?: return@forEach
                     val age = (now - startOf(i)).toFloat()
                     val colour = listOf(Color(0xFFFF2F92), Color(0xFF5FB8FF), Color(0xFFFF8CC6))[i % 3]
                     if (age >= 0f && age < 260f) {
-                        // The gumball leaves the chute and arcs up to its word.
+                        // The gumball drops from the sky onto its word.
                         val p = age / 260f
-                        val at = mouth + (to - mouth) * p + Offset(sin(p * PI.toFloat()) * this.size.width * .18f * if (i % 2 == 0) 1 else -1, 0f)
+                        val at = Offset(to.x, -radius + (to.y + radius) * p * p)
                         val r = radius * (.6f + .4f * p)
                         drawCircle(Brush.radialGradient(listOf(Color.White, colour, lerp(colour, Color.Black, .35f)),
                             at - Offset(r * .35f, r * .35f), r * 1.5f), r, at)

@@ -29,6 +29,11 @@ class PinkPlanTest {
         assertEquals(listOf(INTRO, SMS, TOKEN, MACHINE, DISCMAN, TOKEN, MACHINE, BRIDGE, MACHINE, OUTRO), stages(song))
     }
 
+    @Test fun longBlockBeforeTheLastChorusIsVerseThenBridge() {
+        val song = verse(4) + chorus() + verse(4) + chorus() + verse(12) + chorus()
+        assertEquals(listOf(INTRO, SMS, TOKEN, MACHINE, DISCMAN, TOKEN, MACHINE, VERSE3, BRIDGE, MACHINE, OUTRO), stages(song))
+    }
+
     @Test fun songWithoutChorusStaysOnThePhone() {
         assertEquals(listOf(INTRO, SMS, OUTRO), stages(verse(5)))
     }

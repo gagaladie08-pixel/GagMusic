@@ -49,11 +49,3 @@ internal fun DrawScope.pinkSticker(image: ImageBitmap, centre: Offset, width: Fl
     drawImage(image, dstOffset = IntOffset((centre.x - width / 2).toInt(), (centre.y - height / 2).toInt()),
         dstSize = IntSize(width.toInt(), height.toInt()), alpha = alpha.coerceIn(0f, 1f))
 }
-
-/** The line being sung, in a bubble gum pill. */
-@Composable
-internal fun PinkPill(text: String, modifier: Modifier = Modifier) {
-    if (text.isNotBlank()) Text(text, fontFamily = MaterialTheme.typography.titleLarge.fontFamily, fontWeight = FontWeight.Bold,
-        fontSize = if (text.length <= 40) 22.sp else 18.sp, lineHeight = 28.sp, color = Color.White, textAlign = TextAlign.Center,
-        modifier = modifier.padding(horizontal = 24.dp).background(PinkHot, RoundedCornerShape(22.dp)).padding(horizontal = 18.dp, vertical = 12.dp))
-}

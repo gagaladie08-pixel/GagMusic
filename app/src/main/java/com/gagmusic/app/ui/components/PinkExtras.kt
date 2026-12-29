@@ -41,18 +41,32 @@ import kotlin.random.Random
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.unit.Dp
 
-/** Verse 2: the cover spins as the label of a CD in the open player. */
+/** Verse 2: the whole disc of the open player is the cover. [suck] speeds it up and swallows the scene. */
 @Composable
-internal fun PinkDiscman(artwork: String, wide: Dp, tall: Dp, rise: Float, time: Float) {
+internal fun PinkDiscman(artwork: String, wide: Dp, tall: Dp, rise: Float, time: Float, now: Long, suck: Float) {
     val player = ImageBitmap.imageResource(R.drawable.y2k_discman)
-    val disc = ImageBitmap.imageResource(R.drawable.y2k_cd)
     val width = wide * .86f
     Box(Modifier.offset(x = (wide - width) / 2, y = tall * .17f + tall * (1f - rise)).size(width), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) { pinkSticker(player, center, size.width) }
-        Box(Modifier.size(width * .78f).graphicsLayer { rotationZ = (time * 120f) % 360f }, contentAlignment = Alignment.Center) {
-            Canvas(Modifier.fillMaxSize()) { pinkSticker(disc, center, size.width) }
-            AsyncImage(artwork, null, Modifier.fillMaxSize(.42f).clip(CircleShape), contentScale = ContentScale.Crop)
-            Box(Modifier.size(width * .07f).background(Color(0xFFE8E8EC), CircleShape))
+        Box(Modifier.size(width * .76f).graphicsLayer {
+            rotationZ = (time * 120f + suck * suck * 1080f) % 360f
+            scaleX = 1f + suck * suck * 1.8f; scaleY = scaleX
+        }, contentAlignment = Alignment.Center) {
+            AsyncImage(artwork, null, Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
+            Canvas(Modifier.fillMaxSize()) {
+                drawCircle(Brush.sweepGradient(listOf(Color.Transparent, Color(0x55FFFFFF), Color.Transparent,
+                    Color(0x3387CEEB), Color.Transparent, Color(0x55FF9ED0), Color.Transparent)))
+                drawCircle(Color.White.copy(alpha = .8f), style = Stroke(3.dp.toPx()))
+                drawCircle(Color(0xFFE8E8EC), size.width * .085f)
+                drawCircle(PinkPlum, size.width * .035f)
+            }
+        }
+        // Elapsed time on the little LCD.
+        Box(Modifier.align(Alignment.TopStart).offset(width * .405f, width * .912f).size(width * .192f, width * .046f),
+            contentAlignment = Alignment.Center) {
+            val seconds = now / 1000
+            Text("♪ ${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}", fontFamily = PinkPixel,
+                fontSize = 10.sp, lineHeight = 11.sp, color = Color(0xFFFF9ED0), maxLines = 1)
         }
     }
 }

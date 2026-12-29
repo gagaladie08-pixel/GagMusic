@@ -14,7 +14,7 @@ expected = [c for row in palettes for c in re.findall(r'#[0-9A-F]{6}', row)]
 actual = re.findall(r'#[0-9A-F]{6}', catalog)
 assert len(expected) == 120 and actual == expected, 'Theme palettes differ from the specification'
 fonts = json.loads((root / 'app/src/main/assets/font-licenses/sources.json').read_text())
-assert len(fonts) == 25
+assert len(fonts) == 28
 for font in fonts:
     path = root / 'app/src/main/res/font' / (font['family'] + '.ttf')
     assert hashlib.sha256(path.read_bytes()).hexdigest() == font['sha256']
@@ -38,4 +38,4 @@ for path in (root / 'app/src').rglob('*.kt'):
 for path in (root / 'app/src/main').rglob('*.kt'):
     text = path.read_text()
     assert text.count('testTag("immersive_title")') == text.count('titleMarquee().testTag("immersive_title")'), f'{path}: le titre immersif doit défiler (titleMarquee), voir AGENTS.md'
-print('OK — 15 palettes / 120 exact tokens; 25 licensed font families; XML; explicit-network manifest / optional microphone for voice messages / no location; source hygiene.')
+print('OK — 15 palettes / 120 exact tokens; 28 licensed font families; XML; explicit-network manifest / optional microphone for voice messages / no location; source hygiene.')

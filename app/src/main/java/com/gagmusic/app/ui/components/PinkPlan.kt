@@ -64,7 +64,11 @@ internal fun pinkPlan(lines: List<LyricLine>): List<PinkPart> {
         } else if (refrains > 2) {
             // The block leading to the last chorus is the bridge.
             val leadsToLast = passed == refrains - 1
-            marks += start(block.first()) to (if (leadsToLast) PinkStage.BRIDGE else PinkStage.VERSE3)
+            if (leadsToLast && block.size >= 8) {
+                // A long block (a rap, say) is a verse; only its last lines are the bridge.
+                marks += start(block.first()) to PinkStage.VERSE3
+                marks += start(block[block.size - 4]) to PinkStage.BRIDGE
+            } else marks += start(block.first()) to (if (leadsToLast) PinkStage.BRIDGE else PinkStage.VERSE3)
         } else {
             // Two choruses only: bridge then verse 3, cut at the widest silence, else in the middle.
             marks += start(block.first()) to PinkStage.BRIDGE

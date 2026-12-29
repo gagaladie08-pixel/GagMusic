@@ -61,7 +61,8 @@ internal fun PinkScene(artwork: String, title: String, artist: String, lines: Li
     fun onPhone(s: PinkStage?) = s == PinkStage.SMS || s == PinkStage.VERSE3 || s == PinkStage.TYPING
     val previous = parts.getOrNull(index - 1)?.stage
     val since = now - part.startMs
-    val rise = if (!effects || (onPhone(stage) && onPhone(previous))) 1f else 1f - (1f - (since / 700f).coerceIn(0f, 1f)).pow(3)
+    val flipped = previous == PinkStage.INTRO && onPhone(stage)
+    val rise = if (!effects || flipped || (onPhone(stage) && onPhone(previous))) 1f else 1f - (1f - (since / 700f).coerceIn(0f, 1f)).pow(3)
     val time = if (effects) now / 1000f else 0f
     val energy = if (effects) AudioTap.energy else 0f
     val line = lines.getOrNull(active)?.takeIf { it.text.isNotBlank() }
@@ -83,12 +84,16 @@ internal fun PinkScene(artwork: String, title: String, artist: String, lines: Li
         }
         count
     }
-    // One giant bubble swells and pops, only on the way into and out of the chorus.
     val after = parts.getOrNull(index + 1)?.stage
-    val swelling = if (effects && after != null && (after == PinkStage.MACHINE) != (stage == PinkStage.MACHINE))
-        (1f - (part.endMs - now) / 450f).coerceIn(0f, 1f) else 0f
-    val burst = if (effects && previous != null && (previous == PinkStage.MACHINE) != (stage == PinkStage.MACHINE))
-        (since / 500f).coerceIn(0f, 1f) else 1f
+    // [leaving] runs over the last moments of a part, [entering] over its first ones.
+    val leaving = if (effects && after != null) (1f - (part.endMs - now) / 500f).coerceIn(0f, 1f) else 0f
+    val entering = if (effects && previous != null) (since / 500f).coerceIn(0f, 1f) else 1f
+    // One giant bubble gum bubble swells over the end of the chorus and pops.
+    val swelling = if (stage == PinkStage.MACHINE && after != PinkStage.MACHINE) leaving else 0f
+    val burst = if (previous == PinkStage.MACHINE && stage != PinkStage.MACHINE) entering else 1f
+    // Words already sung in this chorus pile up as gumballs.
+    val heap = if (stage != PinkStage.MACHINE) 0 else lines.filter { it.timeMs in part.startMs..now }
+        .sumOf { l -> l.text.split(' ').count { it.isNotBlank() } }.coerceAtMost(48)
 
     BoxWithConstraints(Modifier.fillMaxSize().testTag("immersive_lyrics").clickable(onClick = onReveal)) {
         val wide = maxWidth
@@ -96,7 +101,7 @@ internal fun PinkScene(artwork: String, title: String, artist: String, lines: Li
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
-            drawRect(Brush.verticalGradient(listOf(Color(0xCCB9D8FF), Color(0xCCFF9ED0), Color(0xE6FFC9E6))))
+            drawRect(Brush.verticalGradient(listOf(Color(0xF2B9D8FF), Color(0xF2FF9ED0), Color(0xF7FFC9E6))))
             listOf(Triple(.06f, .17f, .25f), Triple(.95f, .36f, .12f), Triple(.04f, .63f, .15f), Triple(.94f, .8f, .22f))
                 .forEachIndexed { i, (fx, fy, s) ->
                     val at = Offset(w * fx, h * fy + sin(time * 1.3f + i) * h * .015f)
@@ -117,12 +122,16 @@ internal fun PinkScene(artwork: String, title: String, artist: String, lines: Li
                 rotate(sin(time * 14f) * energy * 4f, centre) { pinkSticker(image, centre, height * image.width / image.height) }
             }
             when (stage) {
-                PinkStage.MACHINE -> dispenser(machine, h * .34f * (1f + energy * .03f))
+                PinkStage.MACHINE -> {
+                    dispenser(machine, h * .34f * (1f + energy * .03f))
+                    pinkHeap(heap)
+                }
                 PinkStage.BREAK -> dispenser(empty, h * .55f)
                 PinkStage.VERSE3 -> dispenser(machine, h * .2f, w * .84f)
                 PinkStage.TOKEN -> {
                     val height = h * .55f
-                    dispenser(machine, height)
+                    // The machine shakes as the crank turns, just before the chorus.
+                    rotate(sin(time * 45f) * leaving * 3f) { dispenser(machine, height) }
                     // The token falls and reaches the slot as the chorus starts.
                     val length = (part.endMs - part.startMs).coerceAtLeast(1L)
                     val p = if (effects) (since.toFloat() / length).coerceIn(0f, 1f) else .5f
@@ -133,26 +142,41 @@ internal fun PinkScene(artwork: String, title: String, artist: String, lines: Li
                 else -> Unit
             }
         }
-        when (stage) {
-            PinkStage.INTRO -> {
-                PinkClosedPhone(artwork, wide, tall, rise, if (effects && now % 1600 < 500) sin(now / 18f) * 3f else 0f, 0f)
-                Text("Allô ?", fontSize = 34.sp, fontWeight = FontWeight.Black, color = PinkHot,
-                    modifier = Modifier.align(BiasAlignment(0f, .75f)))
+        // The clapet flips over to open after the intro, and claps shut for the outro.
+        Box(Modifier.fillMaxSize().graphicsLayer {
+            cameraDistance = 16f * density
+            if (stage == PinkStage.INTRO && after != null && onPhone(after)) rotationX = -90f * leaving
+            if (flipped) rotationX = 90f * (1f - entering)
+            if (stage == PinkStage.OUTRO) {
+                scaleY = 1f + sin(entering * PI.toFloat() * 3f) * (1f - entering) * .25f
+                scaleX = 2f - scaleY
             }
-            PinkStage.SMS, PinkStage.VERSE3, PinkStage.TYPING, PinkStage.BRIDGE ->
-                PinkPhone(stage, artwork, lines, active, typed, wide, tall, rise, time)
-            PinkStage.TOKEN -> PinkPill(line?.text.orEmpty(), Modifier.align(BiasAlignment(0f, -.6f)))
-            PinkStage.MACHINE -> if (line != null) PinkGumballs(line, now, effects, wide, ::startOf)
-            PinkStage.DISCMAN -> {
-                PinkDiscman(artwork, wide, tall, rise, time)
-                PinkPill(line?.text.orEmpty(), Modifier.align(BiasAlignment(0f, .72f)))
-            }
-            PinkStage.BREAK -> Text("♪  plus de chewing-gums…  ♪", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = PinkPlum,
-                modifier = Modifier.align(BiasAlignment(0f, -.4f)).graphicsLayer { rotationZ = sin(time * 2f) * 4f })
-            PinkStage.OUTRO -> {
-                PinkClosedPhone(artwork, wide, tall, rise, 0f, if (effects) ((since - 700) / 400f).coerceIn(0f, 1f) else 1f)
-                Text("Bisous ♡", fontSize = 30.sp, fontWeight = FontWeight.Black, color = PinkHot,
-                    modifier = Modifier.align(BiasAlignment(0f, .78f)))
+        }) {
+            when (stage) {
+                PinkStage.INTRO -> {
+                    val ringing = effects && now % 1600 < 500
+                    PinkClosedPhone(artwork, wide, tall, rise, if (ringing) sin(now / 18f) * 3f else 0f, 0f)
+                    Text("Allô ?", fontFamily = PinkBubble, fontSize = 40.sp, color = PinkHot,
+                        modifier = Modifier.align(BiasAlignment(0f, .8f)).graphicsLayer {
+                            scaleX = if (ringing) 1f + sin(now % 1600 / 500f * PI.toFloat()) * .35f else 1f
+                            scaleY = scaleX
+                        })
+                }
+                PinkStage.SMS, PinkStage.VERSE3, PinkStage.TYPING, PinkStage.BRIDGE ->
+                    PinkPhone(stage, artwork, title, lines, active, typed, wide, tall, rise, time)
+                PinkStage.TOKEN -> if (line != null) PinkBounceWords(line.text, time, Modifier.align(BiasAlignment(0f, -.62f)))
+                PinkStage.MACHINE -> if (line != null) PinkGumballs(line, now, effects, wide, ::startOf)
+                PinkStage.DISCMAN -> {
+                    PinkDiscman(artwork, wide, tall, rise, time, now, if (after == PinkStage.TOKEN) leaving else 0f)
+                    if (line != null) PinkHandwriting(line.text, typed, Modifier.align(BiasAlignment(0f, .38f)))
+                }
+                PinkStage.BREAK -> Text("♪  plus de chewing-gums…  ♪", fontFamily = PinkBubble, fontSize = 22.sp, color = PinkPlum,
+                    modifier = Modifier.align(BiasAlignment(0f, -.4f)).graphicsLayer { rotationZ = sin(time * 2f) * 4f })
+                PinkStage.OUTRO -> {
+                    PinkClosedPhone(artwork, wide, tall, rise, 0f, if (effects) ((since - 700) / 400f).coerceIn(0f, 1f) else 1f)
+                    PinkHandwriting("Bisous ♡", if (effects) ((since - 1200) / 130).toInt().coerceIn(0, 8) else 8,
+                        Modifier.align(BiasAlignment(0f, .84f)))
+                }
             }
         }
         Canvas(Modifier.fillMaxSize()) {
@@ -164,6 +188,21 @@ internal fun PinkScene(artwork: String, title: String, artist: String, lines: Li
                     pinkSticker(if (it % 2 == 0) star else bubble, center + Offset(cos(angle), sin(angle)) * far,
                         size.width * (.05f + (it % 3) * .02f), 1f - burst)
                 }
+            }
+            if (burst < 1f) pinkStrands(burst)
+            // The verse on the phone leaves as an envelope that turns into the token.
+            if (onPhone(stage) && after == PinkStage.TOKEN && leaving > 0f) {
+                val p = leaving
+                val at = Offset(size.width / 2 + sin(p * PI.toFloat()) * size.width * .25f, size.height * (.42f - .12f * p))
+                if (p < .7f) pinkEnvelope(at, size.width * (.28f - .12f * p), -20f * p)
+                else pinkSticker(token, at, size.width * .24f * ((p - .7f) / .3f))
+            }
+            if (stage == PinkStage.BRIDGE) pinkScreenOff(((leaving - .3f) / .7f).coerceIn(0f, 1f))
+            if (previous == PinkStage.BRIDGE) pinkScreenOff(1f - entering)
+            if (stage == PinkStage.OUTRO && effects) {
+                if (since > 2300) pinkKiss(Offset(size.width * .73f, size.height * .77f), size.width * .17f,
+                    ((since - 2300) / 250f).coerceIn(0f, 1f))
+                pinkSparkles(time, size)
             }
             if (swelling > 0f) pinkSticker(bubble, center, size.width * (.15f + .95f * swelling), .95f)
         }

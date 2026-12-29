@@ -148,5 +148,23 @@
     "source": "https://github.com/google/fonts/blob/7af0d90b4d532ffa4b041937b560c6df4e7b1e95/ofl/cormorant/Cormorant[wght].ttf",
     "sha256": "8f12cb21f05b61649192eaff13eeeb1b5619bc524feeae672fb916974259a076",
     "licence": "app/src/main/assets/font-licenses/cormorant.txt"
+  },
+  {
+    "family": "rubikbubbles",
+    "source": "https://github.com/google/fonts/blob/main/ofl/rubikbubbles/RubikBubbles-Regular.ttf",
+    "sha256": "2171521dab2b1b3675bbb7aecd34b1c169167c360e3647dadb4939910490c974",
+    "licence": "app/src/main/assets/font-licenses/rubikbubbles.txt"
+  },
+  {
+    "family": "pixelifysans",
+    "source": "https://github.com/google/fonts/blob/main/ofl/pixelifysans/PixelifySans[wght].ttf",
+    "sha256": "9ba86cd010a4de309d263ceff8e8044092c9db7efda869620cb9ff1c4389e8a5",
+    "licence": "app/src/main/assets/font-licenses/pixelifysans.txt"
+  },
+  {
+    "family": "pacifico",
+    "source": "https://github.com/google/fonts/blob/main/ofl/pacifico/Pacifico-Regular.ttf",
+    "sha256": "5b6c0d5334a7bf77dea52b975c5a0c408878c0f7115ed5b6fb151f634b7bf701",
+    "licence": "app/src/main/assets/font-licenses/pacifico.txt"
   }
 ]
