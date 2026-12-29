@@ -9,6 +9,12 @@
 //   binaire     : l'hôte envoie des trames AAC (ADTS) ; chaque invité reçoit
 //                 [8 octets : heure du serveur en ms][4 octets : numéro de trame][trames ADTS]
 //
+// Terrain d'Entente : create / join avec mode: 'entente'. La diffusion passe d'un membre à l'autre.
+//   share   (membre -> coordinateur seulement, jamais gardé)     accept (membre) -> accepted (tous)
+//   list    (coordinateur -> tous, gardée pour les arrivants)    handoff (coordinateur ou diffuseur) -> dj
+//   skip    (membre) -> skipVotes puis skipped quand plus de la moitié des présents a voté
+//   Le coordinateur est le créateur ; s'il part et qu'il reste deux personnes, un autre prend le relais.
+//
 // L'heure du serveur sert à synchroniser les invités entre eux : ils jouent la même trame au même
 // instant, quel que soit le moment où elle leur est arrivée. Le relais ne décode ni ne garde le son.
 import http from 'node:http';
@@ -33,6 +39,8 @@ const MAX_CHAT_CHARS = 500;
 const CHAT_HISTORY = 30;      // derniers messages rejoués à un nouvel arrivant
 const CHAT_WINDOW_MS = 5_000; // anti-inondation : 5 messages par fenêtre de 5 s et par personne
 const CHAT_WINDOW_MAX = 5;
+const MAX_LIST = 60;          // 12 titres pour 5 personnes
+const MAX_SHARE = 500;        // titres déclarés par une personne
 
 export const isValidCode = (code) =>
   typeof code === 'string' && code.length === CODE_LENGTH && [...code].every((c) => CODE_ALPHABET.includes(c));
@@ -63,6 +71,18 @@ const cleanPlayback = (m) => ({
   positionMs: count(m.positionMs),
   durationMs: count(m.durationMs),
 });
+
+const cleanShare = (titles) => (Array.isArray(titles) ? titles : []).slice(0, MAX_SHARE).map((e) => ({
+  title: text(e?.title, 200), artist: text(e?.artist, 200), plays: count(e?.plays),
+}));
+const cleanList = (entries) => (Array.isArray(entries) ? entries : []).slice(0, MAX_LIST).map((e) => ({
+  key: text(e?.key, 400),
+  title: text(e?.title, 200),
+  artist: text(e?.artist, 200),
+  owners: (Array.isArray(e?.owners) ? e.owners : []).slice(0, MAX_MEMBERS).map((o) => text(o, 8)),
+  owner: text(e?.owner, 8),
+  part: text(e?.part, 20),
+}));
 
 const generateCode = (taken) => {
   for (let attempt = 0; attempt < 50; attempt++) {
@@ -95,10 +115,55 @@ export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now } = {}) 
     for (const client of [room.host, ...room.guests.values()]) send(client, { t: 'members', members });
   };
 
+  const everyone = (room) => [room.host, ...room.guests.values()];
+  // Qui diffuse : l'hôte d'une Listening Party, le propriétaire du titre dans un Terrain d'Entente.
+  const djOf = (room) => (room.entente ? room.dj : room.host);
+  const setDj = (room, member) => {
+    if (room.dj === member) return;
+    room.dj = member;
+    room.track = null;
+    room.playback = null;
+    room.votes.clear();
+    for (const m of everyone(room)) send(m, { t: 'dj', id: member.id });
+  };
+  const countVotes = (room) => {
+    const present = everyone(room).length;
+    const needed = Math.floor(present / 2) + 1;
+    for (const m of everyone(room)) send(m, { t: 'skipVotes', votes: room.votes.size, needed });
+    if (present >= 2 && room.votes.size >= needed) {
+      room.votes.clear();
+      for (const m of everyone(room)) send(m, { t: 'skipped' });
+    }
+  };
+  const endRoom = (room) => {
+    rooms.delete(room.code);
+    for (const member of everyone(room)) {
+      if (member.room !== room) continue;
+      member.room = null;
+      send(member, { t: 'ended' });
+    }
+  };
+  const leaveEntente = (client, room) => {
+    const wasCreator = room.host === client;
+    if (wasCreator) {
+      // Le coordinateur part : un autre reprend s'il reste au moins deux personnes.
+      if (room.guests.size < 2) return endRoom(room);
+      const [next] = room.guests.values();
+      room.guests.delete(next.id);
+      room.host = next;
+    } else if (!room.guests.delete(client.id)) return;
+    room.accepted.delete(client.id);
+    room.votes.delete(client.id);
+    broadcastMembers(room);
+    if (room.dj === client) setDj(room, room.host);
+    if (room.votes.size) countVotes(room);
+  };
+
   const leave = (client) => {
     const room = client.room;
     if (!room) return;
     client.room = null;
+    if (room.entente) return leaveEntente(client, room);
     if (room.host === client) {
       rooms.delete(room.code);
       for (const guest of room.guests.values()) {
@@ -125,9 +190,10 @@ export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now } = {}) 
       client.name = cleanName(message.name, 'Hôte');
       const password = text(message.password, MAX_PASSWORD);
       const room = { code, host: client, guests: new Map(), seq: 0, password: password ? digest(password) : null, track: null, playback: null, chat: [], chatSeq: 0 };
+      if (message.mode === 'entente') Object.assign(room, { entente: true, dj: client, list: null, accepted: new Set(), votes: new Set() });
       rooms.set(code, room);
       client.room = room;
-      return send(client, { t: 'created', code, id: client.id, members: membersOf(room) });
+      return send(client, { t: 'created', code, id: client.id, members: membersOf(room), ...(room.entente && { mode: 'entente', dj: client.id }) });
     }
 
     if (message.t === 'join') {
@@ -140,7 +206,8 @@ export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now } = {}) 
       };
       if (!isValidCode(code)) return fail('bad_code');
       const room = rooms.get(code);
-      if (!room) return fail('not_found');
+      // Une application ne rejoint que le genre de session qu'elle a demandé.
+      if (!room || Boolean(room.entente) !== (message.mode === 'entente')) return fail('not_found');
       if (room.password) {
         const given = digest(text(message.password, MAX_PASSWORD));
         if (!timingSafeEqual(given, room.password)) return fail('wrong_password');
@@ -149,12 +216,16 @@ export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now } = {}) 
       client.name = cleanName(message.name, 'Invité');
       room.guests.set(client.id, client);
       client.room = room;
-      send(client, { t: 'joined', code, id: client.id, members: membersOf(room) });
+      send(client, { t: 'joined', code, id: client.id, members: membersOf(room), ...(room.entente && { mode: 'entente', dj: room.dj.id }) });
       broadcastMembers(room);
       // Un nouvel arrivant voit tout de suite le morceau en cours, sans attendre le prochain changement.
       if (room.track) send(client, room.track);
       if (room.playback) send(client, room.playback);
       for (const line of room.chat) send(client, line);
+      if (room.entente) {
+        if (room.list) send(client, room.list);
+        send(client, { t: 'accepted', ids: [...room.accepted] });
+      }
       return;
     }
 
@@ -175,9 +246,33 @@ export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now } = {}) 
       return;
     }
 
+    if (['share', 'accept', 'list', 'handoff', 'skip'].includes(message.t)) {
+      const room = client.room;
+      if (!room?.entente) return send(client, { t: 'error', reason: 'bad_request' });
+      if (message.t === 'share') {
+        // Transmis au seul coordinateur, jamais gardé par le relais.
+        if (room.host !== client) send(room.host, { t: 'share', from: client.id, name: client.name, titles: cleanShare(message.titles) });
+      } else if (message.t === 'accept') {
+        room.accepted.add(client.id);
+        for (const m of everyone(room)) send(m, { t: 'accepted', ids: [...room.accepted] });
+      } else if (message.t === 'list') {
+        if (room.host !== client) return;
+        room.list = { t: 'list', entries: cleanList(message.entries) };
+        for (const m of everyone(room)) send(m, room.list);
+      } else if (message.t === 'handoff') {
+        if (room.host !== client && room.dj !== client) return;
+        const next = everyone(room).find((m) => m.id === message.to);
+        if (next) setDj(room, next);
+      } else {
+        room.votes.add(client.id);
+        countVotes(room);
+      }
+      return;
+    }
+
     if (message.t === 'track' || message.t === 'playback') {
       const room = client.room;
-      if (!room || room.host !== client) return; // seul l'hôte décide de ce qui est joué
+      if (!room || djOf(room) !== client) return; // seul le diffuseur décide de ce qui est joué
       if (message.t === 'playback') {
         const at = performance.now();
         if (at - client.lastPlaybackAt < MIN_PLAYBACK_GAP_MS) return; // un hôte qui inonde est ignoré
@@ -185,8 +280,8 @@ export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now } = {}) 
       }
       const forwarded = message.t === 'track' ? cleanTrack(message) : cleanPlayback(message);
       forwarded.s = now();
-      if (message.t === 'track') { room.track = forwarded; room.playback = null; } else room.playback = forwarded;
-      for (const guest of room.guests.values()) send(guest, forwarded);
+      if (message.t === 'track') { room.track = forwarded; room.playback = null; room.votes?.clear(); } else room.playback = forwarded;
+      for (const member of everyone(room)) if (member !== client) send(member, forwarded);
       return;
     }
 
@@ -195,13 +290,13 @@ export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now } = {}) 
 
   const onBinary = (client, data) => {
     const room = client.room;
-    if (!room || room.host !== client || room.guests.size === 0) return; // seul l'hôte émet du son
+    if (!room || djOf(room) !== client || room.guests.size === 0) return; // seul le diffuseur émet du son
     const header = Buffer.alloc(HEADER_BYTES);
     header.writeBigUInt64BE(BigInt(now()), 0);
     header.writeUInt32BE(room.seq++ >>> 0, 8);
     const packet = Buffer.concat([header, data]);
-    for (const guest of room.guests.values()) {
-      if (guest.ws.readyState !== 1) continue;
+    for (const guest of everyone(room)) {
+      if (guest === client || guest.ws.readyState !== 1) continue;
       if (guest.ws.bufferedAmount > MAX_QUEUED_BYTES) continue;
       guest.ws.send(packet, { binary: true });
     }

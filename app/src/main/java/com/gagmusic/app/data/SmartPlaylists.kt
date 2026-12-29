@@ -1,5 +1,6 @@
 package com.gagmusic.app.data
 
+import java.time.temporal.ChronoUnit
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -30,42 +31,42 @@ data class SmartSpec(val recipe: SmartRecipe, val params: SmartParams = SmartPar
 enum class SmartRecipe(val title: String, val summary: String, val implemented: Boolean) {
     SIGNATURE_NOVA(
         "Signature Nova",
-        "30 titres maximum : 10 favoris, 10 souvent écoutés, 10 moins explorés d’artistes familiers. Écoutes récentes sur 30 jours, jamais le même fichier deux fois.",
+        "Votre son du moment, 30 titres au maximum : vos piliers des 30 derniers jours, vos titres en montée et des découvertes chez les mêmes artistes. Renouvelé tous les 10 jours.",
         true,
     ),
     DIAMANTS_CACHES(
         "Diamants Cachés",
-        "Chez vos 15 artistes les plus écoutés sur 30 jours : leurs titres les moins écoutés, les jamais lancés compris. 50 titres au maximum, recalculés à chaque ouverture.",
+        "Chez vos 15 artistes les plus écoutés sur 45 jours : 2 titres par artiste, jamais joués ou presque. Renouvelés tous les 10 jours.",
         true,
     ),
     COUP_DE_FOUDRE(
         "Coup de Foudre",
-        "Les titres que vous avez réécoutés au moins 10 fois dans les 48 heures qui ont suivi leur première écoute, les plus réécoutés d’abord. 50 au maximum.",
+        "Les titres écoutés au moins 10 fois en 56 heures, les plus écoutés d’abord. 30 au maximum, dès que 10 titres y sont.",
         true,
     ),
     RETOUR_DE_FLAMME(
         "Retour de Flamme",
-        "Au moins 5 écoutes il y a 1 à 3 mois, et plus rien depuis 14 jours.",
+        "Vos anciennes passions : 20 écoutes en 15 jours, puis 15 jours de silence. Un titre sort après 10 réécoutes en 15 jours.",
         true,
     ),
     RENDEZ_VOUS(
         "Rendez-Vous",
-        "Le rendez-vous du moment : quatre créneaux de 6 heures, et les titres qui reviennent dans celui-ci au moins un jour sur trois, sur 30 jours. 25 au maximum.",
+        "Vos habitudes du moment (matin, après-midi, soir ou nuit) : les titres écoutés au moins 10 jours sur 30 à ce moment-là. 25 au maximum.",
         true,
     ),
     HORS_DES_RADARS(
         "Hors des Radars",
-        "Jusqu’à 10 artistes parmi les moins écoutés sur 30 jours, 3 titres maximum par artiste. Seuls les artistes déjà écoutés au moins une fois, puis délaissés, entrent ; à égalité, tous les ex æquo sont gardés.",
+        "Jusqu’à 10 artistes aimés puis pas écoutés depuis 30 jours, 3 titres chacun. Un artiste sort après 10 écoutes en une journée ou 40 sur 30 jours.",
         true,
     ),
     CONSTELLATION(
         "Constellation",
-        "Un enchaînement de feats : chaque titre relie deux artistes, et le suivant part de celui qu’on vient de découvrir. Un feat à trois ouvre plusieurs chemins. 100 titres au maximum.",
+        "Un voyage de feat en feat depuis l’un de vos artistes du moment. 30 titres au maximum, nouveau départ tous les 10 jours.",
         true,
     ),
     BACKSTAGE_PASS(
         "Backstage Pass",
-        "Les versions live, acoustiques et remixes que les métadonnées déclarent.",
+        "Les versions live, acoustiques, remixes et démos, d’abord celles des artistes que vous écoutez. 30 au maximum, 3 par artiste.",
         true,
     ),
     TERRAIN_D_ENTENTE(
@@ -75,7 +76,7 @@ enum class SmartRecipe(val title: String, val summary: String, val implemented: 
     ),
     TRIPTYQUE(
         "Triptyque",
-        "Pour chaque artiste : un titre apprécié, un discret, un jamais joué. Seuls les trios complets sont gardés.",
+        "Hier, aujourd’hui, demain : une passion délaissée, le titre du moment et une découverte du même artiste.",
         true,
     ),
     /**
@@ -105,6 +106,344 @@ enum class SmartRecipe(val title: String, val summary: String, val implemented: 
     }
 }
 
+/** Backstage Pass: its opening, its size, its artist cap and its calendar. */
+const val BACKSTAGE_OPENING = 8
+const val BACKSTAGE_SIZE = 30
+const val BACKSTAGE_PER_ARTIST = 3
+const val BACKSTAGE_PERIOD = 10L
+
+/** "live" only counts where it names a version: "Live and Let Die" is not a concert. */
+private val VERSION_MARK = Regex(
+    "(?i)([(\\[][^)\\]]*\\blive\\b|\\s[-–—]\\s*live\\b|\\blive (at|from|in|au|à)\\b|" +
+        "\\bacoustic\\b|\\bacoustique\\b|\\bunplugged\\b|remix|\\bdemo\\b|\\bin concert\\b)",
+)
+private val VERSION_SUFFIX = Regex("\\s*([(\\[].*|\\s[-–—]\\s.*)$")
+
+fun isOtherVersion(track: Track): Boolean =
+    VERSION_MARK.containsMatchIn(track.title) || VERSION_MARK.containsMatchIn(track.album)
+
+/** The other versions, favourite artists first, rotating from one 10-day period to the next. */
+fun backstage(
+    tracks: List<Track>,
+    events: List<ListenEvent>,
+    today: LocalDate,
+    zone: ZoneId,
+    choices: CatalogChoices,
+): List<Track> {
+    val versions = tracks.filter { isOtherVersion(it) }
+    if (versions.isEmpty()) return emptyList()
+    fun ago(event: ListenEvent) =
+        ChronoUnit.DAYS.between(Instant.ofEpochMilli(event.at).atZone(zone).toLocalDate(), today)
+    val oldest = events.maxOfOrNull { ago(it) } ?: 0L
+    val offset = if (oldest < BACKSTAGE_PERIOD) -1L else oldest % BACKSTAGE_PERIOD
+    val plays = events.filter { ago(it) > offset }.groupingBy { it.trackId }.eachCount()
+
+    fun artist(track: Track) =
+        Constellation.peopleOf(track, choices).firstOrNull()?.artistNameKey() ?: track.artistKey
+    fun song(track: Track) = artist(track) + "|" + track.title.replace(VERSION_SUFFIX, "").normalized()
+    val byArtist = mutableMapOf<String, Int>()
+    val bySong = mutableMapOf<String, Int>()
+    for (track in tracks) {
+        val count = plays[track.id] ?: 0
+        byArtist[artist(track)] = (byArtist[artist(track)] ?: 0) + count
+        bySong[song(track)] = (bySong[song(track)] ?: 0) + count
+    }
+    val period = oldest / BACKSTAGE_PERIOD
+    val queues = versions.groupBy { artist(it) }.entries
+        .sortedWith(compareByDescending<Map.Entry<String, List<Track>>> { byArtist[it.key] ?: 0 }.thenBy { it.key })
+        .map { entry ->
+            val sorted = entry.value.sortedWith(
+                compareByDescending<Track> { bySong[song(it)] ?: 0 }.thenBy { it.title.normalized() }.thenBy { it.id },
+            )
+            val shift = ((period * BACKSTAGE_PER_ARTIST) % sorted.size).toInt()
+            (sorted.drop(shift) + sorted.take(shift)).take(BACKSTAGE_PER_ARTIST)
+        }
+    // One title of each artist, then the second ones, then the third.
+    return (0 until BACKSTAGE_PER_ARTIST)
+        .flatMap { round -> queues.mapNotNull { it.getOrNull(round) } }
+        .take(BACKSTAGE_SIZE)
+}
+
+/** Constellation: the titles that open its card, its size, its departures and its calendar. */
+const val VOYAGE_OPENING = 8
+const val VOYAGE_SIZE = 30
+const val VOYAGE_STARTS = 5
+const val VOYAGE_PERIOD = 10L
+
+/** Depth first from one artist: each feat must bring somebody new, then the branches are walked. */
+private fun walkFrom(start: String, bridges: List<Constellation.Bridge>): List<Track> {
+    val heard = mutableSetOf(start)
+    val path = mutableListOf<Track>()
+    fun visit(name: String) {
+        for (bridge in bridges) {
+            if (path.size >= VOYAGE_SIZE) return
+            if (name !in bridge.names) continue
+            val fresh = bridge.names.filter { it !in heard }
+            if (fresh.isEmpty()) continue
+            heard.addAll(fresh)
+            path.add(bridge.track)
+            fresh.forEach { visit(it) }
+        }
+    }
+    visit(start)
+    return path
+}
+
+/**
+ * One voyage, from one of the most played artists of the current 10-day period.
+ * Without a favourite that leads far enough, it is the longest chain of the library.
+ */
+fun constellationVoyage(
+    tracks: List<Track>,
+    events: List<ListenEvent>,
+    today: LocalDate,
+    zone: ZoneId,
+    choices: CatalogChoices,
+): List<Track> {
+    val bridges = Constellation.bridges(tracks, choices)
+    if (bridges.isEmpty()) return emptyList()
+    fun ago(event: ListenEvent) =
+        ChronoUnit.DAYS.between(Instant.ofEpochMilli(event.at).atZone(zone).toLocalDate(), today)
+    val oldest = events.maxOfOrNull { ago(it) } ?: 0L
+    // Listens are read as of the day the period opened, so the voyage holds still.
+    // Before the first period ends, everything heard so far counts, today included.
+    val offset = if (oldest < VOYAGE_PERIOD) -1L else oldest % VOYAGE_PERIOD
+    val byId = tracks.associateBy { it.id }
+    val plays = mutableMapOf<String, Int>()
+    for (event in events) {
+        if (ago(event) - offset !in 1L..30L) continue
+        val track = byId[event.trackId] ?: continue
+        Constellation.peopleOf(track, choices).distinct().forEach { plays[it] = (plays[it] ?: 0) + 1 }
+    }
+    val linked = bridges.flatMap { it.names }.toSet()
+    val ordered = bridges.sortedWith(compareBy<Constellation.Bridge> { it.track.title.normalized() }.thenBy { it.track.id })
+    val voyages = plays.entries.filter { it.key in linked }
+        .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+        .take(VOYAGE_STARTS)
+        .map { walkFrom(it.key, ordered) }
+        .filter { it.size >= VOYAGE_OPENING }
+    if (voyages.isEmpty()) return Constellation.chains(bridges).first().tracks.take(VOYAGE_SIZE)
+    return voyages[((oldest / VOYAGE_PERIOD) % voyages.size).toInt()]
+}
+
+/** Hors des Radars: what makes an artist known, forgotten, then found again. */
+const val RADAR_KNOWN = 10
+const val RADAR_SILENCE = 30L
+const val RADAR_DAY_RETURN = 10
+const val RADAR_MONTH_RETURN = 40
+const val RADAR_OPENING = 3
+
+/** Listens the artist had before it was lost, or null while it is not forgotten. [days] sorted, today 0. */
+private fun forgottenWeight(days: List<Long>): Int? {
+    var inside = false
+    var weight = 0
+    val month = ArrayDeque<Long>()
+    var sameDay = 0
+    for ((index, day) in days.withIndex()) {
+        if (!inside && index >= RADAR_KNOWN && day - days[index - 1] >= RADAR_SILENCE) {
+            inside = true
+            weight = index
+            month.clear()
+            sameDay = 0
+        }
+        if (inside) {
+            sameDay = if (month.lastOrNull() == day) sameDay + 1 else 1
+            month.addLast(day)
+            while (day - month.first() >= RADAR_SILENCE) month.removeFirst()
+            if (sameDay >= RADAR_DAY_RETURN || month.size >= RADAR_MONTH_RETURN) inside = false
+        }
+    }
+    if (!inside && days.size >= RADAR_KNOWN && -days.last() >= RADAR_SILENCE) {
+        inside = true
+        weight = days.size
+    }
+    return if (inside) weight else null
+}
+
+/** The three most played titles of each forgotten artist, the most loved artist first. */
+fun forgottenArtists(
+    tracks: List<Track>,
+    events: List<ListenEvent>,
+    today: LocalDate,
+    zone: ZoneId,
+    choices: CatalogChoices,
+): List<List<Track>> {
+    val days = events.groupBy({ it.trackId }, {
+        -ChronoUnit.DAYS.between(Instant.ofEpochMilli(it.at).atZone(zone).toLocalDate(), today)
+    })
+    return tracks
+        .groupBy { Constellation.peopleOf(it, choices).firstOrNull()?.artistNameKey() ?: it.artistKey }
+        .filterKeys { it.isNotBlank() && it !in NOT_A_PERSON }
+        .mapNotNull { (name, titles) ->
+            val weight = forgottenWeight(titles.flatMap { days[it.id].orEmpty() }.sorted()) ?: return@mapNotNull null
+            val best = titles.sortedWith(
+                compareByDescending<Track> { days[it.id]?.size ?: 0 }.thenBy { it.title.normalized() },
+            ).take(HORS_DES_RADARS_TITLES)
+            Triple(name, weight, best)
+        }
+        .sortedWith(compareByDescending<Triple<String, Int, List<Track>>> { it.second }.thenBy { it.first })
+        .map { it.third }
+}
+
+/** The four moments of a day, and the titles each needs before its card opens. */
+enum class Moment(val label: String, val from: Int, val until: Int, val opening: Int) {
+    MATIN("Matin", 5, 12, 5),
+    APRES_MIDI("Après-midi", 12, 18, 8),
+    SOIR("Soir", 18, 23, 8),
+    NUIT("Nuit", 23, 5, 5),
+}
+
+fun momentOf(hour: Int): Moment = when (hour) {
+    in 5..11 -> Moment.MATIN
+    in 12..17 -> Moment.APRES_MIDI
+    in 18..22 -> Moment.SOIR
+    else -> Moment.NUIT
+}
+
+/** Rendez-Vous: days of presence asked over thirty, titles per artist, size of the list. */
+const val RENDEZ_REQUIRED = 10
+const val RENDEZ_PER_ARTIST = 2
+const val RENDEZ_SIZE = 25
+
+/** The titles that keep their appointment at this moment, the most faithful first. */
+fun rendezVous(
+    tracks: List<Track>,
+    events: List<ListenEvent>,
+    today: LocalDate,
+    moment: Moment,
+    choices: CatalogChoices,
+): List<Track> {
+    val days = mutableMapOf<String, MutableSet<LocalDate>>()
+    val last = mutableMapOf<String, Long>()
+    for (event in events) {
+        if (momentOf(event.localHour) != moment) continue
+        val date = LocalDate.parse(event.localDate)
+        // A night that runs past midnight is still the night of the day before.
+        val day = if (event.localHour < Moment.NUIT.until) date.minusDays(1) else date
+        if (ChronoUnit.DAYS.between(day, today) !in 0L..29L) continue
+        days.getOrPut(event.trackId) { mutableSetOf() }.add(day)
+        last[event.trackId] = maxOf(last[event.trackId] ?: 0L, event.at)
+    }
+    val perArtist = mutableMapOf<String, Int>()
+    return tracks.filter { (days[it.id]?.size ?: 0) >= RENDEZ_REQUIRED }
+        .sortedWith(
+            compareByDescending<Track> { days.getValue(it.id).size }
+                .thenByDescending { last.getValue(it.id) }
+                .thenBy { it.id },
+        )
+        .filter { track ->
+            val artist = Constellation.peopleOf(track, choices).firstOrNull()?.artistNameKey() ?: track.artistKey
+            val used = perArtist[artist] ?: 0
+            perArtist[artist] = used + 1
+            used < RENDEZ_PER_ARTIST
+        }
+        .take(RENDEZ_SIZE)
+}
+
+/** Retour de Flamme: a passion, a silence, a return, and the size of the list. */
+const val FLAME_PASSION = 20
+const val FLAME_RETURN = 10
+const val FLAME_DAYS = 15L
+const val FLAME_OPENING = 8
+const val FLAME_PER_ARTIST = 2
+const val FLAME_SIZE = 30
+
+/** The titles of Retour de Flamme today, and whether its card is open. */
+data class FlameState(val tracks: List<Track>, val open: Boolean)
+
+/** One stay of a title in the list: [enter] included, [exit] excluded. Today is day 0. */
+private data class Flame(val track: Track, val artist: String, val enter: Long, val exit: Long,
+                         val strength: Int, val silentSince: Long)
+
+private fun flames(track: Track, artist: String, days: List<Long>): List<Flame> {
+    val stays = mutableListOf<Flame>()
+    val returns = ArrayDeque<Long>()
+    var start = 0
+    var strength = 0
+    var silentSince = 0L
+    var enter: Long? = null
+    for ((index, day) in days.withIndex()) {
+        if (enter == null && strength > 0 && day - days[index - 1] >= FLAME_DAYS) {
+            silentSince = days[index - 1]
+            enter = silentSince + FLAME_DAYS
+            returns.clear()
+        }
+        val since = enter
+        if (since != null) {
+            returns.addLast(day)
+            while (day - returns.first() >= FLAME_DAYS) returns.removeFirst()
+            if (returns.size >= FLAME_RETURN) {
+                stays.add(Flame(track, artist, since, day, strength, silentSince))
+                enter = null
+                strength = 0
+                start = index + 1
+            }
+        } else {
+            while (day - days[start] >= FLAME_DAYS) start++
+            val count = index - start + 1
+            if (count >= FLAME_PASSION) strength = maxOf(strength, count)
+        }
+    }
+    if (enter == null && strength > 0 && -days.last() >= FLAME_DAYS) {
+        silentSince = days.last()
+        enter = silentSince + FLAME_DAYS
+    }
+    enter?.let { stays.add(Flame(track, artist, it, Long.MAX_VALUE, strength, silentSince)) }
+    return stays
+}
+
+/**
+ * The card opens once [FLAME_OPENING] titles are in, and stays open while one is left.
+ * The whole past is replayed from the listens, so nothing has to be stored.
+ */
+fun flameState(
+    tracks: List<Track>,
+    events: List<ListenEvent>,
+    today: LocalDate,
+    zone: ZoneId,
+    choices: CatalogChoices,
+): FlameState {
+    val days = events.groupBy({ it.trackId }, {
+        -ChronoUnit.DAYS.between(Instant.ofEpochMilli(it.at).atZone(zone).toLocalDate(), today)
+    })
+    val stays = tracks.flatMap { track ->
+        val played = days[track.id]?.sorted() ?: return@flatMap emptyList()
+        val artist = Constellation.peopleOf(track, choices).firstOrNull()?.artistNameKey() ?: track.artistKey
+        flames(track, artist, played)
+    }
+    fun inside(day: Long) = stays.filter { it.enter <= day && day < it.exit }
+    var open = false
+    for (day in stays.flatMap { listOf(it.enter, it.exit) }.filter { it <= 0 }.distinct().sorted()) {
+        val count = inside(day).groupingBy { it.artist }.eachCount().values.fold(0) { total, n -> total + minOf(n, FLAME_PER_ARTIST) }
+        if (count >= FLAME_OPENING) open = true
+        if (count == 0) open = false
+    }
+    val perArtist = mutableMapOf<String, Int>()
+    val now = inside(0)
+        .sortedWith(compareByDescending<Flame> { it.strength }.thenBy { it.silentSince }.thenBy { it.track.id })
+        .filter { flame ->
+            val used = perArtist[flame.artist] ?: 0
+            perArtist[flame.artist] = used + 1
+            used < FLAME_PER_ARTIST
+        }
+    return FlameState(now.map { it.track }, open)
+}
+
+/** Diamants Cachés: its artists, its titles and its calendar. */
+const val DIAMONDS_ARTISTS = 15
+const val DIAMONDS_PER_ARTIST = 2
+const val DIAMONDS_MAX_PLAYS = 2
+const val DIAMONDS_PERIOD = 10L
+
+/** Signature Nova: its size, its three groups, its artist cap and its calendar. */
+const val SIGNATURE_SIZE = 30
+const val SIGNATURE_PILLARS = 15
+const val SIGNATURE_RISING = 9
+const val SIGNATURE_DOORS = 6
+const val SIGNATURE_PER_ARTIST = 3
+const val SIGNATURE_DAYS = 15L
+const val SIGNATURE_PERIOD = 10L
+
 /** Artists Hors des Radars keeps, and titles taken from each of them. */
 const val HORS_DES_RADARS_ARTISTS = 10
 const val HORS_DES_RADARS_TITLES = 3
@@ -114,7 +453,7 @@ const val CONSTELLATION_TITLES = 100
  * Credits that name a collection, not a person: a "Various Artists" bridge would connect the
  * whole library to itself and make every constellation meaningless.
  */
-private val NOT_A_PERSON = setOf("artistes divers", "various artists", "artiste inconnu", "unknown artist")
+internal val NOT_A_PERSON = setOf("artistes divers", "various artists", "artiste inconnu", "unknown artist")
 
 /** Everything a recipe needs, gathered once. */
 data class SmartLibrary(
@@ -374,6 +713,137 @@ object SmartPlaylists {
     private fun historyOf(library: SmartLibrary): Map<String, List<Long>> =
         library.events.groupBy { it.trackId }.mapValues { (_, events) -> events.map { it.at } }
 
+    /**
+     * Diamants Cachés: two quiet titles from each of the 15 favourite artists.
+     *
+     * Favourites are read over 45 days, the last 30 counting double. As for Signature Nova,
+     * the list is read as of the start of the current 10-day period.
+     */
+    private fun hiddenGems(all: List<Track>, library: SmartLibrary): List<Track> {
+        fun ago(event: ListenEvent) = library.today.daysBefore(event.at, library.zone)
+        val oldest = library.events.maxOfOrNull { ago(it) } ?: return emptyList()
+        // The day of the first listen is day 1.
+        val opening = DIAMONDS_DAYS - 1L
+        if (oldest < opening) return emptyList()
+        val period = (oldest - opening) / DIAMONDS_PERIOD
+        val offset = (oldest - opening) % DIAMONDS_PERIOD
+        val ages = library.events.groupBy({ it.trackId }, { ago(it) - offset })
+            .mapValues { (_, days) -> days.filter { it >= 1 } }
+
+        fun artist(track: Track) =
+            Constellation.peopleOf(track, library.choices).firstOrNull()?.artistNameKey() ?: track.artistKey
+        val byArtist = all.groupBy { artist(it) }.filterKeys { it.isNotBlank() && it !in NOT_A_PERSON }
+        val scores = byArtist.mapValues { (_, tracks) ->
+            var score = 0
+            for (track in tracks) {
+                val days = ages[track.id].orEmpty()
+                // A listen of the last 30 days is in both counts, so it weighs double.
+                score += days.count { it <= 45 } + days.count { it <= 30 }
+            }
+            score
+        }
+        val favourites = scores.filterValues { it > 0 }.entries
+            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+            .take(DIAMONDS_ARTISTS).map { it.key }
+
+        // Never played first, then once, then twice; each group rotates from period to period.
+        val picks = favourites.map { name ->
+            val quiet = byArtist.getValue(name).filter { ages[it.id].orEmpty().size <= DIAMONDS_MAX_PLAYS }
+                .sortedWith(compareBy<Track> { it.title.normalized() }.thenBy { it.id })
+                .groupBy { ages[it.id].orEmpty().size }.toSortedMap()
+            quiet.values.flatMap { group ->
+                val shift = ((period * DIAMONDS_PER_ARTIST) % group.size).toInt()
+                group.drop(shift) + group.take(shift)
+            }.take(DIAMONDS_PER_ARTIST)
+        }
+        // One title of each artist, then the second ones.
+        return (0 until DIAMONDS_PER_ARTIST).flatMap { round -> picks.mapNotNull { it.getOrNull(round) } }
+    }
+
+    /**
+     * Signature Nova: 15 pillars, 9 rising titles, 6 doors, three titles per artist.
+     *
+     * The list is read as of the start of the current 10-day period, so it holds still for
+     * the whole period. The first period opens 15 days after the first listen.
+     */
+    private fun signatureNova(all: List<Track>, library: SmartLibrary): List<Track> {
+        fun ago(event: ListenEvent) = library.today.daysBefore(event.at, library.zone)
+        val oldest = library.events.maxOfOrNull { ago(it) } ?: return emptyList()
+        // The day of the first listen is day 1.
+        val opening = SIGNATURE_DAYS - 1
+        if (oldest < opening) return emptyList()
+        val period = (oldest - opening) / SIGNATURE_PERIOD
+        // Days between today and the day this period opened.
+        val offset = (oldest - opening) % SIGNATURE_PERIOD
+        // Age of each listen seen from that day: 1 is the day before; later listens are ignored.
+        val ages = library.events.groupBy({ it.trackId }, { ago(it) - offset })
+            .mapValues { (_, days) -> days.filter { it >= 1 } }
+        fun count(track: Track, range: LongRange) = ages[track.id].orEmpty().count { it in range }
+        val baseDays = (minOf(30L, oldest - offset) - SIGNATURE_PERIOD).coerceAtLeast(1)
+
+        val recent = all.associate { it.id to count(it, 1L..SIGNATURE_PERIOD) }
+        val month = all.associate { it.id to count(it, 1L..30L) }
+        val ranked = all.filter { month.getValue(it.id) > 0 }
+            .sortedByDescending { month.getValue(it.id) + recent.getValue(it.id) }
+        val rise = ranked.associate { track ->
+            val before = month.getValue(track.id) - recent.getValue(track.id)
+            track.id to recent.getValue(track.id).toDouble() / SIGNATURE_PERIOD - before.toDouble() / baseDays
+        }
+        val rising = ranked.filter { recent.getValue(it.id) >= 2 && rise.getValue(it.id) > 0 }
+            .sortedByDescending { rise.getValue(it.id) }
+
+        // A feat counts for its first credited artist.
+        fun artist(track: Track) =
+            Constellation.peopleOf(track, library.choices).firstOrNull()?.artistNameKey() ?: track.artistKey
+        val rank = ranked.map { artist(it) }.distinct().withIndex().associate { it.value to it.index }
+        val unexplored = all.filter { artist(it) in rank && ages[it.id].orEmpty().size <= 1 }
+            .sortedWith(compareBy({ ages[it.id].orEmpty().size }, { rank.getValue(artist(it)) }, { it.id }))
+        // Rotated at each period so the same doors are not offered twice in a row.
+        val shift = if (unexplored.isEmpty()) 0 else ((period * SIGNATURE_DOORS) % unexplored.size).toInt()
+        val doorPool = unexplored.drop(shift) + unexplored.take(shift)
+
+        val taken = mutableSetOf<String>()
+        val perArtist = mutableMapOf<String, Int>()
+        fun pick(pool: List<Track>, wanted: Int, cap: Int): List<Track> {
+            val out = mutableListOf<Track>()
+            for (track in pool) {
+                if (out.size >= wanted) break
+                val who = artist(track)
+                if (track.id in taken || (perArtist[who] ?: 0) >= cap) continue
+                taken.add(track.id)
+                perArtist[who] = (perArtist[who] ?: 0) + 1
+                out.add(track)
+            }
+            return out
+        }
+
+        val pillars = pick(ranked, SIGNATURE_PILLARS, SIGNATURE_PER_ARTIST).toMutableList()
+        val climbers = pick(rising, SIGNATURE_RISING, SIGNATURE_PER_ARTIST)
+        val doors = pick(doorPool, SIGNATURE_DOORS, SIGNATURE_PER_ARTIST)
+        // Missing places go to more pillars; the artist cap only loosens when nothing else fits.
+        val rest = ranked + doorPool
+        var cap = SIGNATURE_PER_ARTIST
+        while (taken.size < SIGNATURE_SIZE) {
+            pillars += pick(rest, SIGNATURE_SIZE - taken.size, cap)
+            if (rest.all { it.id in taken }) break
+            cap++
+        }
+
+        // Five pillars, three climbers, two doors in every ten; then keep one artist apart.
+        val queues = listOf(pillars, climbers, doors).map { ArrayDeque(it) }
+        val mixed = mutableListOf<Track>()
+        while (queues.any { it.isNotEmpty() }) {
+            for (slot in intArrayOf(0, 1, 0, 2, 0, 1, 0, 2, 0, 1)) queues[slot].removeFirstOrNull()?.let(mixed::add)
+        }
+        val ordered = mutableListOf<Track>()
+        while (mixed.isNotEmpty()) {
+            val last = ordered.lastOrNull()?.let { artist(it) }
+            val next = mixed.indexOfFirst { artist(it) != last }.coerceAtLeast(0)
+            ordered.add(mixed.removeAt(next))
+        }
+        return ordered
+    }
+
     fun compute(spec: SmartSpec, library: SmartLibrary): SmartResult {
         // Enforced here as well as in the caller: no recipe can surface a hidden file.
         val all = playableTracks(library.tracks, library.hidden)
@@ -387,168 +857,66 @@ object SmartPlaylists {
 
         return when (spec.recipe) {
             SmartRecipe.SIGNATURE_NOVA -> {
-                val familiar = all.filter { track ->
-                    history[track.id].orEmpty().any { library.today.daysBefore(it, library.zone) in 0..30 }
-                }.groupingBy { it.artistKey }.eachCount().entries
-                    .sortedByDescending { it.value }.take(8).map { it.key }.toSet()
-                val favourites = all.filter { it.id in library.favourites }
-                val known = all.filter { it.artistKey in familiar }.sortedByDescending { plays[it.id] ?: 0 }
-                val least = known.sortedBy { plays[it.id] ?: 0 }
-                val result = unique(favourites, known, least)
-                SmartResult(spec.recipe, result.cap(),
-                    "${favourites.size} favori(s), ${known.size} souvent écouté(s), ${least.size} moins exploré(s).")
+                val result = signatureNova(all, library)
+                SmartResult(spec.recipe, result.cap(), "Votre son du moment, renouvelé tous les 10 jours.")
             }
 
             SmartRecipe.DIAMANTS_CACHES -> {
-                // The fifteen artists actually played over the last 30 days: a current taste,
-                // not a two-year-old ranking. Then their least played titles — a title never
-                // launched counts, and that is exactly what a hidden gem is.
-                val top = library.events.filter { library.today.daysBefore(it.at, library.zone) in 0..30 }
-                    .mapNotNull { event -> byId[event.trackId]?.artistKey }
-                    .filter { it.isNotBlank() }
-                    .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }
-                    .take(15).map { it.key }.toSet()
-                val result = all.filter { it.artistKey in top }
-                    // Least played first, then a fixed order so the same library always gives
-                    // the same list: an order that moves on its own would look like a bug.
-                    .sortedWith(compareBy<Track> { plays[it.id] ?: 0 }.thenBy { it.artistKey }.thenBy { it.title.normalized() })
-                SmartResult(spec.recipe, result.take(spec.params.limit ?: 50),
-                    if (top.isEmpty()) "Aucun artiste écouté sur 30 jours : cette recette n’a rien à interroger."
-                    else "${top.size} artiste(s) parmi les plus écoutés sur 30 jours · ${result.size} titre(s) à explorer.")
+                val result = hiddenGems(all, library)
+                SmartResult(spec.recipe, result.cap(),
+                    "Les titres discrets de vos artistes préférés, renouvelés tous les 10 jours.")
             }
 
             SmartRecipe.COUP_DE_FOUDRE -> {
-                // The burst, not the total: the ten listens that follow the first one, within
-                // forty-eight hours. A title played once a week for a year is a habit; a title
-                // played ten times in two days is what struck the listener.
-                val windowMs = 48L * 60 * 60 * 1000
-                val firstSeen = mutableMapOf<String, Long>()
-                val burst = mutableMapOf<String, Int>()
-                history.forEach { (id, times) ->
-                    val start = times.minOrNull() ?: return@forEach
-                    firstSeen[id] = start
-                    burst[id] = times.count { it - start in 0..windowMs }
-                }
-                val hits = all.mapNotNull { track -> burst[track.id]?.takeIf { it >= 10 }?.let { track to it } }
+                // The best 56 hours of each title, anywhere in the history.
+                val bursts = crushBursts(library.events)
+                val hits = all.filter { it.id in bursts }
                     .sortedWith(
-                        compareByDescending<Pair<Track, Int>> { it.second }
-                            .thenByDescending { firstSeen[it.first.id] ?: 0L },
+                        compareByDescending<Track> { bursts.getValue(it.id).listens }
+                            .thenByDescending { bursts.getValue(it.id).at }
+                            .thenBy { it.id },
                     )
-                    .map { it.first }
-                SmartResult(spec.recipe, hits.take(spec.params.limit ?: 50),
-                    if (hits.isEmpty()) "Aucun titre n’a encore été écouté dix fois dans les 48 h qui ont suivi sa découverte."
-                    else "${hits.size} titre(s) écouté(s) dix fois ou plus dans leurs 48 premières heures.")
+                val open = hits.size >= CRUSH_TITLES
+                SmartResult(spec.recipe, if (open) hits.take(spec.params.limit ?: CRUSH_SIZE) else emptyList(),
+                    if (open) "Vos titres les plus réécoutés en 56 heures."
+                    else "${hits.size} titre(s) sur $CRUSH_TITLES écouté(s) au moins $BURST_TARGET fois en 56 heures.")
             }
 
             SmartRecipe.RETOUR_DE_FLAMME -> {
-                val result = all.filter { track ->
-                    val times = history[track.id].orEmpty()
-                    times.count { library.today.daysBefore(it, library.zone) in 30..92 } >= 5 &&
-                        times.none { library.today.daysBefore(it, library.zone) <= 14 }
-                }
-                SmartResult(spec.recipe, result.cap())
+                val state = flameState(all, library.events, library.today, library.zone, library.choices)
+                SmartResult(spec.recipe, if (state.open) state.tracks.take(spec.params.limit ?: FLAME_SIZE) else emptyList(),
+                    if (state.open) "Vos anciennes passions à rallumer."
+                    else "${state.tracks.size} titre(s) sur $FLAME_OPENING.")
             }
 
             SmartRecipe.RENDEZ_VOUS -> {
-                // Four slots of six hours, on the phone's clock. What is looked for is fidelity,
-                // never volume: a title has to come back on one day out of three. Counting
-                // listens instead is what Coup de Foudre does — the two must not say the same.
-                val slot = library.localHour.coerceIn(0, 23) / 6
-                val from = slot * 6
-                val until = from + 6
-                // Days of data, capped at the thirty-day window: a library read on its first
-                // day cannot ask a title to come back ten times.
-                val oldest = library.events.maxOfOrNull { library.today.daysBefore(it.at, library.zone) } ?: -1L
-                val availableDays = (oldest + 1).coerceIn(0L, 30L)
-                val required = ((availableDays + 2) / 3).toInt().coerceAtLeast(1)
-                val days = mutableMapOf<String, MutableSet<String>>()
-                val playsThere = mutableMapOf<String, Int>()
-                library.events.forEach { event ->
-                    if (event.localHour !in from until until) return@forEach
-                    if (library.today.daysBefore(event.at, library.zone) !in 0..30) return@forEach
-                    if (byId[event.trackId] == null) return@forEach
-                    days.getOrPut(event.trackId) { mutableSetOf() }.add(event.localDate)
-                    playsThere[event.trackId] = (playsThere[event.trackId] ?: 0) + 1
-                }
-                val result = days.entries
-                    .filter { (_, seen) -> seen.size >= required }
-                    .sortedWith(
-                        compareByDescending<Map.Entry<String, MutableSet<String>>> { it.value.size }
-                            .thenByDescending { playsThere[it.key] ?: 0 },
-                    )
-                    .mapNotNull { (id, _) -> byId[id] }
-                SmartResult(spec.recipe, result.take(spec.params.limit ?: 25),
-                    "${from} h – ${until} h · au moins un jour sur trois" +
-                        if (availableDays > 0) " ($required jour(s) sur $availableDays)" else "")
+                val moment = momentOf(library.localHour)
+                val found = rendezVous(all, library.events, library.today, moment, library.choices)
+                val open = found.size >= moment.opening
+                SmartResult(spec.recipe, if (open) found.take(spec.params.limit ?: RENDEZ_SIZE) else emptyList(),
+                    "${moment.label} · ${moment.from} h – ${moment.until} h")
             }
 
             SmartRecipe.HORS_DES_RADARS -> {
-                // The thirty-day window, not the whole history: an artist heard twice a week
-                // two years ago is not a current habit. "Hors des radars" is a title you
-                // listened to and then lost sight of, so an artist never launched at all is
-                // not a forgotten one — it was never there — and stays out.
-                val recent = library.events.filter { library.today.daysBefore(it.at, library.zone) in 0..30 }
-                val playsRecent = recent.groupingBy { it.trackId }.eachCount()
-                val perArtist = all.filter { it.artistKey.isNotBlank() }.groupBy { it.artistKey }
-                val ranked = perArtist.entries
-                    // An artist is read here only if one of its titles was played once in the
-                    // window: that is the only way an artist can "fall off the radar".
-                    .filter { (_, tracks) -> tracks.any { (playsRecent[it.id] ?: 0) > 0 } }
-                    .map { (artist, tracks) -> artist to tracks.sumOf { playsRecent[it.id] ?: 0 } }
-                    .sortedWith(compareBy<Pair<String, Int>> { it.second }.thenBy { it.first })
-                val wanted = HORS_DES_RADARS_ARTISTS
-                // A tie at the tenth rank is kept whole rather than cut by library order: the
-                // card must not settle by chance what the recipe promised to report.
-                val frontier = ranked.take(wanted).lastOrNull()?.second
-                val chosen = if (frontier == null) emptyList()
-                else ranked.takeWhile { it.second < frontier } + ranked.filter { it.second == frontier }
-                val extra = (chosen.size - wanted).coerceAtLeast(0)
-                val result = chosen.flatMap { (artist, _) ->
-                    perArtist[artist].orEmpty()
-                        // Least played first, then a fixed order: the same library always
-                        // gives the same list, and a title never launched here is included.
-                        .sortedWith(compareBy<Track> { playsRecent[it.id] ?: 0 }.thenBy { it.title.normalized() })
-                        .take(HORS_DES_RADARS_TITLES)
-                }
-                SmartResult(spec.recipe, result,
-                    when {
-                        chosen.isEmpty() -> "Aucun artiste écouté sur 30 jours : elle a besoin d’un artiste à perdre de vue."
-                        else -> "${chosen.size} artiste(s) parmi les moins écoutés sur 30 jours · ${result.size} titre(s) à redécouvrir." +
-                            if (extra > 0) " Égalité au seuil : ${chosen.size} artistes gardés au lieu de $wanted, plutôt que de trancher." else ""
-                    })
+                val found = forgottenArtists(all, library.events, library.today, library.zone, library.choices)
+                val open = found.size >= RADAR_OPENING
+                val result = if (open) found.take(HORS_DES_RADARS_ARTISTS).flatten() else emptyList()
+                SmartResult(spec.recipe, result.cap(),
+                    if (open) "Des artistes que vous avez perdus de vue."
+                    else "${found.size} artiste(s) sur $RADAR_OPENING.")
             }
 
             SmartRecipe.CONSTELLATION -> {
-                // A bridge is a title that names TWO people at once. Listening to a solo track is
-                // not travelling: the chain only moves when the file itself credits somebody new.
-                val bridges = Constellation.bridges(all, library.choices)
-                val limit = spec.params.limit?.takeIf { it > 0 } ?: CONSTELLATION_TITLES
-                // Several constellations, longest first: a library is never one single network.
-                // Dozens of duos lead nowhere else, and a lone chain would throw all of them away.
-                val chains = Constellation.chains(bridges)
-                val result = mutableListOf<Track>()
-                for (chain in chains) {
-                    if (result.size >= limit) break
-                    // The cap is the listener's floor on a huge library, never a silent cut of
-                    // the walk: no chain is truncated in the middle, it is simply not started.
-                    result += chain.tracks.take(limit - result.size)
-                }
-                // Counted on what is actually played, not by adding the chains up: two chains can
-                // share nothing, but one artist is still one person on the card.
+                val result = constellationVoyage(all, library.events, library.today, library.zone, library.choices)
                 val artists = result.flatMap { Constellation.peopleOf(it, library.choices) }.distinct().size
-                SmartResult(spec.recipe, result.take(limit),
-                    when {
-                        bridges.isEmpty() -> "Aucun feat dans votre bibliothèque : elle relie des artistes, et un titre solo n’est pas un pont."
-                        else -> "${chains.size} constellation(s) · ${bridges.size} feat(s) · $artists artiste(s)"
-                    })
+                SmartResult(spec.recipe, result.cap(),
+                    if (result.isEmpty()) "Aucun feat dans votre bibliothèque : elle relie des artistes, et un titre solo n’est pas un pont."
+                    else "Votre constellation · ${result.size} feat(s) · $artists artiste(s)")
             }
 
             SmartRecipe.BACKSTAGE_PASS -> {
-                // "Identified reliably" means the tags say so. Nothing is guessed from audio, and
-                // no file is merged or renamed.
-                val marker = Regex("(?i)(\\blive\\b|\\bacoustic\\b|\\bacoustique\\b|remix|\\bdemo\\b|in concert)")
-                val result = all.filter { marker.containsMatchIn(it.title) || marker.containsMatchIn(it.album) }
-                SmartResult(spec.recipe, result.cap(), "${result.size} version(s) déclarée(s) par les métadonnées.")
+                val result = backstage(all, library.events, library.today, library.zone, library.choices)
+                SmartResult(spec.recipe, result.cap(), "Les autres versions de vos morceaux.")
             }
 
             SmartRecipe.TERRAIN_D_ENTENTE -> {
@@ -570,16 +938,9 @@ object SmartPlaylists {
             }
 
             SmartRecipe.TRIPTYQUE -> {
-                val groups = all.groupBy { it.artistKey }
-                val result = groups.flatMap { (_, tracks) ->
-                    val loved = tracks.firstOrNull { it.id in library.favourites }
-                    val rare = tracks.firstOrNull { (plays[it.id] ?: 0) in 1..2 }
-                    val never = tracks.firstOrNull { (plays[it.id] ?: 0) == 0 }
-                    if (loved != null && rare != null && never != null) listOf(loved, rare, never) else emptyList()
-                }
-                SmartResult(spec.recipe, result.cap(),
-                    if (result.isEmpty()) "Aucun trio complet : il faut, pour un même artiste, un favori, un titre écouté rarement et un jamais joué."
-                    else "${result.size / 3} trio(s) complet(s) sur ${groups.size} artiste(s).")
+                val found = triptychs(all, library.events, library.today, library.zone, library.choices)
+                SmartResult(spec.recipe, found.flatten().cap(),
+                    if (found.isEmpty()) "Aucun trio pour l’instant." else "${found.size} triptyque(s) : hier, aujourd’hui, demain.")
             }
 
             // A kept recipe whose method is not validated returns nothing and says why. It is

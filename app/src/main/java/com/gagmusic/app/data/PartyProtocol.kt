@@ -22,8 +22,8 @@ data class PlaybackInfo(val playing: Boolean, val positionMs: Long, val duration
 
 /** What the relay can tell the app. */
 sealed interface RelayMessage {
-    data class Created(val code: String, val selfId: String, val members: List<PartyMember>) : RelayMessage
-    data class Joined(val code: String, val selfId: String, val members: List<PartyMember>) : RelayMessage
+    data class Created(val code: String, val selfId: String, val members: List<PartyMember>, val dj: String = "") : RelayMessage
+    data class Joined(val code: String, val selfId: String, val members: List<PartyMember>, val dj: String = "") : RelayMessage
     data class Members(val members: List<PartyMember>) : RelayMessage
     object Ended : RelayMessage
     data class Pong(val clientTimeMs: Long, val serverTimeMs: Long) : RelayMessage
@@ -31,6 +31,7 @@ sealed interface RelayMessage {
     data class Playback(val serverTimeMs: Long, val info: PlaybackInfo) : RelayMessage
     data class Chat(val line: PartyChatLine) : RelayMessage
     data class Error(val reason: String) : RelayMessage
+    data class Entente(val message: EntenteMessage) : RelayMessage
 }
 
 /** A batch of AAC frames (about 100 ms) with the relay's clock at the moment the host's packet reached it. */
@@ -40,10 +41,10 @@ class AudioPacket(val serverTimeMs: Long, val sequence: Int, val frames: ByteArr
 object PartyProtocol {
     const val AUDIO_HEADER_BYTES = 12
 
-    fun create(name: String, password: String = ""): String =
-        JSONObject().put("t", "create").put("name", name).apply { if (password.isNotEmpty()) put("password", password) }.toString()
-    fun join(code: String, name: String, password: String = ""): String =
-        JSONObject().put("t", "join").put("code", code).put("name", name).apply { if (password.isNotEmpty()) put("password", password) }.toString()
+    fun create(name: String, password: String = "", mode: String? = null): String =
+        JSONObject().put("t", "create").put("name", name).apply { if (password.isNotEmpty()) put("password", password); if (mode != null) put("mode", mode) }.toString()
+    fun join(code: String, name: String, password: String = "", mode: String? = null): String =
+        JSONObject().put("t", "join").put("code", code).put("name", name).apply { if (password.isNotEmpty()) put("password", password); if (mode != null) put("mode", mode) }.toString()
     fun track(info: TrackInfo): String = JSONObject().put("t", "track").put("id", info.id).put("title", info.title).put("artist", info.artist)
         .put("durationMs", info.durationMs).put("cover", info.cover?.let { Base64.getEncoder().encodeToString(it) } ?: "")
         .put("lyrics", info.lyrics).put("timing", info.timing).toString()
@@ -56,8 +57,8 @@ object PartyProtocol {
     fun parse(text: String): RelayMessage? = try {
         val json = JSONObject(text)
         when (json.optString("t")) {
-            "created" -> RelayMessage.Created(json.getString("code"), json.getString("id"), members(json.getJSONArray("members")))
-            "joined" -> RelayMessage.Joined(json.getString("code"), json.getString("id"), members(json.getJSONArray("members")))
+            "created" -> RelayMessage.Created(json.getString("code"), json.getString("id"), members(json.getJSONArray("members")), json.optString("dj"))
+            "joined" -> RelayMessage.Joined(json.getString("code"), json.getString("id"), members(json.getJSONArray("members")), json.optString("dj"))
             "members" -> RelayMessage.Members(members(json.getJSONArray("members")))
             "ended" -> RelayMessage.Ended
             "pong" -> RelayMessage.Pong(json.optLong("c"), json.getLong("s"))
@@ -68,7 +69,7 @@ object PartyProtocol {
                 json.optString("lyrics"), json.optString("timing")))
             "playback" -> RelayMessage.Playback(json.getLong("s"), PlaybackInfo(json.optBoolean("playing"), json.optLong("positionMs"), json.optLong("durationMs")))
             "chat" -> RelayMessage.Chat(PartyChatLine(json.optInt("n"), json.getString("from"), json.optString("name"), json.getString("text"), json.optLong("s")))
-            else -> null
+            else -> EntenteProtocol.parse(json)?.let { RelayMessage.Entente(it) }
         }
     } catch (_: Exception) {
         null

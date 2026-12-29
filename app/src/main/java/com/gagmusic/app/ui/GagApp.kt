@@ -152,6 +152,19 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
     var miniHidden by rememberSaveable { mutableStateOf(false) }
     var miniQueue by remember { mutableStateOf(false) }
     val current = playable.firstOrNull { it.id == playback.currentId }
+    // Terrain d'Entente: the session drives this phone's player when one of its titles is on.
+    val ententeVm: com.gagmusic.app.EntenteViewModel = viewModel()
+    var ententeShown by rememberSaveable { mutableStateOf(false) }
+    ententeVm.player = remember(vm) {
+        com.gagmusic.app.EntentePlayer(
+            tracks = vm::ententeTracks,
+            titles = vm::ententeTitles,
+            playback = { vm.playback.value },
+            play = { vm.play(listOf(it), it) },
+            pause = { if (vm.playback.value.playing) vm.toggle() },
+            resume = { if (!vm.playback.value.playing) vm.toggle() },
+        )
+    }
     // Listening Party: while hosting, tell the guests what is playing and where the player is.
     val partyState by partyVm.state.collectAsStateWithLifecycle()
     val hosting = partyState.session?.role == PartyRole.HOST
@@ -302,7 +315,7 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                                     2 -> {
                                         val artist = artists.find { it.id == artistId }
                                         if (artist != null && artistLibrary) TrackListScreen(artist.name, artist.tracks, data, playback, vm, actions, onBack = { artistLibrary = false }, screenKey = ListScreenKeys.artist(artist.id))
-                                        else if (artist != null) ArtistDetail(artist, data, playback, vm, actions, onBack = { artistId = null }, onAlbum = ::openAlbum, onLibrary = { artistLibrary = true }, onPortrait = { onChooseImage("artist", artist.id) }, onBiography = { enrichment = EnrichmentRequest(EnrichmentMode.BIOGRAPHY, artistId = artist.id, name = artist.name) }, onPhotos = { enrichment = EnrichmentRequest(EnrichmentMode.PHOTOS, artistId = artist.id, name = artist.name) }, allAlbums = albums)
+                                        else if (artist != null) ArtistDetail(artist, data, playback, vm, actions, onBack = { artistId = null }, onAlbum = ::openAlbum, artistNames = artists.map { it.name }, onLibrary = { artistLibrary = true }, onPortrait = { onChooseImage("artist", artist.id) }, onBiography = { enrichment = EnrichmentRequest(EnrichmentMode.BIOGRAPHY, artistId = artist.id, name = artist.name) }, onPhotos = { enrichment = EnrichmentRequest(EnrichmentMode.PHOTOS, artistId = artist.id, name = artist.name) }, allAlbums = albums)
                                         else CatalogScreen(true, playable, data, vm, ::openArtist, ::openAlbum, { addTracks = it }, catalogIndex)
                                     }
                                     3 -> {
@@ -319,7 +332,15 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                                             }
                                         } else PlaylistIndex(playable, data, vm, ::openPlaylist) { createPlaylist = true }
                                     }
-                                    5 -> PartyScreen(partyVm, HostPlayer(playback, current, partyLyrics, vm::toggle, vm::previous, vm::forward, vm::seek), Modifier.fillMaxSize())
+                                    5 -> androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
+                                        androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+                                            androidx.compose.material3.FilterChip(!ententeShown, { ententeShown = false }, { androidx.compose.material3.Text("Listening Party") })
+                                            androidx.compose.foundation.layout.Spacer(Modifier.padding(horizontal = 4.dp))
+                                            androidx.compose.material3.FilterChip(ententeShown, { ententeShown = true }, { androidx.compose.material3.Text("Terrain d’Entente") })
+                                        }
+                                        if (ententeShown) com.gagmusic.app.ui.screens.EntenteScreen(ententeVm, Modifier.weight(1f))
+                                        else PartyScreen(partyVm, HostPlayer(playback, current, partyLyrics, vm::toggle, vm::previous, vm::forward, vm::seek), Modifier.weight(1f))
+                                    }
                                     7 -> NovaStatsTheme(theme = if (settings.selected == "custom") com.gagmusic.app.ui.theme.ThemeLink.novaTheme(settings.universe) else NovaThemes.byId(statsThemeId)) { NovaApp() }
                                     else -> com.gagmusic.app.ui.screens.GagTubeScreen(library.tracks, tubeSearch, playback.playing,
                                         portrait = { name -> vm.artistNoteFor(com.gagmusic.app.data.ArtistCredit(name).id).portrait },

@@ -31,8 +31,22 @@ data class SmartReadiness(
     val artists: Int = 0,
     /** Days between the oldest validated listen and today, capped at the window read. */
     val daysOfData: Int = 0,
-    /** Best burst of one title: listens within the 48 hours that followed its first one. */
-    val bestBurst: Int = 0,
+    /** Titles listened to at least [BURST_TARGET] times within 56 hours. */
+    val crushes: Int = 0,
+    /** Titles in Retour de Flamme today, and whether its card is open. */
+    val flames: Int = 0,
+    val flamesOpen: Boolean = false,
+    /** Titles keeping their appointment at the current moment, and how many open the card. */
+    val meetings: Int = 0,
+    val meetingsNeeded: Int = 8,
+    /** Artists loved, then not heard for thirty days. */
+    val forgotten: Int = 0,
+    /** Titles of the current Constellation voyage. */
+    val voyage: Int = 0,
+    /** Titles Backstage Pass can serve today. */
+    val versions: Int = 0,
+    /** Trios Triptyque shows today. */
+    val triptychs: Int = 0,
     /** Titles credited to two people or more: what a constellation travels on. */
     val feats: Int = 0,
 )
@@ -41,9 +55,31 @@ data class SmartReadiness(
 const val DIAMONDS_DAYS = 30
 const val RENDEZ_VOUS_DAYS = 15
 /** Hors des Radars reads a month of listening before calling an artist forgotten. */
-const val HORS_DES_RADARS_DAYS = 15
-/** A burst below this cannot be called a coup de foudre. */
+const val HORS_DES_RADARS_DAYS = 30
+/** Distinct titles Signature Nova needs before it is worth showing. */
+const val SIGNATURE_MIN_TITLES = 10
+/** Coup de Foudre: listens within one window, titles needed to open, size of the list. */
 const val BURST_TARGET = 10
+const val BURST_WINDOW_MS = 56L * 60 * 60 * 1000
+const val CRUSH_TITLES = 10
+const val CRUSH_SIZE = 30
+
+/** The most listens a title got inside one window, and when that run ended. */
+data class Burst(val listens: Int, val at: Long)
+
+/** Every title that reached [BURST_TARGET], with its best window. */
+fun crushBursts(events: List<ListenEvent>): Map<String, Burst> =
+    events.groupBy { it.trackId }.mapNotNull { (id, plays) ->
+        val times = plays.map { it.at }.sorted()
+        var first = 0
+        var best = Burst(0, 0L)
+        for (last in times.indices) {
+            while (times[last] - times[first] > BURST_WINDOW_MS) first++
+            val count = last - first + 1
+            if (count >= best.listens) best = Burst(count, times[last])
+        }
+        if (best.listens >= BURST_TARGET) id to best else null
+    }.toMap()
 
 /**
  * True when [recipe] has everything it needs to produce something on this library.
@@ -53,17 +89,18 @@ const val BURST_TARGET = 10
  * its burst. Nothing is shown ready rather than showing a card that would open on an empty list.
  */
 fun recipeAvailable(recipe: SmartRecipe, readiness: SmartReadiness): Boolean = when (recipe) {
-    SmartRecipe.SIGNATURE_NOVA -> readiness.favourites > 0 && readiness.listens > 0
+    SmartRecipe.SIGNATURE_NOVA -> readiness.daysOfData >= SIGNATURE_DAYS && readiness.listened >= SIGNATURE_MIN_TITLES
     SmartRecipe.DIAMANTS_CACHES -> readiness.listens > 0 && readiness.daysOfData >= DIAMONDS_DAYS
-    SmartRecipe.COUP_DE_FOUDRE -> readiness.bestBurst >= BURST_TARGET
-    SmartRecipe.RETOUR_DE_FLAMME -> readiness.listens > 0
-    SmartRecipe.RENDEZ_VOUS -> readiness.listens > 0 && readiness.daysOfData >= RENDEZ_VOUS_DAYS
-    SmartRecipe.HORS_DES_RADARS -> readiness.artists > 0 && readiness.listens > 0 && readiness.daysOfData >= HORS_DES_RADARS_DAYS
-    SmartRecipe.CONSTELLATION -> readiness.feats > 0
-    SmartRecipe.BACKSTAGE_PASS -> readiness.playable > 0
+    SmartRecipe.COUP_DE_FOUDRE -> readiness.crushes >= CRUSH_TITLES
+    SmartRecipe.RETOUR_DE_FLAMME -> readiness.flamesOpen
+    SmartRecipe.RENDEZ_VOUS -> readiness.listens > 0 && readiness.daysOfData >= RENDEZ_VOUS_DAYS &&
+        readiness.meetings >= readiness.meetingsNeeded
+    SmartRecipe.HORS_DES_RADARS -> readiness.daysOfData >= HORS_DES_RADARS_DAYS && readiness.forgotten >= RADAR_OPENING
+    SmartRecipe.CONSTELLATION -> readiness.voyage >= VOYAGE_OPENING
+    SmartRecipe.BACKSTAGE_PASS -> readiness.versions >= BACKSTAGE_OPENING
     // Two references must be chosen: it cannot appear on its own, only once its settings exist.
     SmartRecipe.TERRAIN_D_ENTENTE -> false
-    SmartRecipe.TRIPTYQUE -> readiness.artists > 0 && readiness.listens > 0
+    SmartRecipe.TRIPTYQUE -> readiness.triptychs > 0
     // A recipe whose method is not validated never gets a card, greyed or not.
     else -> false
 }
@@ -99,33 +136,51 @@ private fun pendingReasonOf(recipe: SmartRecipe, readiness: SmartReadiness): Sma
             else -> SmartPending.Waiting("Aucun titre à proposer pour l’instant.")
         }
     }
+    SmartRecipe.SIGNATURE_NOVA -> {
+        val left = SIGNATURE_DAYS - readiness.daysOfData
+        SmartPending.Waiting(
+            when {
+                readiness.listens == 0 -> "Écoutez de la musique : il lui faut 15 jours d’écoute."
+                left > 0 -> "Dans $left jour(s) : elle attend 15 jours de données."
+                else -> "${readiness.listened} titre(s) écouté(s) sur $SIGNATURE_MIN_TITLES."
+            },
+        )
+    }
     SmartRecipe.RENDEZ_VOUS -> {
         val left = RENDEZ_VOUS_DAYS - readiness.daysOfData
         when {
             readiness.listens == 0 -> SmartPending.Waiting("Écoutez de la musique : elle apprend à quelle heure revient chaque titre.")
             left > 0 -> SmartPending.Waiting("Encore $left jour(s) d’écoute avant de connaître vos rendez-vous.")
-            else -> SmartPending.Waiting("Aucun titre ne revient encore assez souvent dans ce créneau.")
+            else -> SmartPending.Waiting("${readiness.meetings} titre(s) sur ${readiness.meetingsNeeded} : $RENDEZ_REQUIRED jours d’écoute sur 30 à ce moment de la journée.")
         }
     }
-    SmartRecipe.COUP_DE_FOUDRE -> when {
-        readiness.bestBurst >= BURST_TARGET -> null
-        readiness.listens == 0 -> SmartPending.Waiting("Réécoutez un titre qui vous plaît : il faut 10 écoutes dans les 48 h suivant sa découverte.")
-        else -> SmartPending.Waiting("Votre meilleur titre en est à ${readiness.bestBurst} écoute(s) sur $BURST_TARGET dans ses 48 premières heures.")
-    }
+    SmartRecipe.COUP_DE_FOUDRE -> SmartPending.Waiting(
+        "${readiness.crushes} titre(s) sur $CRUSH_TITLES : il faut $BURST_TARGET écoutes d’un titre en 56 heures.",
+    )
+    SmartRecipe.RETOUR_DE_FLAMME -> SmartPending.Waiting(
+        "${readiness.flames} titre(s) sur $FLAME_OPENING : $FLAME_PASSION écoutes en $FLAME_DAYS jours, puis $FLAME_DAYS jours sans l’écouter.",
+    )
+    SmartRecipe.BACKSTAGE_PASS -> SmartPending.Waiting(
+        "${readiness.versions} autre(s) version(s) sur $BACKSTAGE_OPENING : live, acoustique, remix ou démo.",
+    )
+    SmartRecipe.TRIPTYQUE -> SmartPending.Waiting(
+        "Il attend un artiste : un titre délaissé après $TRIPTYCH_PASSION écoutes, puis un autre écouté chaque jour pendant $TRIPTYCH_WINDOW jours.",
+    )
     SmartRecipe.CONSTELLATION -> SmartPending.Waiting(
         if (readiness.feats == 0 && readiness.playable > 0)
             "Aucun feat dans votre bibliothèque : elle relie deux artistes, et un titre solo n’est pas un pont."
-        else "Rien à relier pour l’instant : elle attend un premier feat.",
+        else "${readiness.voyage} titre(s) enchaîné(s) sur $VOYAGE_OPENING : il lui faut plus de feats reliés.",
     )
     SmartRecipe.HORS_DES_RADARS -> {
         val left = HORS_DES_RADARS_DAYS - readiness.daysOfData
-        when {
-            readiness.listens == 0 -> SmartPending.Waiting("Écoutez de la musique : elle cherche les artistes que vous avez perdus de vue.")
-            left > 0 -> SmartPending.Waiting("Encore $left jour(s) d’écoute : elle lit les 30 derniers jours.")
-            else -> SmartPending.Waiting("Aucun artiste délaissé pour l’instant : tous ceux que vous écoutez tiennent encore le devant.")
-        }
+        SmartPending.Waiting(
+            when {
+                readiness.listens == 0 -> "Écoutez de la musique : elle cherche les artistes que vous avez perdus de vue."
+                left > 0 -> "Encore $left jour(s) d’écoute avant de pouvoir perdre un artiste de vue."
+                else -> "${readiness.forgotten} artiste(s) sur $RADAR_OPENING sans écoute depuis $RADAR_SILENCE jours."
+            },
+        )
     }
-    // The two-universe recipe waits for a choice, never for time.
     SmartRecipe.TERRAIN_D_ENTENTE -> SmartPending.NeedsChoice("Cette recette demande deux artistes à relier : elle n’apparaît pas d’elle-même.")
     // A verified recipe that simply has nothing to show right now.
     else -> if (recipe.implemented) SmartPending.Waiting("Rien à proposer pour l’instant : elle attend encore de la matière.") else null
