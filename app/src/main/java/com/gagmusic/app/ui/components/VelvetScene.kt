@@ -112,6 +112,7 @@ private val NIGHT_WALL = floatArrayOf(350f, 0f, 1100f, 0f, 1120f, 400f, 1165f, 7
     120f, 1735f, 115f, 1340f, 230f, 1050f, 310f, 700f)
 private val IRON_WALL = floatArrayOf(330f, 470f, 720f, 520f, 1110f, 400f, 1150f, 800f, 1230f, 1100f, 1330f, 1350f, 1320f, 1720f,
     430f, 1665f, 240f, 1640f, 215f, 1350f, 300f, 1000f)
+private val PIT_WALL = floatArrayOf(300f, 645f, 1230f, 645f, 1232f, 1245f, 335f, 1255f)
 private val MIRROR_BULBS = floatArrayOf(553f, 490f, 672f, 487f, 785f, 518f, 873f, 610f, 957f, 722f, 957f, 858f, 957f, 992f, 957f, 1125f,
     957f, 1258f, 957f, 1390f, 355f, 1430f, 355f, 1278f, 355f, 1128f, 355f, 975f, 355f, 822f, 355f, 665f, 450f, 560f)
 
@@ -246,6 +247,14 @@ internal fun VelvetScene(artwork: String, title: String, artist: String, lines: 
     val fan = ImageBitmap.imageResource(R.drawable.velvet_fan)
     val candle = ImageBitmap.imageResource(R.drawable.velvet_candle)
     val rose = ImageBitmap.imageResource(R.drawable.velvet_rose)
+    val pit = ImageBitmap.imageResource(R.drawable.velvet_pit)
+    val audience = ImageBitmap.imageResource(R.drawable.velvet_audience)
+    // In the outro, a tap puts the lamp out.
+    var lampOff by remember(lines) { mutableStateOf(false) }
+    val closing = lines.isNotEmpty() && active >= lines.lastIndex &&
+        now > (lines.last().endMs ?: (lines.last().timeMs + 4_000L)) + 1_000L
+    val lamp by androidx.compose.animation.core.animateFloatAsState(if (lampOff && closing) 1f else 0f,
+        androidx.compose.animation.core.tween(700), label = "velvet_lamp")
     val context = LocalContext.current
     val loaded by produceState<ImageBitmap?>(null, artwork) {
         value = null
@@ -267,7 +276,9 @@ internal fun VelvetScene(artwork: String, title: String, artist: String, lines: 
     var touch by remember { mutableStateOf<Offset?>(null) }
     val effects = LocalEffects.current
     DisposableEffect(Unit) { angelImmersive = true; onDispose { angelImmersive = false } }
-    Box(Modifier.fillMaxSize().testTag("immersive_lyrics").clickable(onClick = onReveal)
+    Box(Modifier.fillMaxSize().testTag("immersive_lyrics").clickable {
+            if (closing && !lampOff) lampOff = true else { lampOff = false; onReveal() }
+        }
         // In the silences, hold then drag: the spotlight follows the finger.
         .holdThenDrag(onStart = { touch = it }, onDrag = { touch = it.position }, onEnd = { touch = null })) {
         Canvas(Modifier.fillMaxSize()) {
@@ -314,7 +325,7 @@ internal fun VelvetScene(artwork: String, title: String, artist: String, lines: 
                             if (q > 0f && effects) {
                                 val flip = abs(cos(q * PI.toFloat() * 1.5f + col))
                                 val rx = step * (.1f + .42f * flip)
-                                drawOval(Color(1f, .75f + .24f * flip, .35f + .47f * flip, (q * 1.6f).coerceAtMost(.92f)),
+                                drawOval(Color(1f, .75f + .24f * flip, .35f + .47f * flip, (q * 1.6f).coerceAtMost(if (col in 6..14 && row * step < inner.height * .4f) .25f else .85f)),
                                     Offset(p.x - rx, p.y - step * .52f), Size(rx * 2, step * 1.04f))
                             } else if ((col * 13 + row * 7 + (time * 8f).toInt()) % 97 == 0) {
                                 drawLine(VelvetCream, p - Offset(step * .6f, 0f), p + Offset(step * .6f, 0f), 2f)
@@ -336,7 +347,17 @@ internal fun VelvetScene(artwork: String, title: String, artist: String, lines: 
                 when (which) {
                     INTRO, ROSES, OUTRO -> {
                         val box = backdrop(boards)
-                        clipPath(shape(box, IRON_WALL)) {
+                        if (which == ROSES) {
+                            val side = w * .44f
+                            val c = Offset(w / 2, h * .43f)
+                            val wood = Color(0xFF8A5A2B)
+                            drawLine(wood, Offset(c.x - side * .32f, c.y - side * .6f), Offset(c.x - side * .62f, h * .72f), w * .018f)
+                            drawLine(wood, Offset(c.x + side * .32f, c.y - side * .6f), Offset(c.x + side * .62f, h * .72f), w * .018f)
+                            drawLine(wood, Offset(c.x, c.y - side * .66f), Offset(c.x, h * .66f), w * .014f)
+                            drawRect(Color(0xFFCDAA50), Offset(c.x - side / 2 - 8f, c.y - side / 2 - 8f), Size(side + 16f, side + 16f))
+                            put(cover, c.x - side / 2, c.y - side / 2, side, side)
+                            drawLine(wood, Offset(c.x - side * .62f, c.y + side / 2 + 14f), Offset(c.x + side * .62f, c.y + side / 2 + 14f), w * .024f)
+                        } else clipPath(shape(box, IRON_WALL)) {
                             fillCover(cover, Rect(box.at(.0f, .13f), box.at(.985f, .69f)), if (which == INTRO) 1f else .92f)
                         }
                     }
@@ -369,19 +390,26 @@ internal fun VelvetScene(artwork: String, title: String, artist: String, lines: 
                         glow(c, w * .55f, .14f + .1f * energy)
                     }
                     CABARET -> marqueeHall()
-                    NIGHT, PIT -> {
-                        val box = backdrop(night)
-                        // Before the second chorus the cover gets a little brighter at each line.
-                        val light = if (which == NIGHT) .5f else {
-                            val step = (active - first).coerceAtLeast(0)
-                            val own = if (effects) soft((now - (line?.timeMs ?: now)) / 500f) else 1f
-                            (.1f + .95f * (step + own) / (last - first + 1).coerceAtLeast(1)).coerceAtMost(1f)
+                    PIT -> {
+                        val box = backdrop(pit)
+                        val step = (active - first).coerceAtLeast(0)
+                        val own = if (effects) soft((now - (line?.timeMs ?: now)) / 500f) else 1f
+                        val light = (.1f + .95f * (step + own) / (last - first + 1).coerceAtLeast(1)).coerceAtMost(1f)
+                        clipPath(shape(box, PIT_WALL)) { fillCover(cover, Rect(box.at(.19f, .25f), box.at(.86f, .49f)), light) }
+                        val trap = box.at(.51f, .57f)
+                        glow(trap, w * (.2f + .35f * light), .2f + .45f * light)
+                        for (i in 0 until 14) {
+                            val rise = (chance(i) + time * .12f) % 1f
+                            drawCircle(VelvetGold.copy(alpha = light * (1f - rise) * .8f), w * .006f,
+                                trap + Offset((chance(i * 5) - .5f) * w * .24f, -rise * h * .2f))
                         }
+                    }
+                    NIGHT -> {
+                        val box = backdrop(night)
                         clipPath(shape(box, NIGHT_WALL)) {
                             drawRect(Color(0xFF0E0B0E))
-                            fillCover(cover, Rect(box.at(-.02f, .096f), box.at(1.02f, .69f)), light)
+                            fillCover(cover, Rect(box.at(-.02f, .096f), box.at(1.02f, .69f)), .5f)
                         }
-                        if (which == NIGHT) {
                             // A paper moon on its string; it comes down before the next part.
                             val moon = Offset(box.center.x, box.top + box.height * (.085f + .4f * away))
                             val r = w * .085f
@@ -392,14 +420,13 @@ internal fun VelvetScene(artwork: String, title: String, artist: String, lines: 
                             drawLine(Color(0xFFBEA06E), Offset(moon.x - r * .4f, 0f), Offset(moon.x - r * .4f, moon.y - r * .8f), 2f)
                             glow(moon, r * 2.6f, .25f + .5f * away)
                             drawPath(crescent, Brush.linearGradient(listOf(Color(0xFFFFE29A), Color(0xFFC9932F)), moon - Offset(r, r), moon + Offset(r, r)))
-                        } else glow(heart, w * (.35f + .3f * light), .25f * light)
                     }
                     HALL -> {
                         val box = backdrop(hall)
                         fillCover(cover, Rect(box.at(-.09f, .108f), box.at(1.09f, .775f)))
                         put(hallFront, box.left, box.top, box.width, box.height)
                         glow(box.at(.5f, .09f), w * .25f, .3f + .3f * energy)
-                        petals(time, 45, VelvetGold, false)
+                        petals(time, 14, VelvetGold.copy(alpha = .7f), false)
                     }
                     BRIDGE -> {
                         // The candle paints the cover, from its flame upwards, with an ember edge.
@@ -426,6 +453,20 @@ internal fun VelvetScene(artwork: String, title: String, artist: String, lines: 
                         glow(flame, w * .09f, .6f * flicker)
                     }
                 }
+                if (which == HALL || which == OUTRO) {
+                    // The house stands up and claps on the last line.
+                    val up = when {
+                        which == OUTRO -> soft(part / .2f)
+                        active >= last -> soft((now - (line?.timeMs ?: now)) / 600f)
+                        else -> 0f
+                    }
+                    val clap = if (effects && up > 0f) (now / 110L % 6L).toInt() else 0
+                    val tall = w * 190f / 640f
+                    val top = h - tall * (.72f + .42f * up)
+                    drawImage(audience, IntOffset(0, clap * audience.height / 6), IntSize(audience.width, audience.height / 6),
+                        IntOffset(0, top.roundToInt()), IntSize(w.roundToInt(), tall.roundToInt()))
+                    drawRect(Color(0xFF050001), Offset(0f, top + tall - 1f), Size(w, (h - top - tall + 2f).coerceAtLeast(0f)))
+                }
                 if (which == ROSES || which == OUTRO) {
                     // Roses thrown one by one onto the stage.
                     for (i in 0 until 5) {
@@ -440,36 +481,62 @@ internal fun VelvetScene(artwork: String, title: String, artist: String, lines: 
                 }
             }
 
-            // The scene and the way it takes over from the one before.
+            // Where the cover stands in each scene: the follow spot never leaves it.
+            fun lit(which: Int): Offset = Offset(w / 2, h * when (which) {
+                LOGE -> .39f; ROPES -> .66f - .3f * soft(progress); CABARET -> .39f; NIGHT -> .39f
+                PIT -> .37f; HALL -> .30f; ROSES -> .43f; else -> .40f })
+
+            // Each change goes through the theatre machinery.
             fun now2() = scene(world, progress, leaving)
+            fun rail(y: Float) = drawRect(Color(0xFF2A1A10), Offset(0f, y - h * .012f), Size(w, h * .012f))
             when {
                 intro -> {
                     now2()
                     val t = if (effects) progress else 1f
-                    spotlight(heart, w * (.08f + .75f * soft((t - .5f) / .45f)), .8f)
                     drapes(1f - soft((t - .45f) / .45f))
                     drawRect(VelvetDark.copy(alpha = .8f * (1f - soft(t / .4f))))
                     for (i in 0 until 12) if (t > .2f + i * .02f) glow(Offset(w * (.04f + i * .084f), h * .93f), w * .05f, .9f)
                 }
                 entering >= 1f || previous == world -> now2()
-                world == CABARET -> { now2(); drapes(1f - entering) }
-                world == LOGE -> { now2(); spotlight(heart, w * 1.4f * entering, 1f - entering) }
-                world == HALL -> { now2(); drawRect(VelvetGold.copy(alpha = 1f - entering)) }
-                world == ROSES -> { scene(previous, 1f, 0f); clipRect(bottom = h * entering) { now2() } }
-                world == NIGHT -> {
+                world == CABARET || world == HALL || world == OUTRO -> { now2(); drapes(1f - entering) }
+                // Painted sets slide in from the wings.
+                world == LOGE || world == NIGHT -> {
                     scene(previous, 1f, 0f)
-                    clipPath(Path().apply { addOval(Rect(Offset(w / 2, h), h * 1.2f * entering)) }) { now2() }
+                    val from = w * (1f - entering) * if (world == LOGE) 1f else -1f
+                    translate(left = from) { now2() }
+                    drawRect(Color(0xFF2A1A10), Offset(if (world == LOGE) from - w * .02f else from + w, 0f), Size(w * .02f, h))
                 }
-                else -> { now2(); drawRect(VelvetDark.copy(alpha = 1f - entering)) }
+                // Flown in from the grid, or the iron curtain coming down.
+                world == ROPES || world == ROSES -> {
+                    scene(previous, 1f, 0f)
+                    translate(top = -h * (1f - entering)) { now2() }
+                    rail(h * entering + h * .012f)
+                }
+                // Through the trap: the old set sinks under the stage.
+                else -> {
+                    now2()
+                    translate(top = h * entering) { scene(previous, 1f, 0f); rail(0f) }
+                }
             }
-            // The curtain closes completely before the first chorus.
-            if (coming == CABARET && world != CABARET) drapes(leaving)
+            // The curtain closes completely before each chorus.
+            if ((coming == CABARET || coming == HALL || coming == OUTRO) && world != coming) drapes(leaving)
+
+            // The follow spot travels with the cover from one scene to the next.
+            val silent = line?.text?.isBlank() == true && !intro && !outro
+            if (world != BRIDGE && !silent) {
+                val from = lit(previous)
+                val to = lit(world)
+                val p = from + (to - from) * entering
+                val open = if (intro) soft((progress - .5f) / .45f) else 1f
+                spotlight(p, w * (if (world == HALL) .82f else .16f + .44f * open), if (world == HALL) .4f else .62f)
+                val cone = Path().apply {
+                    moveTo(w * .47f, 0f); lineTo(w * .53f, 0f); lineTo(p.x + w * .3f, p.y + h * .08f); lineTo(p.x - w * .3f, p.y + h * .08f); close()
+                }
+                drawPath(cone, Brush.verticalGradient(listOf(VelvetGold.copy(alpha = .2f), Color.Transparent), 0f, p.y + h * .1f),
+                    blendMode = BlendMode.Screen)
+            }
             if (world == BRIDGE) drawRect(VelvetGold.copy(alpha = .85f * leaving * leaving))
-            if (world == OUTRO) {
-                drapes(.6f * soft((progress - .55f) / .25f))
-                if (progress > .8f) spotlight(heart, w * .8f * (1f - soft((progress - .8f) / .18f)), 1f)
-                drawRect(VelvetDark.copy(alpha = soft((progress - .96f) / .04f)))
-            }
+            if (world == OUTRO) drawRect(VelvetDark.copy(alpha = lamp * .97f))
 
             if (intro || outro || line == null) return@Canvas
             if (line.text.isBlank()) {
@@ -526,10 +593,10 @@ internal fun VelvetScene(artwork: String, title: String, artist: String, lines: 
                                 write(one, x, word.baseline, if (shine) Color.White else VelvetGold, soft(t * 1.5f))
                                 canvas.restore()
                                 val spark = (age - (letter % 12) * 35f - 300f) / 250f
-                                if (spark > 0f && spark < 1f) for (k in 0 until 6) {
+                                if (spark > 0f && spark < 1f) for (k in 0 until 4) {
                                     val angle = k * PI.toFloat() / 3f + letter
                                     val reach = paint.textSize * (.2f + .6f * spark)
-                                    drawCircle(VelvetCream, w * .006f * (1f - spark), pivot + Offset(cos(angle) * reach, sin(angle) * reach))
+                                    drawCircle(VelvetCream, w * .004f * (1f - spark), pivot + Offset(cos(angle) * reach, sin(angle) * reach))
                                 }
                             }
                             x += wide
@@ -544,6 +611,9 @@ internal fun VelvetScene(artwork: String, title: String, artist: String, lines: 
                 }
             }
         }
+        if (closing && !lampOff) Text("Touchez pour éteindre la lampe", color = VelvetCream,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 24.dp))
         Column(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp, start = 24.dp, end = 24.dp)
             .background(Color(0x991A0006), androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
             .padding(horizontal = 14.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
