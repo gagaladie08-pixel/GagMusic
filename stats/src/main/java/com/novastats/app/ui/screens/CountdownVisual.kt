@@ -153,8 +153,6 @@ private fun Countdown(top: List<ChartItem>, chart: Chart, l: Labels, style: Int,
     val item = if (step == 0) top.firstOrNull() else if (step == end) top.lastOrNull() else top.getOrNull(heard - 1)
     val silent = step < end && item?.officialPosition == 1 && step != 0 && (early || ms < 2000)
     LaunchedEffect(item?.entityId, silent, step == 0, step == end, ready, clips[item?.entityId]?.first) {
-        // Le n°10 repart avec un lecteur neuf : celui de l'intro reste muet sur certains appareils.
-        if (ready && step == 1 && ms < 100) mixer.reset()
         if (ready) mixer.crossfade(
             if (silent) null else item?.let { clips[it.entityId] },
             millis = if (one && !silent) 100 else if (early) 1000 else 500,
@@ -173,8 +171,6 @@ private fun Countdown(top: List<ChartItem>, chart: Chart, l: Labels, style: Int,
                 Text(if (step == end) "" else l.header, color = theme.text, fontWeight = FontWeight.Black, modifier = Modifier.weight(1f))
                 TextButton(onClose) { Text("Fermer", color = theme.text) }
             }
-            if (ready && step <= 1) Text("Son : " + remember(ms / 500, step) { mixer.status() },
-                color = theme.textSecondary, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 12.dp))
             if (ready && step < end && item != null && (missing[item.entityId] == true || mixer.failed))
                 Text((if (mixer.failed) "Lecture impossible : " else "Fichier introuvable : ") + item.name,
                     color = theme.textSecondary, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 12.dp))
@@ -432,14 +428,6 @@ private class Mixer(private val context: Context) {
         }
         old?.release(); old = null
     }
-    /** Oublie le lecteur en cours : le prochain fondu en crée un neuf. */
-    fun reset() { current?.release(); current = null; uri = null }
-    /** Diagnostic temporaire du premier lecteur. */
-    fun status(): String = runCatching {
-        val p = current ?: return "aucun lecteur"
-        "lecture ${if (p.isPlaying) "oui" else "non"} · ${p.currentPosition / 1000}/${p.duration / 1000} s · " +
-            "volume ${(volume * 100).toInt()} % · média ${audio.getStreamVolume(AudioManager.STREAM_MUSIC)}/${audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)}"
-    }.getOrElse { "lecteur en erreur" }
     fun pause(p: Boolean) { paused = p; runCatching { if (p) { current?.pause(); old?.pause() } else { current?.start(); old?.start() } } }
     @Suppress("DEPRECATION")
     fun release() { current?.release(); old?.release(); current = null; old = null; audio.abandonAudioFocus(null) }
@@ -469,7 +457,38 @@ private fun findUri(context: Context, item: ChartItem, chart: Chart, target: Pai
             Chart.ARTIST_50 -> first("artist LIKE ?", "%$artist%")
             Chart.ALBUMS_75 -> first("album = ? COLLATE NOCASE", item.name)
         }
+        ?: looseUri(context, title, if (chart == Chart.ARTIST_50) listOf(item.name) else item.secondary.orEmpty().split(','))
 }.getOrNull()
+
+private fun plain(text: String) = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFD)
+    .replace(Regex("\\p{Mn}+"), "").lowercase()
+    .replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+
+/** Ignore accents, ponctuation, « feat. » et parenthèses ; regarde aussi le nom du fichier. */
+private fun looseUri(context: Context, title: String, artists: List<String>): Uri? {
+    fun core(t: String) = plain(t.replace(Regex("[(\\[].*?[)\\]]|(?i)\\b(feat|ft)\\b.*"), " "))
+    val wanted = core(title).ifEmpty { plain(title) }
+    if (wanted.isEmpty()) return null
+    val names = artists.map(::plain).filter { it.isNotEmpty() }
+    val base = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+    var best: Long? = null
+    var score = 0
+    context.contentResolver.query(base, arrayOf("_id", "title", "artist", "_display_name"), null, null, null)?.use { c ->
+        while (c.moveToNext()) {
+            val tag = c.getString(1).orEmpty()
+            val file = c.getString(3).orEmpty().substringBeforeLast('.')
+            val who = " ${plain(c.getString(2).orEmpty() + " " + file + " " + tag)} "
+            val byArtist = names.any { " $it " in who }
+            val s = when {
+                core(tag) == wanted -> if (byArtist) 3 else 2
+                byArtist && (" $wanted " in " ${plain(tag)} " || " $wanted " in " ${plain(file)} ") -> 1
+                else -> 0
+            }
+            if (s > score) { score = s; best = c.getLong(0) }
+        }
+    }
+    return best?.let { ContentUris.withAppendedId(base, it) }
+}
 
 /** Début (ms) du passage le plus fort, mesuré entre 15 % et 80 % du titre ; 40 % en cas d’échec. */
 private fun excerpt(context: Context, uri: Uri): Int {
