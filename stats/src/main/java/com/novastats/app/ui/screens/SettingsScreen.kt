@@ -469,6 +469,8 @@ private fun AppearancePage(onOpenCustom: () -> Unit = {}) {
                 }
             }
         }
+        SectionTitle("🎞️ Top 10 animés")
+        NovaCard { CountdownReplaySection() }
         SectionTitle("✨ Confort")
         NovaCard {
             Column(Modifier.padding(16.dp)) {

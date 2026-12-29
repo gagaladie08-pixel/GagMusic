@@ -1,5 +1,7 @@
 package com.novastats.app.ui.screens
 
+import androidx.compose.foundation.clickable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -80,11 +82,66 @@ private fun labels(chart: Chart, period: Period, anchor: LocalDate, current: Boo
 }
 
 /** Bouton qui ouvre le Top 10 animé. */
+/** Lance le Top 10 à la première visite d'un nouveau classement (une seule fois). */
 @Composable
-internal fun CountdownVisualButton(items: List<ChartItem>, chart: Chart, period: Period, anchor: LocalDate, current: Boolean) {
-    var open by remember { mutableStateOf(false) }
-    Button({ open = true }, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) { Text("▶ Voir le Top 10 animé") }
-    if (open) {
+internal fun CountdownAutoLaunch(items: List<ChartItem>, chart: Chart, period: Period, anchor: LocalDate) {
+    val context = LocalContext.current
+    var shown by remember { mutableStateOf<Pair<List<ChartItem>, LocalDate>?>(null) }
+    LaunchedEffect(chart, period, anchor, items) {
+        delay(600) // laisse la liste correspondre à la sélection
+        val prefs = context.getSharedPreferences("countdown_seen", Context.MODE_PRIVATE)
+        val key = "${chart.name}_${period.name}"
+        if (shown == null && items.any { it.officialPosition == 1 } && prefs.getString(key, null) != anchor.toString()) {
+            prefs.edit().putString(key, anchor.toString()).apply()
+            shown = items to anchor
+        }
+    }
+    shown?.let { (list, date) -> CountdownDialog(list, chart, period, date, true) { shown = null } }
+}
+
+/** Section des paramètres : revoir le dernier Top 10 de chaque classement. */
+@Composable
+internal fun CountdownReplaySection(vm: BillboardViewModel = androidx.lifecycle.viewmodel.compose.viewModel(key = "countdown_replay")) {
+    val context = LocalContext.current
+    val theme = Nova.theme
+    val state by vm.state.collectAsState()
+    var chart by remember { mutableStateOf(Chart.HOT_100) }
+    var period by remember { mutableStateOf(Period.WEEKLY) }
+    var asked by remember { mutableStateOf(false) }
+    var shown by remember { mutableStateOf<BillboardUiState?>(null) }
+    LaunchedEffect(asked, state.chart, state.period, state.items) {
+        if (!asked) return@LaunchedEffect
+        delay(600)
+        if (state.chart == chart && state.period == period && state.items.isNotEmpty()) {
+            shown = state; asked = false
+        } else {
+            delay(3000)
+            asked = false
+            android.widget.Toast.makeText(context, "Aucun classement disponible", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+    @Composable
+    fun choice(label: String, selected: Boolean, pick: () -> Unit) = Text(label,
+        color = if (!selected) theme.text else if (theme.primary.luminance() > 0.4f) Color.Black else Color.White,
+        fontSize = 13.sp, fontWeight = FontWeight.Bold,
+        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (selected) theme.primary else theme.surface)
+            .clickable(onClick = pick).padding(14.dp, 8.dp))
+    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(Chart.HOT_100 to "Titres", Chart.ARTIST_50 to "Artistes", Chart.ALBUMS_75 to "Albums")
+                .forEach { (c, label) -> choice(label, c == chart) { chart = c } }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(Period.WEEKLY to "Semaine", Period.MONTHLY to "Mois", Period.YEARLY to "Année")
+                .forEach { (p, label) -> choice(label, p == period) { period = p } }
+        }
+        Button({ vm.selectPeriod(period); vm.selectChart(chart); asked = true }, Modifier.fillMaxWidth()) { Text("▶ Revoir") }
+    }
+    shown?.let { CountdownDialog(it.items, it.chart, it.period, it.anchor, it.isCurrent) { shown = null } }
+}
+
+@Composable
+private fun CountdownDialog(items: List<ChartItem>, chart: Chart, period: Period, anchor: LocalDate, current: Boolean, onClose: () -> Unit) {
         val top = items.filter { it.officialPosition in 1..10 }.sortedByDescending { it.officialPosition }
         // Hauteur réellement visible : écran moins barre d'état et barre de navigation.
         val host = LocalView.current
@@ -98,10 +155,9 @@ internal fun CountdownVisualButton(items: List<ChartItem>, chart: Chart, period:
             window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
         }
-        Dialog({ open = false }, DialogProperties(usePlatformDefaultWidth = false)) {
-            Countdown(top, chart, labels(chart, period, anchor, current), Math.floorMod((anchor.toEpochDay() + 3) / 7, 6L).toInt(), visible) { open = false }
+        Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
+            Countdown(top, chart, labels(chart, period, anchor, current), Math.floorMod((anchor.toEpochDay() + 3) / 7, 6L).toInt(), visible, onClose)
         }
-    }
 }
 
 /** Étape 0 = ouverture, 1..n = éléments, n + 1 = récapitulatif. */

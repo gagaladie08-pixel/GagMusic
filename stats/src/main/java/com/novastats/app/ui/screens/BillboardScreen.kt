@@ -208,8 +208,9 @@ fun BillboardScreen(vm: BillboardViewModel = viewModel()) {
                 if (state.hasAnyData) SummaryBanner(state)
                 // 4. Carte « #1 de la période » : la pochette du #1 en fond, titre, artiste, écoutes, règne
                 state.summary.numberOne?.let { one -> if (state.items.isNotEmpty()) NumberOneCard(one, state) { vm.openHistory(one) } }
-                if (state.period in listOf(Period.WEEKLY, Period.MONTHLY, Period.YEARLY) && state.items.isNotEmpty()) {
-                    CountdownVisualButton(state.items, state.chart, state.period, state.anchor, state.isCurrent)
+                if (state.period in listOf(Period.WEEKLY, Period.MONTHLY, Period.YEARLY) && state.isCurrent &&
+                    state.query.isBlank() && state.movementFilter == null) {
+                    CountdownAutoLaunch(state.items, state.chart, state.period, state.anchor)
                 }
                 // 5. Histoires hebdo, mensuelles et bilan des changements du Global cumulatif.
                 if (state.period == Period.WEEKLY || state.period == Period.MONTHLY || state.period == Period.GLOBAL) {
