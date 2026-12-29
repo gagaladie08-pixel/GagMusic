@@ -85,23 +85,29 @@ internal class MakedaPen(val uncial: Typeface) {
     val shape = Paint(Paint.ANTI_ALIAS_FLAG)
     val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.LEFT }
     private var sailText: String? = null
-    private val sail: Bitmap = Bitmap.createBitmap(700, 420, Bitmap.Config.ARGB_8888)
+    private val sail: Bitmap = Bitmap.createBitmap(700, 350, Bitmap.Config.ARGB_8888)
 
     /** Slanted satin stitches, alternating light and deep gold thread. */
     val satin = LinearGradient(0f, 0f, 2.2f, 1.4f,
         intArrayOf(0xFFFFF0B8.toInt(), 0xFFF2C14E.toInt(), 0xFFC98A1C.toInt()), null, Shader.TileMode.MIRROR)
 
-    fun sail(rows: List<String>): Bitmap {
-        val key = rows.joinToString("\n")
+    /** [full] sets where each row stands, so the writing does not slide while [shown] grows. */
+    fun sail(full: List<String>, shown: List<String>): Bitmap {
+        val key = full.joinToString("\n") + "|" + shown.joinToString("\n")
         if (key != sailText) {
             sailText = key
             sail.eraseColor(0)
             val c = Board(sail)
-            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF82260F.toInt(); textAlign = Paint.Align.CENTER; typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD) }
-            rows.forEachIndexed { i, row ->
-                p.textSize = 68f
-                p.textSize *= min(1f, 600f / p.measureText(row).coerceAtLeast(1f))
-                c.drawText(row, 350f, 210f + (i - (rows.size - 1) / 2f) * 110f, p)
+            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.LEFT; typeface = uncial; textSize = 96f }
+            val widest = full.maxOfOrNull { p.measureText(it) } ?: 1f
+            p.textSize *= min(1f, min(660f / widest.coerceAtLeast(1f), 310f / (full.size.coerceAtLeast(1) * p.textSize * 1.1f)))
+            full.forEachIndexed { i, row ->
+                val x = 350f - p.measureText(row) / 2f
+                val y = 175f + (i - (full.size - 1) / 2f) * p.textSize * 1.1f + p.textSize * .35f
+                p.style = Paint.Style.STROKE; p.strokeWidth = p.textSize * .12f; p.color = 0xCCFFF6DC.toInt()
+                c.drawText(shown[i], x, y, p)
+                p.style = Paint.Style.FILL; p.color = 0xFF7A1E0A.toInt()
+                c.drawText(shown[i], x, y, p)
             }
         }
         return sail
@@ -483,30 +489,30 @@ private class MakedaRoad(
         }
     }
 
-    /** The words are printed into the sail: same bulge, same slope as the yard, ropes in front. */
+    /** The words are printed into the sail: same bulge, one slope, in front of the ropes. */
     private fun sailWords(c: Board, top: Float, scale: Float) {
         val l = line ?: return
         val visible = l.text.take(shown()).trim()
         if (visible.isEmpty()) return
-        pen.text.typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
-        val rows = fitted(l.text, pen.text, 68f, 600f, 3)
+        pen.text.typeface = pen.uncial
+        val rows = fitted(l.text, pen.text, 96f, 660f, 3)
         var left = visible.length
         val part = rows.map { row -> row.take(left.coerceAtLeast(0)).also { left -= row.length + 1 } }
-        val writing = pen.sail(part)
+        val writing = pen.sail(rows, part)
         val n = 16
         val mesh = FloatArray((n + 1) * (n + 1) * 2)
         var i = 0
         for (r in 0..n) for (col in 0..n) {
             val u = col.toFloat() / n
             val v = r.toFloat() / n
-            // Corners inside the sail: (198,165) (425,235) (422,322) (195,312).
-            val x = 198f + 227f * u - 3f * v + 10f * sin(3.1416f * v)
-            val y = (165f + 70f * u) * (1f - v) + (312f + 10f * u) * v - 8f * sin(3.1416f * u)
+            // One even slope, so no letter is squeezed: (262,222) (562,306) (562,456) (262,372).
+            val x = 262f + 300f * u + 8f * sin(3.1416f * v)
+            val y = 222f + 84f * u + 150f * v - 6f * sin(3.1416f * u)
             mesh[i++] = x * scale
             mesh[i++] = top + y * scale
         }
-        c.drawBitmapMesh(writing, n, n, mesh, 0, null, 0, pen.bitmap)
         c.drawBitmap(art.rigging, null, RectF(0f, top, art.rigging.width * scale, top + art.rigging.height * scale), pen.bitmap)
+        c.drawBitmapMesh(writing, n, n, mesh, 0, null, 0, pen.bitmap)
     }
 
     private fun doorHalves(c: Board, x: Float, y: Float, w: Float, h: Float, open: Float) {
@@ -562,16 +568,57 @@ private class MakedaRoad(
             val left = 180f - art.throne.width * k / 2f
             c.drawBitmap(art.throne, null, RectF(left, -extra, left + art.throne.width * k, 390f), pen.bitmap)
             val worn = if (effects) seg(s, .4f, 2.6f) else 1f
-            if (worn > 0f) {
-                val frame = RectF(left + 230f * k, -extra + 310f * k, left + 490f * k, -extra + 570f * k)
-                c.save(); c.clipRect(0f, -extra, 360f, frame.top - 4f + (frame.height() + 8f) * worn)
-                pen.shape.color = GOLD
-                c.drawRoundRect(RectF(frame).apply { inset(-4f, -4f) }, 6f, 6f, pen.shape)
-                c.drawBitmap(art.cover, null, frame, pen.bitmap)
-                c.restore()
-            }
+            hanging(c, left, -extra, k, worn)
             manuscript(c, part)
         }
+    }
+
+    /** Drawn in the throne picture's own pixels: rod under the dais, woven border, fringe. */
+    private fun hanging(c: Board, left: Float, top: Float, k: Float, unrolled: Float) {
+        c.save()
+        c.translate(left, top)
+        c.scale(k, k)
+        c.rotate(.7f * sin(time * 1.6f), 360f, 292f)
+        val paint = pen.shape
+        paint.style = Paint.Style.FILL
+        paint.color = 0xFF96691E.toInt()
+        c.drawRect(246f, 292f, 250f, 322f, paint)
+        c.drawRect(470f, 292f, 474f, 322f, paint)
+        val bottom = 322f + 270f * unrolled
+        c.save()
+        c.clipRect(200f, 322f, 520f, bottom)
+        paint.color = 0x6E280F05
+        c.drawRect(234f, 332f, 502f, 602f, paint)
+        paint.color = 0xFFAC4426.toInt()
+        c.drawRect(226f, 322f, 494f, 592f, paint)
+        // The border is the woven band of the embroidered cloth, laid on the four sides.
+        val w = art.cloth.width
+        val h = art.cloth.height
+        val band = android.graphics.Rect((w * .13f).toInt(), (h * .03f).toInt(), (w * .87f).toInt(), (h * .23f).toInt())
+        repeat(4) { side ->
+            c.save()
+            c.rotate(90f * side, 360f, 457f)
+            c.drawBitmap(art.cloth, band, RectF(226f, 322f, 494f, 342f), pen.bitmap)
+            c.restore()
+        }
+        val cover = RectF(246f, 342f, 474f, 572f)
+        paint.color = 0xFFF0C355.toInt()
+        c.drawRect(243f, 339f, 477f, 575f, paint)
+        c.drawBitmap(art.cover, null, cover, pen.bitmap)
+        c.restore()
+        // The rolled cloth and its fringe come down together.
+        paint.color = 0xFFCD9832.toInt(); paint.strokeWidth = 2f
+        for (x in 232..488 step 13) {
+            for (dx in -4..4 step 4) c.drawLine(x.toFloat(), bottom + 6f, (x + dx).toFloat(), bottom + 27f, paint)
+            c.drawCircle(x.toFloat(), bottom + 4f, 4f, paint)
+        }
+        paint.color = 0xFF785019.toInt()
+        c.drawRect(214f, 317f, 506f, 326f, paint)
+        paint.color = 0xFFF5CD64.toInt()
+        c.drawRect(214f, 318f, 506f, 321f, paint)
+        paint.color = 0xFFDEAA3C.toInt()
+        listOf(212f, 248f, 472f, 508f).forEach { c.drawCircle(it, 322f, 8f, paint) }
+        c.restore()
     }
 
     /** A word of the manuscript: where it sits, and where it comes from in the song. */
@@ -654,7 +701,8 @@ private class MakedaRoad(
                 c.drawRect(24f, 432f, 64f, 475f, pen.shape)
                 pen.shape.color = 0xFF912D19.toInt()
                 c.drawRect(27f, 435f, 61f, 472f, pen.shape)
-                p.textSize = 34f; p.color = 0xFFF5D282.toInt()
+                p.textSize = 30f; p.color = 0xFFF5D282.toInt()
+                p.textSize *= min(1f, 27f / p.measureText(cap).coerceAtLeast(1f))
                 c.drawText(cap, 44f, 465f, p)
             }
             p.textAlign = Paint.Align.LEFT; p.textSize = 18f
@@ -698,13 +746,13 @@ private class MakedaRoad(
 
     private fun quill(c: Board, x: Float, y: Float) {
         val feather = Path().apply {
-            moveTo(x + 8f, y - 12f); lineTo(x + 20f, y - 34f); lineTo(x + 40f, y - 48f)
-            lineTo(x + 43f, y - 45f); lineTo(x + 32f, y - 26f); lineTo(x + 14f, y - 10f); close()
+            moveTo(x + 8f, y - 4f); lineTo(x + 18f, y - 13f); lineTo(x + 34f, y - 18f)
+            lineTo(x + 37f, y - 15f); lineTo(x + 27f, y - 8f); lineTo(x + 13f, y - 3f); close()
         }
         pen.shape.color = 0xFFF5EEDC.toInt()
         c.drawPath(feather, pen.shape)
         pen.shape.color = 0xFF82551F.toInt(); pen.shape.strokeWidth = 1.5f
-        c.drawLine(x, y, x + 40f, y - 47f, pen.shape)
+        c.drawLine(x, y, x + 34f, y - 16f, pen.shape)
     }
 
     /** Aksum: the central stele takes the cover from the ground up while the caravan arrives. */
