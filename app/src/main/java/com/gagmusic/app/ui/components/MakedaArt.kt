@@ -47,19 +47,13 @@ internal class MakedaArt(private val res: Resources, source: Bitmap?) {
         listOf(Spot(RectF(153f, 487f, 531f, 865f))), load(R.drawable.makeda_ship_trim))
     val rigging = load(R.drawable.makeda_rigging)
     val throne = load(R.drawable.makeda_throne)
-    val throneWorn = dress(throne, load(R.drawable.makeda_throne_mask), load(R.drawable.makeda_throne_tone), listOf(
-        Spot(RectF(191f, -41f, 527f, 295f), clip = rect(RectF(0f, 0f, 720f, 239f))),
-        Spot(RectF(156f, 76f, 562f, 483f), clip = rect(RectF(0f, 239f, 720f, 317f))),
-        Spot(RectF(95f, 244f, 623f, 773f), clip = rect(RectF(0f, 317f, 720f, 803f))),
-        Spot(RectF(223f, 440f, 497f, 715f), clip = Path().apply {
-            val p = floatArrayOf(266f, 710f, 266f, 509f, 285f, 476f, 321f, 460f, 359f, 437f, 397f, 460f, 435f, 476f, 454f, 509f, 454f, 710f)
-            moveTo(p[0], p[1]); for (i in 2 until p.size step 2) lineTo(p[i], p[i + 1]); close()
-        })), load(R.drawable.makeda_throne_trim))
     val stele = load(R.drawable.makeda_stele_scene)
     val steleWorn = dress(stele, load(R.drawable.makeda_stele_mask), load(R.drawable.makeda_stele_tone),
         listOf(Spot(RectF(74f, 382f, 646f, 955f), feather = true)), load(R.drawable.makeda_stele_trim))
     val steleCut = load(R.drawable.makeda_stele_cut)
-    val parasol = parasolOf(load(R.drawable.makeda_fringe), load(R.drawable.makeda_parasol_tone), load(R.drawable.makeda_ribs))
+    val fringe = load(R.drawable.makeda_fringe)
+    val ribs = load(R.drawable.makeda_ribs)
+    val canopy = canopyOf(load(R.drawable.makeda_parasol_tone))
     val doors: Bitmap = Bitmap.createBitmap(720, 1280, Bitmap.Config.ARGB_8888).also {
         val c = Canvas(it)
         c.drawRect(0f, 0f, 720f, 1280f, shaded(RectF(-280f, 0f, 1000f, 1280f)))
@@ -114,18 +108,14 @@ internal class MakedaArt(private val res: Resources, source: Bitmap?) {
         return out
     }
 
-    /** Fringe, cover stretched as the canopy, ribs: one disc, so the cover turns with the parasol. */
-    private fun parasolOf(fringe: Bitmap, tone: Bitmap, ribs: Bitmap): Bitmap {
+    /** The cover as a round canopy, on the same 600 px square as the fringe and the ribs. */
+    private fun canopyOf(tone: Bitmap): Bitmap {
         val out = Bitmap.createBitmap(600, 600, Bitmap.Config.ARGB_8888)
         val c = Canvas(out)
-        c.drawBitmap(fringe, 0f, 0f, smooth())
         val disc = RectF(44f, 44f, 556f, 556f)
-        c.saveLayer(disc, null)
+        c.clipPath(Path().apply { addCircle(300f, 300f, 256f, Path.Direction.CW) })
         c.drawCircle(300f, 300f, 256f, shaded(disc))
         c.drawBitmap(tone, null, disc, overlay())
-        c.drawCircle(300f, 300f, 256f, keep())
-        c.restore()
-        c.drawBitmap(ribs, 0f, 0f, smooth())
         return out
     }
 

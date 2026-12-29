@@ -1,7 +1,7 @@
 package com.gagmusic.app.ui.components
 
 import android.graphics.Bitmap
-import android.graphics.BitmapShader
+import android.graphics.LinearGradient
 import android.graphics.Canvas as Board
 import android.graphics.Matrix
 import android.graphics.Paint
@@ -87,6 +87,10 @@ internal class MakedaPen(val uncial: Typeface) {
     private var sailText: String? = null
     private val sail: Bitmap = Bitmap.createBitmap(700, 420, Bitmap.Config.ARGB_8888)
 
+    /** Slanted satin stitches, alternating light and deep gold thread. */
+    val satin = LinearGradient(0f, 0f, 2.2f, 1.4f,
+        intArrayOf(0xFFFFF0B8.toInt(), 0xFFF2C14E.toInt(), 0xFFC98A1C.toInt()), null, Shader.TileMode.MIRROR)
+
     fun sail(rows: List<String>): Bitmap {
         val key = rows.joinToString("\n")
         if (key != sailText) {
@@ -154,19 +158,20 @@ private class MakedaRoad(
 
     private fun stars(c: Board) = full(c) {
         repeat(70) { i ->
-            val x = (i * 137.5f) % 360f
-            val y = (i * 89.3f) % 380f
+            val x = scatter(i, 12.9898f) * 360f
+            val y = scatter(i, 78.233f) * 380f
             dot(c, x, y, (1f + i % 3 * .5f) * (.8f + .3f * sin(time * 3f + i)), 0xFFFFE296.toInt())
         }
     }
 
+    private fun scatter(i: Int, seed: Float) = abs(sin((i + 1) * seed) * 43758.547f) % 1f
+
+    /** Gold dust falling slowly. */
     private fun rain(c: Board) = full(c) {
-        pen.shape.color = GOLD
-        pen.shape.strokeWidth = 2f
         repeat(60) { i ->
-            val y = (i * 71f + time * 260f) % 640f
-            val x = (i * 137.5f) % 360f + 5f * sin(time * 2f + i)
-            c.drawLine(x, y, x, y + 4f + i % 4 * 2f, pen.shape)
+            val y = (scatter(i, 78.233f) * 640f + time * (60f + i % 5 * 12f)) % 640f
+            val x = scatter(i, 12.9898f) * 360f + 5f * sin(time * 2f + i)
+            dot(c, x, y, .8f + i % 3 * .5f, 0xCCFFD66E.toInt())
         }
     }
 
@@ -239,8 +244,11 @@ private class MakedaRoad(
         val l = line ?: return
         if (l.text.isBlank()) return
         val p = pen.text
-        p.typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
-        val rows = fitted(l.text, p, 27f, 230f, 3)
+        p.shader = null
+        p.typeface = pen.uncial
+        var rows = fitted(l.text, p, 27f, 228f, 3)
+        // The red field of the cloth is 112 high: shrink until every row is inside it.
+        while (rows.size * p.textSize * 1.2f > 108f && p.textSize > 9f) rows = fitted(l.text, p, p.textSize * .92f, 228f, 3)
         var left = shown()
         var tipX = 0f
         var tipY = 0f
@@ -248,16 +256,14 @@ private class MakedaRoad(
         rows.forEachIndexed { i, row ->
             val part = row.take(left.coerceAtLeast(0))
             val x = 180f - p.measureText(row) / 2f
-            val y = centre + (i - (rows.size - 1) / 2f) * p.textSize * 1.3f + p.textSize * .35f
+            val y = centre + (i - (rows.size - 1) / 2f) * p.textSize * 1.2f + p.textSize * .35f
             if (part.isNotEmpty()) {
-                p.shader = null; p.style = Paint.Style.FILL; p.color = 0xA6320C04.toInt()
-                c.drawText(part, x + 2f, y + 2.5f, p)
-                p.style = Paint.Style.STROKE; p.strokeWidth = 3f; p.color = 0xFF482306.toInt()
+                p.shader = null; p.style = Paint.Style.FILL; p.color = 0x99320C04.toInt()
+                c.drawText(part, x + 1f, y + 1.8f, p)
+                p.style = Paint.Style.STROKE; p.strokeWidth = 2.2f; p.color = 0xFF5A2406.toInt()
                 c.drawText(part, x, y, p)
                 p.style = Paint.Style.FILL; p.color = -1
-                p.shader = BitmapShader(art.gold, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT).apply {
-                    setLocalMatrix(Matrix().apply { setScale(.42f, .42f) })
-                }
+                p.shader = pen.satin
                 c.drawText(part, x, y, p)
                 p.shader = null
                 if (part.length < row.length) { tipX = x + p.measureText(part); tipY = y - p.textSize * .35f; writing = true }
@@ -361,7 +367,7 @@ private class MakedaRoad(
 
     private fun cloth(c: Board, cx: Float, cy: Float, w: Float) {
         val columns = 24
-        val h = w * art.cloth.height / art.cloth.width * 1.45f
+        val h = w * art.cloth.height / art.cloth.width * 1.9f
         val mesh = FloatArray((columns + 1) * 4)
         for (row in 0..1) for (col in 0..columns) {
             val i = (row * (columns + 1) + col) * 2
@@ -377,7 +383,7 @@ private class MakedaRoad(
             caravan(c, 380f, 290f)
             val unroll = if (effects) seg(s, 0f, .8f) else 1f
             c.save()
-            c.clipRect(8f, 90f, 8f + 344f * unroll, 320f)
+            c.clipRect(8f, 70f, 8f + 344f * unroll, 340f)
             cloth(c, 180f, 205f, 330f)
             c.restore()
             if (unroll < 1f) {
@@ -399,7 +405,11 @@ private class MakedaRoad(
         c.drawBitmap(art.porters, null, RectF(-at, 640f - h, w - at, 640f), pen.bitmap)
     }
 
-    private fun parasol(c: Board, cx: Float, cy: Float, w: Float, angle: Float) = image(c, art.parasol, cx, cy, w, angle)
+    private fun parasol(c: Board, cx: Float, cy: Float, w: Float, angle: Float) {
+        image(c, art.fringe, cx, cy, w, angle)
+        image(c, art.canopy, cx, cy, w)
+        image(c, art.ribs, cx, cy, w, angle)
+    }
 
     private fun wind(c: Board, s: Float) {
         sky(c)
@@ -412,8 +422,8 @@ private class MakedaRoad(
                 c.drawLine(x, y, x + 26f, y - 3f, pen.shape)
             }
             porters(c, .8f)
-            repeat(5) { dot(c, 180f, 260f, 150f + it * 8f, ((min(s / 8f, 1f) * 22).toInt() shl 24) or 0xFFC850) }
-            parasol(c, 180f, 260f, 300f, time * (30f + 12f * min(s, 8f)))
+            repeat(5) { dot(c, 180f, 172f, 120f + it * 8f, ((min(s / 8f, 1f) * 22).toInt() shl 24) or 0xFFC850) }
+            parasol(c, 180f, 172f, 240f, time * (30f + 12f * min(s, 8f)))
             goldWords(c, 448f)
         }
     }
@@ -422,7 +432,7 @@ private class MakedaRoad(
         sky(c)
         page(c) {
             val beat = abs(sin(time * 4.2f))
-            parasol(c, 180f, 270f, 370f + 16f * beat, time * 45f)
+            parasol(c, 180f, 182f, 224f + 12f * beat, time * 45f)
             porters(c, .6f)
             goldWords(c, 462f)
         }
@@ -489,10 +499,11 @@ private class MakedaRoad(
         for (r in 0..n) for (col in 0..n) {
             val u = col.toFloat() / n
             val v = r.toFloat() / n
-            val x = 800f + 650f * (u + .07f * sin(3.1416f * v))
-            val y = 560f + .4f * (x - 800f) + 410f * (v - .13f * sin(3.1416f * u))
-            mesh[i++] = (x - 440f) * .5902f * scale
-            mesh[i++] = top + (y - 270f) * .5902f * scale
+            // Corners inside the sail: (198,165) (425,235) (422,322) (195,312).
+            val x = 198f + 227f * u - 3f * v + 10f * sin(3.1416f * v)
+            val y = (165f + 70f * u) * (1f - v) + (312f + 10f * u) * v - 8f * sin(3.1416f * u)
+            mesh[i++] = x * scale
+            mesh[i++] = top + y * scale
         }
         c.drawBitmapMesh(writing, n, n, mesh, 0, null, 0, pen.bitmap)
         c.drawBitmap(art.rigging, null, RectF(0f, top, art.rigging.width * scale, top + art.rigging.height * scale), pen.bitmap)
@@ -531,9 +542,9 @@ private class MakedaRoad(
     private fun doorsRefrain(c: Board, s: Float) {
         sky(c)
         page(c) {
-            parasol(c, 66f, 232f + 4f * sin(time * 3f), 130f, time * 55f)
-            parasol(c, 294f, 232f + 4f * sin(time * 3f + 2f), 130f, -time * 55f)
-            parasol(c, 180f, 262f + 4f * sin(time * 3f + 4f), 205f, time * 45f)
+            parasol(c, 56f, 236f + 4f * sin(time * 3f), 112f, time * 55f)
+            parasol(c, 304f, 236f + 4f * sin(time * 3f + 2f), 112f, -time * 55f)
+            parasol(c, 180f, 228f + 4f * sin(time * 3f + 4f), 140f, time * 45f)
             angels(c, s)
             porters(c, .6f)
             goldWords(c, 455f)
@@ -545,40 +556,155 @@ private class MakedaRoad(
     private fun palace(c: Board, part: Part, s: Float) {
         full(c) { c.drawColor(0xFF28140A.toInt()) }
         page(c) {
-            val area = RectF(0f, 0f, 360f, 402f)
-            c.drawBitmap(art.throne, null, area, pen.bitmap)
+            val extra = (height / min(width / 330f, height / 640f) - 640f).coerceAtLeast(0f)
+            val tall = 390f + extra
+            val k = tall / art.throne.height
+            val left = 180f - art.throne.width * k / 2f
+            c.drawBitmap(art.throne, null, RectF(left, -extra, left + art.throne.width * k, 390f), pen.bitmap)
             val worn = if (effects) seg(s, .4f, 2.6f) else 1f
             if (worn > 0f) {
-                c.save(); c.clipRect(0f, 0f, 360f, 402f * worn)
-                c.drawBitmap(art.throneWorn, null, area, pen.bitmap)
+                val frame = RectF(left + 230f * k, -extra + 310f * k, left + 490f * k, -extra + 570f * k)
+                c.save(); c.clipRect(0f, -extra, 360f, frame.top - 4f + (frame.height() + 8f) * worn)
+                pen.shape.color = GOLD
+                c.drawRoundRect(RectF(frame).apply { inset(-4f, -4f) }, 6f, 6f, pen.shape)
+                c.drawBitmap(art.cover, null, frame, pen.bitmap)
                 c.restore()
-                if (worn < 1f) { pen.shape.color = GOLD; c.drawRect(70f, 402f * worn - 1f, 290f, 402f * worn + 1f, pen.shape) }
             }
             manuscript(c, part)
         }
     }
 
+    /** A word of the manuscript: where it sits, and where it comes from in the song. */
+    private class Inked(val spread: Int, val row: Int, val x: Float, val text: String, val line: Int, val from: Int)
+
+    /** The words flow from the left page to the right one, seven rows each, beside the drop cap at first. */
+    private fun flow(sung: List<Int>, p: Paint): Pair<String, List<Inked>> {
+        var cap = ""
+        val words = mutableListOf<Inked>()
+        var sheet = 0
+        var row = 0
+        var used = 0f
+        sung.forEach { n ->
+            Regex("\\S+").findAll(lines[n].text).forEach { match ->
+                var word = match.value
+                var from = match.range.first
+                if (cap.isEmpty()) {
+                    val at = word.indexOfFirst { it.isLetter() }
+                    if (at >= 0) {
+                        cap = word[at].uppercase()
+                        word = word.substring(at + 1)
+                        from += at + 1
+                    }
+                }
+                if (word.isNotEmpty()) {
+                    while (true) {
+                        val indent = if (sheet == 0 && row < 2) 40f else 0f
+                        val gap = if (used > 0f) p.measureText(" ") else 0f
+                        val wide = p.measureText(word)
+                        if (used == 0f || indent + used + gap + wide <= 140f) {
+                            val x = (if (sheet % 2 == 0) 28f else 195f) + indent + used + gap
+                            words += Inked(sheet / 2, row, x, word, n, from)
+                            used += gap + wide
+                            break
+                        }
+                        used = 0f
+                        if (++row == 7) { row = 0; sheet++ }
+                    }
+                }
+            }
+        }
+        return cap to words
+    }
+
     private fun manuscript(c: Board, part: Part) {
-        c.drawBitmap(art.parchment, null, RectF(0f, 390f, 360f, 640f), pen.bitmap)
         val p = pen.text
         p.shader = null; p.style = Paint.Style.FILL
         p.typeface = pen.uncial
-        // Left page: what was just sung. Right page: the line being written.
-        fun column(text: String, visible: Int, x: Float, color: Int) {
-            val rows = fitted(text, p, 19f, 138f, 7)
-            var left = visible
-            p.color = color
-            rows.forEachIndexed { i, row ->
-                if (left > 0) c.drawText(row.take(left), x, 390f + 62f + i * 24f, p)
-                left -= row.length + 1
+
+        // A visit to the palace goes on through its silences: the book keeps what was written.
+        var first = parts.indexOf(part)
+        while (first > 0 && parts[first - 1].stage in listOf(Stage.PALACE, Stage.STELE, Stage.THREAD)) first--
+        while (parts[first].stage != Stage.PALACE) first++
+        val opened = parts[first].startMs
+        var chant = 0
+        var inside = false
+        parts.take(first + 1).forEach {
+            if (it.stage == Stage.PALACE) { if (!inside) chant++; inside = true }
+            else if (it.stage != Stage.STELE && it.stage != Stage.THREAD) inside = false
+        }
+
+        val sung = lines.indices.filter {
+            it <= active && lines[it].timeMs >= opened && lines[it].timeMs < part.endMs && lines[it].text.isNotBlank()
+        }
+        p.textSize = 18f
+        val (cap, words) = flow(sung, p)
+        val visible = shown()
+        val written = words.filter { it.line != active || it.from < visible }
+        val spread = written.lastOrNull()?.spread ?: 0
+
+        /** One open double page. [writing] adds the red ink and the quill. */
+        fun sheet(number: Int, writing: Boolean) {
+            c.drawBitmap(art.parchment, null, RectF(0f, 390f, 360f, 640f), pen.bitmap)
+            p.shader = null; p.style = Paint.Style.FILL; p.typeface = pen.uncial
+            p.textAlign = Paint.Align.CENTER; p.textSize = 13f; p.color = 0xFF962814.toInt()
+            c.drawText("Chant " + "I".repeat(chant.coerceIn(1, 3)), 97f, 420f, p)
+            c.drawText("Le Palais", 266f, 420f, p)
+            if (number == 0 && cap.isNotEmpty() && written.isNotEmpty()) {
+                pen.shape.color = 0xFFC8963C.toInt()
+                c.drawRect(24f, 432f, 64f, 475f, pen.shape)
+                pen.shape.color = 0xFF912D19.toInt()
+                c.drawRect(27f, 435f, 61f, 472f, pen.shape)
+                p.textSize = 34f; p.color = 0xFFF5D282.toInt()
+                c.drawText(cap, 44f, 465f, p)
+            }
+            p.textAlign = Paint.Align.LEFT; p.textSize = 18f
+            val last = written.lastOrNull { it.spread == number }
+            written.filter { it.spread == number }.forEach { w ->
+                val letters = if (w.line == active) (visible - w.from).coerceIn(0, w.text.length) else w.text.length
+                val part2 = w.text.take(letters)
+                val fresh = writing && w === last && w.line == active && visible < lines[active].text.length
+                p.color = if (fresh) 0xFF962814.toInt() else 0xFF3A1E0C.toInt()
+                // A word longer than a page is narrowed to stay on it.
+                p.textScaleX = min(1f, 140f / p.measureText(w.text).coerceAtLeast(1f))
+                val y = 449f + w.row * 24.1f
+                c.drawText(part2, w.x, y, p)
+                if (writing && w === last && effects) quill(c, w.x + p.measureText(part2), y)
+                p.textScaleX = 1f
             }
         }
-        val past = (active - 1 downTo 0).firstOrNull { lines[it].text.isNotBlank() && lines[it].timeMs >= part.startMs }
-        past?.let { column(lines[it].text, lines[it].text.length, 28f, 0xFF3A1E0C.toInt()) }
-        line?.let { column(it.text, shown(), 196f, 0xFF92200F.toInt()) }
-        p.textSize = 13f; p.color = 0xFF961E12.toInt()
-        c.drawText("✦ Makeda ✦", 58f, 420f, p)
-        c.drawText("✦ Salomon ✦", 222f, 420f, p)
+
+        // When both pages are full, the right one turns over.
+        val top = written.firstOrNull { it.spread == spread }
+        var turn = 1f
+        if (effects && spread > 0 && top != null && top.line == active) {
+            val l = lines[top.line]
+            val next = lines.getOrNull(top.line + 1)?.timeMs ?: l.endMs ?: (l.timeMs + 4_000L)
+            val starts = l.words.firstOrNull { it.endChar > top.from }?.startMs
+                ?: (l.timeMs + (((next - l.timeMs) * .7f).coerceIn(300f, 4_000f) * top.from / l.text.length).toLong())
+            turn = ((now - starts) / 600f).coerceIn(0f, 1f)
+        }
+        if (turn >= 1f) sheet(spread, true)
+        else {
+            val old = turn < .5f
+            c.save(); c.clipRect(0f, 390f, 180f, 640f); sheet(spread - 1, false); c.restore()
+            c.save(); c.clipRect(180f, 390f, 360f, 640f); sheet(spread, false); c.restore()
+            c.save()
+            c.scale(abs(cos(turn * 3.1416f)), 1f, 180f, 515f)
+            c.clipRect(if (old) 180f else 0f, 398f, if (old) 360f else 180f, 632f)
+            sheet(if (old) spread - 1 else spread, false)
+            c.restore()
+        }
+    }
+
+    private fun quill(c: Board, x: Float, y: Float) {
+        val feather = Path().apply {
+            moveTo(x + 8f, y - 12f); lineTo(x + 20f, y - 34f); lineTo(x + 40f, y - 48f)
+            lineTo(x + 43f, y - 45f); lineTo(x + 32f, y - 26f); lineTo(x + 14f, y - 10f); close()
+        }
+        pen.shape.color = 0xFFF5EEDC.toInt()
+        c.drawPath(feather, pen.shape)
+        pen.shape.color = 0xFF82551F.toInt(); pen.shape.strokeWidth = 1.5f
+        c.drawLine(x, y, x + 40f, y - 47f, pen.shape)
     }
 
     /** Aksum: the central stele takes the cover from the ground up while the caravan arrives. */
@@ -692,43 +818,29 @@ private class MakedaRoad(
             val letters = title.trim().uppercase()
             if (letters.isEmpty()) return@page
             val cx = 30f + .505f * w
-            val from = top + .459f * h
-            val room = .23f * h
+            val from = top + .415f * h
+            val room = .29f * h
             val p = pen.text
             p.shader = null; p.style = Paint.Style.FILL; p.typeface = pen.uncial
-            val carved = ((t - .4f) / .45f).coerceIn(0f, 1f) * letters.length
-            fun chips(x: Float, y: Float, v: Float) {
-                repeat(14) {
-                    val a = it * 1.7f
-                    val r = 8f + v * (18f + it % 5 * 5f)
-                    dot(c, x + r * cos(a), y + r * sin(a) + v * v * 18f, 1.8f, if (it % 2 == 0) GOLD else 0xFFBEA078.toInt())
-                }
-            }
-            fun cut(text: String, x: Float, y: Float) {
-                p.color = 0xFFFFF4D6.toInt(); c.drawText(text, x + 1f, y + 2f, p)
-                p.color = 0xFF5C3818.toInt(); c.drawText(text, x, y, p)
-            }
-            if (letters.length <= 7) {
-                // Short titles are carved top to bottom.
-                p.textSize = min(27f, room / letters.length * .95f)
-                letters.forEachIndexed { i, ch ->
-                    if (carved > i) {
-                        val y = from + room * (i + .8f) / letters.length
-                        cut(ch.toString(), cx - p.measureText(ch.toString()) / 2f, y)
-                        if (carved < i + 1) chips(cx, y, carved - i)
+            var rows = fitted(letters, p, 24f, 74f, 7)
+            while (rows.size * p.textSize * 1.2f > room && p.textSize > 7f) rows = fitted(letters, p, p.textSize * .92f, 74f, 7)
+            var carved = (((t - .4f) / .45f).coerceIn(0f, 1f) * rows.sumOf { it.length }).toInt()
+            val first = from + (room - rows.size * p.textSize * 1.2f) / 2f + p.textSize
+            rows.forEachIndexed { i, row ->
+                val part2 = row.take(carved.coerceAtLeast(0))
+                val x = cx - p.measureText(row) / 2f
+                val y = first + i * p.textSize * 1.2f
+                p.color = 0xFFFFF4D6.toInt(); c.drawText(part2, x + 1f, y + 2f, p)
+                p.color = 0xFF5C3818.toInt(); c.drawText(part2, x, y, p)
+                if (carved > 0 && carved < row.length) {
+                    val tip = x + p.measureText(part2)
+                    repeat(10) {
+                        val angle = it * 1.7f + time * 9f
+                        val r = 5f + it % 5 * 4f
+                        dot(c, tip + r * cos(angle), y + r * sin(angle), 1.6f, if (it % 2 == 0) GOLD else 0xFFBEA078.toInt())
                     }
                 }
-            } else {
-                // Long titles run along the stele.
-                p.textSize = 24f
-                p.textSize *= min(1f, room / p.measureText(letters))
-                val wide = p.measureText(letters)
-                val y = from + room / 2f
-                c.save(); c.rotate(90f, cx, y)
-                val part2 = letters.take(ceil(carved).toInt())
-                cut(part2, cx - wide / 2f, y + p.textSize * .35f)
-                if (carved > 0f && carved < letters.length) chips(cx - wide / 2f + p.measureText(part2), y, carved % 1f)
-                c.restore()
+                carved -= row.length
             }
         }
     }
@@ -784,7 +896,7 @@ private class MakedaRoad(
             // The big parasol sweeps the palace in.
             to.stage == Stage.PALACE -> {
                 old(); fadeIn(seg(k, .45f, 1f))
-                page(c) { image(c, art.parasol, 180f, 280f, 200f + 700f * e, 180f * e, 1f - seg(k, .5f, .9f)) }
+                page(c) { if (k < .7f) parasol(c, 180f, 280f, 200f + 700f * e, 180f * e) }
             }
             // The gold thread leaves the book and leads to Aksum.
             to.stage == Stage.AKSOUM -> {
