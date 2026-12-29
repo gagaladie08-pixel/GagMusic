@@ -106,8 +106,10 @@ internal fun CountdownVisualButton(items: List<ChartItem>, chart: Chart, period:
 
 /** Étape 0 = ouverture, 1..n = éléments, n + 1 = récapitulatif. */
 @Composable
-private fun Countdown(top: List<ChartItem>, chart: Chart, l: Labels, style: Int, visible: Dp, onClose: () -> Unit) {
+private fun Countdown(source: List<ChartItem>, chart: Chart, l: Labels, style: Int, visible: Dp, onClose: () -> Unit) {
     val context = LocalContext.current
+    val art = remember { mutableStateMapOf<Long, String>() }
+    val top = source.map { item -> art[item.entityId]?.let { item.copy(coverUrl = it) } ?: item }
     val theme = Nova.theme
     val scope = rememberCoroutineScope()
     val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
@@ -131,6 +133,9 @@ private fun Countdown(top: List<ChartItem>, chart: Chart, l: Labels, style: Int,
                 val found = findUri(context, item, chart, targetTrack(context, item, chart))
                 if (found == null) missing[item.entityId] = true
                 found?.let {
+                    val broken = item.coverUrl.isNullOrBlank() ||
+                        context.imageLoader.execute(ImageRequest.Builder(context).data(item.coverUrl).build()) is coil.request.ErrorResult
+                    if (broken) embeddedCover(context, it)?.let { path -> art[item.entityId] = path }
                     // Lecture possible tout de suite (40 % du titre), affinée après analyse.
                     clips[item.entityId] = it to -1
                     if (!ready) { clips[item.entityId] = it to excerpt(context, it); ready = true }
@@ -285,6 +290,8 @@ private fun Recap(items: List<ChartItem>, l: Labels, onReplay: () -> Unit, onSha
     var ms by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { while (ms < 4500) { delay(50); ms += 50 } }
     fun p(from: Int) = ((ms - from) / 450f).coerceIn(0f, 1f)
+    androidx.compose.material3.ProvideTextStyle(androidx.compose.material3.LocalTextStyle.current.copy(
+        fontFamily = androidx.compose.ui.text.font.FontFamily.SansSerif, fontWeight = FontWeight.Bold)) {
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxWidth().graphicsLayer { translationY = (p(0) - 1f) * size.height }.background(theme.primary).padding(16.dp, 8.dp)) {
@@ -311,7 +318,7 @@ private fun Recap(items: List<ChartItem>, l: Labels, onReplay: () -> Unit, onSha
                 Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
                     Text(item.name, color = theme.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val names = item.secondary.orEmpty().split(", ")
-                    Text(if (names.size > 2) names.take(2).joinToString(", ") + " +${names.size - 2}" else names.joinToString(", "), color = theme.textSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(if (names.size > 2) names.take(2).joinToString(", ") + " +${names.size - 2}" else names.joinToString(", "), color = theme.text.copy(alpha = 0.85f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 val move = item.movement
                 Text(when (move) {
@@ -320,8 +327,8 @@ private fun Recap(items: List<ChartItem>, l: Labels, onReplay: () -> Unit, onSha
                     is Movement.Up -> "▲ ${move.places}"
                     is Movement.Down -> "▼ ${move.places}"
                     else -> "="
-                }, color = theme.background, fontSize = 11.sp, fontWeight = FontWeight.Black,
-                    modifier = Modifier.alpha(p(3200)).clip(RoundedCornerShape(50)).background(theme.accent).padding(8.dp, 2.dp))
+                }, color = if (theme.accent.luminance() > 0.18f) Color.Black else Color.White, fontSize = 12.sp, fontWeight = FontWeight.Black,
+                    modifier = Modifier.alpha(p(3200)).clip(RoundedCornerShape(50)).background(theme.accent.copy(alpha = 1f)).padding(8.dp, 2.dp))
             }
         }
         Row(Modifier.fillMaxWidth().padding(8.dp).alpha(p(3700)), Arrangement.SpaceEvenly) {
@@ -331,7 +338,19 @@ private fun Recap(items: List<ChartItem>, l: Labels, onReplay: () -> Unit, onSha
     }
     if (ms in 2600..3600) Fx(theme.signature, (ms - 2600) / 1000f)
     }
+    }
 }
+
+/** Pochette intégrée au fichier audio, copiée en cache ; null s'il n'y en a pas. */
+private fun embeddedCover(context: Context, uri: Uri): String? = runCatching {
+    val reader = android.media.MediaMetadataRetriever()
+    try {
+        reader.setDataSource(context, uri)
+        reader.embeddedPicture?.let { bytes ->
+            java.io.File(context.cacheDir, "countdown_${uri.lastPathSegment}.img").apply { writeBytes(bytes) }.absolutePath
+        }
+    } finally { reader.release() }
+}.getOrNull()
 
 private fun lastRank(i: ChartItem) = when (i.movement) {
     Movement.New -> "NEW"
@@ -564,9 +583,10 @@ private suspend fun share(context: Context, items: List<ChartItem>, l: Labels, h
             val y = 390f + i * 95f
             text("${item.officialPosition}", 50f, y, 40f)
             covers[i]?.let { paint.alpha = 255; canvas.drawBitmap(it, null, android.graphics.Rect(120, y.toInt() - 40, 200, y.toInt() + 40), paint) }
-            text(item.name.take(32), 220f, y, 36f)
+            text(item.name.take(30), 220f, y, 36f)
             text(item.secondary.orEmpty().take(40), 220f, y + 38f, 26f)
-            text(lastRank(item), 960f, y, 34f, head)
+            paint.color = head; canvas.drawRoundRect(930f, y - 38f, 1050f, y + 14f, 26f, 26f, paint)
+            paint.textAlign = Paint.Align.CENTER; text(lastRank(item), 990f, y, 32f, ink); paint.textAlign = Paint.Align.LEFT
         }
         val url = MediaStore.Images.Media.insertImage(context.contentResolver, bitmap, "nova_top10_${System.currentTimeMillis()}", null)
         val send = Intent(Intent.ACTION_SEND).setType("image/*").putExtra(Intent.EXTRA_STREAM, Uri.parse(url))
