@@ -121,12 +121,13 @@ fun CompactPlayActions(
     modifier: Modifier = Modifier,
     playTag: String = "library_play",
     shuffleTag: String = "library_shuffle",
+    buttonModifier: Modifier = Modifier.size(44.dp),
 ) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onPlay, enabled = enabled, modifier = Modifier.size(44.dp).testTag(playTag)) {
+        IconButton(onPlay, enabled = enabled, modifier = buttonModifier.testTag(playTag)) {
             Icon(Icons.Outlined.PlayArrow, "Tout lire", Modifier.size(24.dp), tint = LocalUniverse.current.primary)
         }
-        if (onShuffle != null) IconButton(onShuffle, enabled = enabled, modifier = Modifier.size(44.dp).testTag(shuffleTag)) {
+        if (onShuffle != null) IconButton(onShuffle, enabled = enabled, modifier = buttonModifier.testTag(shuffleTag)) {
             Icon(Icons.Outlined.Shuffle, "Aléatoire", Modifier.size(21.dp), tint = LocalUniverse.current.primary)
         }
     }
@@ -194,7 +195,7 @@ fun SwipeActions(key: String, enabled: Boolean, onNext: () -> Unit, onInfo: () -
 }
 
 @Composable
-fun TrackRow(track: Track, favorite: Boolean, current: Boolean, onPlay: () -> Unit, onFavorite: () -> Unit, onMenu: () -> Unit, onNext: () -> Unit, onInfo: () -> Unit, selected: Boolean = false, selecting: Boolean = false, onSelect: () -> Unit = {}) {
+fun TrackRow(track: Track, favorite: Boolean, current: Boolean, onPlay: () -> Unit, onFavorite: () -> Unit, onMenu: () -> Unit, onNext: () -> Unit, onInfo: () -> Unit, selected: Boolean = false, selecting: Boolean = false, onSelect: () -> Unit = {}, subtitle: String? = track.artist, themed: Boolean = false, showAlbum: Boolean = true) {
     SwipeActions(track.id, enabled = !selecting && track.playable, onNext, onInfo) {
         Row(Modifier.fillMaxWidth().testTag("track_${track.id.substringAfterLast('/')}").background(if (current || selected) LocalUniverse.current.primary.copy(alpha = .11f) else Color.Transparent)
             .combinedClickable(onClick = { if (selecting) onSelect() else if (track.playable) onPlay() else onInfo() }, onLongClick = onSelect)
@@ -208,17 +209,17 @@ fun TrackRow(track: Track, favorite: Boolean, current: Boolean, onPlay: () -> Un
                 Text(track.title, modifier = Modifier.titleMarquee(), style = MaterialTheme.typography.titleSmall, maxLines = 1, color = if (current) LocalUniverse.current.accent else LocalUniverse.current.text)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     LyricBadge(track.id)
-                    Text(track.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(subtitle ?: track.artist, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Text(if (track.pending) "Durée inconnue · en attente" else listOf(track.shownAlbum, if (track.year > 0) "${track.year}" else "").filter { it.isNotEmpty() }.joinToString(" · "), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = LocalUniverse.current.text.copy(alpha = .75f))
+                if (showAlbum || track.pending) Text(if (track.pending) "Durée inconnue · en attente" else listOf(track.shownAlbum, if (track.year > 0) "${track.year}" else "").filter { it.isNotEmpty() }.joinToString(" · "), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = LocalUniverse.current.text.copy(alpha = .75f))
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(if (track.pending) "—" else durationLabel(track.durationMs), style = MaterialTheme.typography.labelSmall)
                 IconButton(onFavorite, enabled = track.playable, modifier = Modifier.size(40.dp)) {
-                    Icon(if (favorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, if (favorite) "Retirer des favoris" else "Ajouter aux favoris", Modifier.size(21.dp), tint = if (favorite) LocalUniverse.current.primary else LocalUniverse.current.text.copy(alpha = .75f))
+                    Icon(if (favorite) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, if (favorite) "Retirer des favoris" else "Ajouter aux favoris", Modifier.size(21.dp), tint = if (favorite) LocalUniverse.current.primary else if (themed) LocalUniverse.current.accent else LocalUniverse.current.text.copy(alpha = .75f))
                 }
             }
-            IconButton(onMenu, Modifier.size(44.dp)) { Icon(Icons.Outlined.MoreVert, "Actions de ${track.title}", Modifier.size(22.dp)) }
+            IconButton(onMenu, Modifier.size(44.dp)) { Icon(Icons.Outlined.MoreVert, "Actions de ${track.title}", Modifier.size(22.dp), tint = if (themed) LocalUniverse.current.accent else androidx.compose.material3.LocalContentColor.current) }
         }
     }
 }

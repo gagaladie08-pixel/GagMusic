@@ -37,6 +37,21 @@ internal fun Modifier.themedChrome(): Modifier {
         .border(1.dp, Brush.linearGradient(listOf(t.primary, t.accent)), shape)
 }
 
+/** The slanted, uneven frame of the bottom bar, for themes whose player shape is a plain square. */
+private val slantedShape = GenericShape { size, _ ->
+    val w = size.width; val h = size.height
+    moveTo(0f, h * .10f); lineTo(w * .20f, 0f); lineTo(w * .95f, h * .05f); lineTo(w, h * .85f)
+    lineTo(w * .75f, h); lineTo(w * .05f, h * .93f); close()
+}
+
+/** A lighter frame for the main buttons of the Artists tab; the player keeps [themedChrome]. */
+@Composable
+internal fun Modifier.themedFrame(): Modifier {
+    val t = LocalUniverse.current
+    val shape = if (t.id == "villain") slantedShape else controlShape(t.id)
+    return background(t.primary.copy(alpha = .14f), shape).border(1.dp, t.text.copy(alpha = .45f), shape)
+}
+
 @Composable
 internal fun ThemedThumb() {
     val t = LocalUniverse.current

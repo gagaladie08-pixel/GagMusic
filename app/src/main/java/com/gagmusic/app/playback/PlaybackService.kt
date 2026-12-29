@@ -70,6 +70,16 @@ class PlaybackService : MediaSessionService() {
     private var repeatTimes: Int = 3
     private val queueStore by lazy { QueueStore(this) }
     private var placeSavedAt = 0L
+    private val playerPrefs by lazy { PlayerPrefs(this) }
+    private val soundEffects = SoundEffects()
+
+    /** Sleep timer and equalizer chosen in the player. */
+    private fun applyPlayerChoices() {
+        val until = playerPrefs.sleepUntil
+        if (player.pauseAtEndOfMediaItems != (until == -1L)) player.pauseAtEndOfMediaItems = until == -1L
+        if (until > 0 && System.currentTimeMillis() >= until) { player.pause(); playerPrefs.sleepUntil = 0 }
+        soundEffects.apply(player, playerPrefs.sound)
+    }
     private var repeatCounter: RepeatTimesCounter? = null
     private var counterTrackId: String? = null
     private fun refreshRepeatSetting() {
@@ -81,6 +91,7 @@ class PlaybackService : MediaSessionService() {
     private val ticker = object : Runnable {
         override fun run() {
             sample()
+            applyPlayerChoices()
             publishAmbient()
             if (player.isPlaying && SystemClock.elapsedRealtime() - placeSavedAt >= 5_000L) {
                 placeSavedAt = SystemClock.elapsedRealtime()
@@ -113,9 +124,10 @@ class PlaybackService : MediaSessionService() {
                 artwork = known?.artwork ?: metadata.artworkUri?.toString(),
                 durationMs = metadata.extras?.getLong("duration_ms")?.takeIf { it > 0 }
                     ?: player.duration.takeIf { it > 0 } ?: known?.durationMs ?: 0L,
-                positionMs = player.currentPosition.coerceAtLeast(0),
+                positionMs = (player.currentPosition - playerPrefs.delay(item.mediaId)).coerceAtLeast(0),
                 playing = player.isPlaying,
                 lyrics = lyrics,
+                fix = playerPrefs.fix(item.mediaId),
             ),
         )
     }
@@ -159,6 +171,12 @@ class PlaybackService : MediaSessionService() {
         statsListen = null
         passageStartedAt = null
     }
+    /** Atlas Nova counts a title as explored once half of it was really heard. */
+    private fun markAtlasHalf() {
+        val id = passageId ?: return
+        val duration = repository.trackById.value[id]?.durationMs ?: return
+        if (duration > 0 && counter.playedMs >= duration / 2) com.gagmusic.app.data.AtlasStore.markHalf(this, id)
+    }
     private fun sample(position: Long = player.currentPosition, playing: Boolean = player.isPlaying) {
         val id = player.currentMediaItem?.mediaId ?: return
         if (id == passageId) applyThreshold()
@@ -170,6 +188,7 @@ class PlaybackService : MediaSessionService() {
         } else if (counter.sample(position, SystemClock.elapsedRealtime(), playing, player.playbackParameters.speed)) {
             validateListen(id)
         }
+        markAtlasHalf()
         if (playing && passageStartedAt == null) passageStartedAt = System.currentTimeMillis()
         // Saved regularly and on pause, so little is lost if Android stops the process.
         if ((lastPlaying && !playing) || SystemClock.elapsedRealtime() - statsSavedAt >= 10_000L) saveListenedTime()
@@ -309,6 +328,9 @@ class PlaybackService : MediaSessionService() {
             setHandleAudioBecomingNoisy(true)
             setWakeMode(C.WAKE_MODE_LOCAL)
             addListener(object : Player.Listener {
+                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                    if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) playerPrefs.sleepUntil = 0
+                }
                 override fun onEvents(player: Player, events: Player.Events) {
                     publishLyricsRequest()
                     if (events.contains(Player.EVENT_TIMELINE_CHANGED)) queueStore.saveItems(player)
@@ -324,6 +346,7 @@ class PlaybackService : MediaSessionService() {
                     val oldId = oldPosition.mediaItem?.mediaId
                     // Credit the tail before a natural transition/seek; never credit the jump.
                     if (oldId != null && oldId == passageId && counter.sample(oldPosition.positionMs, now, lastPlaying, player.playbackParameters.speed)) validateListen(oldId)
+                    markAtlasHalf()
                     if (reason == Player.DISCONTINUITY_REASON_SEEK && oldId == newPosition.mediaItem?.mediaId) {
                         counter.rebase(newPosition.positionMs, now, player.isPlaying, player.playbackParameters.speed)
                     } else {
@@ -454,6 +477,7 @@ class PlaybackService : MediaSessionService() {
         app.automaticLyrics.stop()
         app.automaticArtists.stop()
         session?.release()
+        soundEffects.release()
         player.release()
         super.onDestroy()
     }

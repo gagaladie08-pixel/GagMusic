@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
@@ -47,7 +48,7 @@ private fun cutFor(id: String) = when (id) {
 
 @Composable
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-internal fun PuzzleBackdrop(artwork: String, playing: Boolean, modifier: Modifier = Modifier) {
+internal fun PuzzleBackdrop(artwork: String, playing: Boolean, modifier: Modifier = Modifier, medley: Boolean = false, calm: Boolean = false) {
     val context = LocalContext.current
     val spec = LocalUniverse.current
     val effects = LocalEffects.current
@@ -59,18 +60,44 @@ internal fun PuzzleBackdrop(artwork: String, playing: Boolean, modifier: Modifie
         }
     }
     var phase by remember(artwork) { mutableFloatStateOf(0f) }
-    LaunchedEffect(playing, effects) {
+    // With [medley] each song opens on the theme's show, then the shows follow the music.
+    val sequence = remember(artwork, spec.id, medley) { ShowSequencer(spec.id) }
+    var show by remember(sequence) { mutableStateOf(sequence.current) }
+    val cache = remember { HashMap<Pair<String, androidx.compose.ui.geometry.Size>, List<Piece>>() }
+    var pulse by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(playing, effects, sequence) {
         var last = 0L
         var energy = 0f
         while (playing && effects) withFrameNanos { now ->
             val dt = if (last == 0L) 0f else ((now - last) / 1e9f).coerceAtMost(.05f)
             last = now
             energy += (AudioTap.energy - energy) * .08f
-            phase = (phase + dt * (.07f + energy * .55f)) % 1f
+            if (medley) pulse = AudioTap.rhythm.pulse(android.os.SystemClock.elapsedRealtime())
+            // The great heart lingers so that several beats can be seen.
+            val beating = medley && show == "survivor" && AudioTap.rhythm.tempo.confidence >= .35f && phase > .50f && phase < .63f
+            // [calm] pages turn at one slow pace, music or not: a cycle lasts eighteen seconds.
+            val speed = if (calm) 1f / 18f else .07f + energy * .55f
+            val following = (phase + dt * speed * (if (beating) .3f else 1f)) % 1f
+            // A cycle ends on the whole picture: changing show there leaves no visible cut.
+            if (medley && following < phase) show = sequence.next(AudioTap.rhythm.tempo)
+            phase = following
         }
     }
     val cut = cutFor(spec.id)
-    Canvas(modifier.fillMaxSize()) {
+    // Some themes have their own pieces and choreography; the others keep the jigsaw below.
+    if (show in showThemes) {
+        Canvas(modifier.fillMaxSize().clipToBounds()) {
+            val bitmap = image ?: return@Canvas
+            val scale = max(size.width / bitmap.width, size.height / bitmap.height)
+            val dst = IntSize((bitmap.width * scale).toInt(), (bitmap.height * scale).toInt())
+            val at = IntOffset(((size.width - dst.width) / 2).toInt(), ((size.height - dst.height) / 2).toInt())
+            val pieces = cache.getOrPut(show to size) { showPieces(show, size.width, size.height) }
+            drawShow(show, phase, pieces, bitmap, at, dst, spec.accent, if (medley) pulse else null)
+        }
+        return
+    }
+    // Flying pieces stay inside the screen area that asked for them.
+    Canvas(modifier.fillMaxSize().clipToBounds()) {
         val bitmap = image ?: return@Canvas
         val cols = cut.columns
         val cell = max(size.width / cols, 1f)

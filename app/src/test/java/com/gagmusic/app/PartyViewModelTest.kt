@@ -68,6 +68,10 @@ class PartyViewModelTest {
         override fun startPlaying(toLocalMs: (Long) -> Long?) { clock = toLocalMs }
         override fun play(packet: AudioPacket) { played += packet }
         override fun stop() { stops++ }
+        var rate = 0
+        override fun setBitrate(bitrate: Int) { rate = bitrate }
+        var silent = false
+        override fun setMuted(muted: Boolean) { silent = muted }
     }
 
     private fun entry(role: PartyRole) = PartyEntry("ABC23", "me", if (role == PartyRole.HOST) listOf(host) else listOf(host, guest))
@@ -84,7 +88,7 @@ class PartyViewModelTest {
     private fun track(title: String = "Titre", cover: ByteArray? = byteArrayOf(1, 2)) = TrackInfo("m1", title, "Artiste", 200_000, cover, "ligne", "")
 
     @Test fun withoutAnAddressTheSessionStaysOnThePhoneAndSaysSo() = runBlocking {
-        val vm = PartyViewModel(MemoryPartySettings(), { NoNetworkPartyTransport() }, FakeAudio(), CoroutineScope(Dispatchers.Unconfined))
+        val vm = PartyViewModel(MemoryPartySettings(), { NoNetworkPartyTransport() }, FakeAudio(), CoroutineScope(Dispatchers.Unconfined), { 100_000L })
         assertNull(vm.relayUrl.value)
         vm.createNow("Awa")
         val session = vm.state.value.session
@@ -94,6 +98,25 @@ class PartyViewModelTest {
         vm.leave()
         vm.joinNow("abc23", "Awa")
         assertEquals(PartyMessage.UNREACHABLE, vm.state.value.message)
+    }
+
+    @Test fun onlyAGuestPausesAndOnlyForItself() = runBlocking {
+        val hostAudio = FakeAudio()
+        val hosting = viewModel(transport(), hostAudio)
+        hosting.createNow("Awa")
+        hosting.toggleGuestPause()
+        assertEquals(false, hosting.guestPaused.value)
+
+        val link = transport()
+        val audio = FakeAudio()
+        val vm = viewModel(link, audio)
+        vm.joinNow("ABC23", "Bob")
+        vm.toggleGuestPause()
+        assertEquals(true, audio.silent)
+        assertEquals(true, vm.guestPaused.value)
+        assertTrue(link.playbacks.isEmpty())
+        vm.leave()
+        assertEquals(false, vm.guestPaused.value)
     }
 
     @Test fun aSecondCreateKeepsTheSameSession() = runBlocking {
@@ -376,5 +399,97 @@ class PartyViewModelTest {
         val vm = viewModel(link)
         vm.joinNow("ABC23", "Bob")
         assertEquals("me", vm.state.value.session?.selfId)
+    }
+
+    private class FakeVoice : com.gagmusic.app.data.PartyVoice {
+        val heard = mutableListOf<Int>()
+        var done: (() -> Unit)? = null
+        override fun startRecording(onLimit: () -> Unit) = true
+        override fun stopRecording(): Pair<ByteArray, Long> = byteArrayOf(7) to 2_000L
+        override fun cancelRecording() = Unit
+        override fun play(sound: ByteArray, onDone: () -> Unit) { heard += sound[0].toInt(); done = onDone }
+        override fun stopPlaying() = Unit
+    }
+
+    private fun voiceLine(number: Int, from: String = "h1", old: Boolean = false) =
+        PartyEvent.ChatReceived(PartyChatLine(number, from, "Awa", "", 0, byteArrayOf(number.toByte()), 2_000, old))
+
+    @Test fun voiceMessagesAreHeardOneAfterTheOtherButNeverOnesOwnOrOldOnes() = runBlocking {
+        val link = transport()
+        val voice = FakeVoice()
+        val vm = PartyViewModel(MemoryPartySettings(), { link }, FakeAudio(), CoroutineScope(Dispatchers.Unconfined), { 100_000L }, voice = voice)
+        vm.joinNow("ABC23", "Bob")
+        link.shared.emit(voiceLine(1, old = true))
+        link.shared.emit(voiceLine(2, from = "me"))
+        link.shared.emit(voiceLine(3))
+        link.shared.emit(voiceLine(4))
+        assertEquals(listOf(3), voice.heard)
+        voice.done!!.invoke()
+        assertEquals(listOf(3, 4), voice.heard)
+        voice.done!!.invoke()
+        vm.setVoiceAutoPlay(false)
+        link.shared.emit(voiceLine(5))
+        assertEquals(listOf(3, 4), voice.heard)
+    }
+
+    @Test fun theHostSendsAt128UnlessItChooses256() = runBlocking {
+        val audio = FakeAudio()
+        val vm = viewModel(transport(), audio)
+        vm.createNow("Awa")
+        assertEquals(128_000, audio.rate)
+        vm.setBitrate(256_000)
+        assertEquals(256_000, audio.rate)
+        vm.setBitrate(999)
+        assertEquals(256_000, vm.bitrate.value)
+    }
+
+    @Test fun aNewSongIsSentWithoutAnyScreen() = runBlocking {
+        val link = transport()
+        val vm = viewModel(link)
+        val songs = kotlinx.coroutines.flow.MutableStateFlow<HostSong?>(HostSong("1", "Un", "A", 1_000, null, "", "", true))
+        vm.followHost(songs) { PlaybackInfo(true, 0, 1_000) }
+        vm.createNow("Awa")
+        songs.value = HostSong("2", "Deux", "A", 1_000, null, "", "", true)
+        assertEquals(listOf("Un", "Deux"), link.tracks.map { it.title })
+        vm.leave()
+    }
+
+    @Test fun aNetworkCutKeepsTheSessionAndRestartsTheGuestSound() = runBlocking {
+        val link = transport()
+        val audio = FakeAudio()
+        val vm = viewModel(link, audio)
+        vm.joinNow("ABC23", "Bob")
+        link.shared.emit(PartyEvent.Reconnecting)
+        assertTrue(vm.state.value.reconnecting)
+        assertNotNull(vm.state.value.session)
+        assertFalse(vm.sendChat("allô"))
+        audio.clock = null
+        link.shared.emit(PartyEvent.Reconnected(listOf(host, guest)))
+        assertFalse(vm.state.value.reconnecting)
+        assertNotNull(audio.clock)
+        vm.leave()
+    }
+
+    @Test fun aGuestIsToldWhenTheHostIsCutAndItsSoundRestartsAfter() = runBlocking {
+        val link = transport()
+        val audio = FakeAudio()
+        val vm = viewModel(link, audio)
+        vm.joinNow("ABC23", "Bob")
+        link.shared.emit(PartyEvent.HostAway(true))
+        assertTrue(vm.state.value.hostAway)
+        audio.clock = null
+        link.shared.emit(PartyEvent.HostAway(false))
+        assertFalse(vm.state.value.hostAway)
+        assertNotNull(audio.clock)
+        vm.leave()
+    }
+
+    @Test fun aGuestGetsASummaryWhenTheHostEndsTheSession() = runBlocking {
+        val link = transport()
+        val vm = viewModel(link)
+        vm.joinNow("ABC23", "Bob")
+        link.shared.emit(PartyEvent.TrackChanged(0, track("Un")))
+        link.shared.emit(PartyEvent.Ended)
+        assertEquals("1 morceau, moins d’une minute ensemble", vm.state.value.summary?.sentence())
     }
 }

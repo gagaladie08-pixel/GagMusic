@@ -76,7 +76,7 @@ fun ArtistGridCard(
     }
     val badgeTextSize = remember(badge) {
         val length = badge?.length ?: 2
-        (if (length >= 3) 8.5f else 10f).sp
+        (if (length >= 10) 8.5f else 10f).sp
     }
 
     Column(
@@ -97,10 +97,12 @@ fun ArtistGridCard(
                 Box(
                     Modifier.align(Alignment.BottomCenter)
                         .offset(y = badgeSize * .35f)
-                        .size(badgeSize)
-                        .clip(CircleShape)
+                        .height(badgeSize)
+                        .widthIn(min = badgeSize)
+                        .clip(controlShape(universe.id))
                         .background(universe.surface)
-                        .border(1.dp, universe.primary.copy(alpha = .25f), CircleShape),
+                        .border(1.dp, universe.primary.copy(alpha = .6f), controlShape(universe.id))
+                        .padding(horizontal = 8.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(

@@ -94,6 +94,7 @@ fun SettingsScreen(data: LocalData, vm: MainViewModel, onBack: () -> Unit, onApp
         item { SettingsCategory("Apparence") }
         item { SettingRow("Votre univers", LocalUniverse.current.name, Icons.Outlined.Palette, onAppearance) }
         item { SettingRow("Paroles en veille", "Sur l’écran verrouillé, jusqu’à ce que vous arrêtiez", Icons.Outlined.DarkMode, onAmbient) }
+        item { FloatingLyricsSetting() }
         item { SettingsCategory("Bibliothèque") }
         item { SettingRow("Relire la bibliothèque", "Réindexer l’affichage, sans toucher aux fichiers", Icons.Outlined.Refresh) { vm.repository.refresh(); vm.message("Actualisation de la bibliothèque demandée") } }
         item { SettingRow("Morceaux masqués", "${data.hidden.size} référence(s) · fichiers conservés", Icons.Outlined.VisibilityOff, onHidden) }
@@ -130,6 +131,7 @@ fun SettingsScreen(data: LocalData, vm: MainViewModel, onBack: () -> Unit, onApp
         item { SettingRow("Autorisation de notification", "Commandes de lecture et écran verrouillé", Icons.Outlined.NotificationsNone, onNotifications) }
         item { SettingRow("Autorisations Android", "Gérer l’accès à votre musique", Icons.Outlined.Security, onSystem) }
         item { SettingsCategory("À propos") }
+        item { SettingRow("Revoir l’introduction", "Les 7 scènes du premier lancement", Icons.Outlined.Refresh) { com.gagmusic.app.ui.onboarding.replayOnboarding(context) } }
         item { SectionHeader("Privé par construction") }
         item { Notice("La lecture reste locale et sans compte obligatoire. Les recherches activées démarrent automatiquement quand Internet est disponible ; seuls les champs nécessaires sont envoyés au service concerné. Aucun audio, historique ni bibliothèque complète n’est transmis. ML Kit peut émettre les diagnostics Google déclarés après activation. Les sauvegardes automatiques Android sont désactivées.") }
         item { SectionHeader("Fonctions et limites actuelles") }
@@ -187,6 +189,24 @@ fun SettingsScreen(data: LocalData, vm: MainViewModel, onBack: () -> Unit, onApp
         LazyColumn { items(context.assets.list(directory)?.filter { it.endsWith(".txt") }?.toList().orEmpty()) { name -> TextButton({ licenceText = context.assets.open("$directory/$name").bufferedReader().use { it.readText() } }) { Text(name.removeSuffix(".txt")) } } }
     }, confirmButton = { TextButton({ licenceDirectory = null }) { Text("Fermer") } }) }
     licenceText?.let { text -> AlertDialog(onDismissRequest = { licenceText = null }, title = { Text("Licence de la police") }, text = { LazyColumn { item { Text(text, style = MaterialTheme.typography.bodySmall) } } }, confirmButton = { TextButton({ licenceText = null }) { Text("Fermer") } }) }
+}
+
+@Composable
+private fun FloatingLyricsSetting() {
+    val context = LocalContext.current
+    val prefs = remember { com.gagmusic.app.playback.PlayerPrefs(context) }
+    var enabled by remember { mutableStateOf(prefs.floatingLyrics) }
+    fun change(value: Boolean) { enabled = value; prefs.floatingLyrics = value }
+    Row(Modifier.fillMaxWidth().clickable { change(!enabled) }.padding(horizontal = 24.dp, vertical = 12.dp).testTag("settings_floating_lyrics"),
+        verticalAlignment = Alignment.CenterVertically) {
+        GagIcon(Icons.Outlined.PictureInPicture, tint = LocalUniverse.current.accent)
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Fenêtre flottante", style = MaterialTheme.typography.titleSmall)
+            Text("Paroles en direct en petite fenêtre, en quittant le lecteur ou en réduisant l’écran", style = MaterialTheme.typography.bodySmall)
+        }
+        Switch(enabled, ::change)
+    }
 }
 
 @Composable

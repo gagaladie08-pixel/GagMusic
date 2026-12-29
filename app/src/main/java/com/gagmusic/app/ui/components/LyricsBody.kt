@@ -1,5 +1,6 @@
 package com.gagmusic.app.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
@@ -41,6 +42,13 @@ private suspend fun LazyListState.centerLyric(index: Int) {
 @Composable
 internal fun LyricsBody(trackKey: String, text: String, timed: List<LyricLine>, active: Int, positionMs: Long,
                         playing: Boolean, automatic: AutoLyricState, modifier: Modifier = Modifier, onSeek: (Long) -> Unit) {
+    LyricsBody(trackKey, text, timed, active, positionMs, playing, automatic, modifier, -1, true, onSeek)
+}
+
+/** [marked] outlines the line being edited; [followOnTap] false keeps the list still after a tap. */
+@Composable
+internal fun LyricsBody(trackKey: String, text: String, timed: List<LyricLine>, active: Int, positionMs: Long,
+                        playing: Boolean, automatic: AutoLyricState, modifier: Modifier, marked: Int, followOnTap: Boolean, onSeek: (Long) -> Unit) {
     val list = rememberLazyListState()
     var follow by remember(trackKey, text) { mutableStateOf(true) }
     val dragged by list.interactionSource.collectIsDraggedAsState()
@@ -67,7 +75,8 @@ internal fun LyricsBody(trackKey: String, text: String, timed: List<LyricLine>, 
                 else itemsIndexed(timed, key = { index, _ -> index }) { index, line ->
                     val current = index == active
                     Box(Modifier.fillMaxWidth().testTag("lyric_line_$index").semantics { selected = current }
-                        .clickable { follow = true; onSeek(line.timeMs) }.padding(vertical = 12.dp)) {
+                        .background(if (index == marked) universe.accent.copy(alpha = .18f) else androidx.compose.ui.graphics.Color.Transparent)
+                        .clickable { follow = followOnTap; onSeek(line.timeMs) }.padding(vertical = 12.dp)) {
                         KaraokeLine(line, current, positionMs, playing,
                             color = if (current && line.words.isEmpty()) universe.accent else universe.text.copy(alpha = if (current) .95f else .45f),
                             accent = universe.accent,

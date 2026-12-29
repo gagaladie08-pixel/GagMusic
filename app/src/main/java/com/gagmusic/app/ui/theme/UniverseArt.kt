@@ -27,7 +27,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 @Composable
-fun UniverseBackdrop(modifier: Modifier = Modifier, novaAmbience: Boolean = false) {
+fun UniverseBackdrop(modifier: Modifier = Modifier, novaAmbience: Boolean = false, overlay: Boolean = false) {
     val spec = LocalUniverse.current
     val enabled = LocalEffects.current
     // Where Nova's ambience is drawn over the screen, only the background colour stays here. A custom theme has no
@@ -47,7 +47,8 @@ fun UniverseBackdrop(modifier: Modifier = Modifier, novaAmbience: Boolean = fals
     Canvas(modifier.fillMaxSize()) {
         val w = size.width
         val h = size.height
-        drawRect(spec.background)
+        // [overlay] keeps what is underneath visible: only the theme's moving figures are drawn.
+        if (!overlay) drawRect(spec.background)
         // Stats pages are a flat background under the ambience: the same here.
         if (plain) return@Canvas
         drawRect(Brush.radialGradient(listOf(spec.glow.copy(alpha = .14f), Color.Transparent), center = Offset(w * .9f, h * .12f), radius = w * 1.1f))

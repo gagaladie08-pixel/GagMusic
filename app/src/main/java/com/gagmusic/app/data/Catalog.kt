@@ -80,7 +80,8 @@ object ArtistCredits {
             parts.size in 2..MAX_CREDITS && parts.all { it.length > 1 || it.artistNameKey() in knownNames } &&
                 (!knownMatch || parts.any { it.artistNameKey() in knownNames })
         val slash = pieces(part.split('/'))
-        val slashOk = accepted(slash) && (part.contains(" / ") || slash.any { it.artistNameKey() in knownNames })
+        // "Rihanna/ Drake" is a list too; only a slash glued on both sides can belong to a name.
+        val slashOk = accepted(slash) && (part.contains("/ ") || slash.any { it.artistNameKey() in knownNames })
         val x = pieces(part.split(xSeparator))
         // ` x ` is only a join when one side is already a known artist, otherwise
         // "Malcolm X" and "X Ambassadors" would be cut in half.
@@ -393,6 +394,16 @@ fun artistNote(group: ArtistGroup, data: LocalData): ArtistNote = data.artists[g
     // the "this is a fallback profile" distinction MainViewModel relies on.
     ?: data.artists[group.legacyId]?.takeIf { group.inheritLegacy && group.legacyId != group.id } ?: ArtistNote()
 
+/** One title alone is not proof: the record must say "Single" or carry the name of its song. */
+private fun looksLikeSingle(editions: List<AlbumEdition>, track: Track): Boolean {
+    val marked = Regex("(?i)(?:\\s[—–-]\\s*|[(\\[]\\s*)single\\s*[)\\]]?\\s*$")
+    val song = track.title.replace(Regex("(?i)\\s*[(\\[](?:feat|ft)\\b[^)\\]]*[)\\]]"), "")
+    if (editions.any { marked.containsMatchIn(it.name) }) return true
+    // A "Deluxe" or "Japan Version" names a whole album, even when only its title song is here.
+    if (editions.any { AlbumFamilies.baseTitle(it.name) != AlbumFamilies.titleKey(it.name) }) return false
+    return editions.any { AlbumFamilies.baseTitle(it.name) == AlbumFamilies.baseTitle(song) }
+}
+
 /** Edition relationships are local; recording identity remains separate from album title matching. */
 fun albumGroups(tracks: List<Track>, choices: CatalogChoices = CatalogChoices()): List<AlbumGroup> {
     val eligible = tracks.filter { it.playable && it.shownAlbum.isNotEmpty() }.distinctBy { it.id }
@@ -403,9 +414,29 @@ fun albumGroups(tracks: List<Track>, choices: CatalogChoices = CatalogChoices())
         if (identities.size <= 1) listOf(id to songs)
         else songs.groupBy { nativeAlbumArtists(it) ?: "unidentified:${it.id}" }.map { (artist, files) -> "$id:album-artists:$artist" to files }
     }
-    val editions = sources.map { (id, songs) ->
+    // Without an album-artist tag, each track artist is used instead, so every duet or "feat."
+    // became a one-track "single" of its own. Such fragments of one title join under the first
+    // credited artist, keeping that artist's usual edition id so choices made on it survive.
+    val handMade = choices.separated + choices.families.values.flatMap { it.editions }
+    fun untaggedKey(id: String, songs: List<Track>): String? {
+        if (id in handMade || id.startsWith("unidentified-album:")) return null
+        if (songs.any { it.albumArtist.isNotBlank() || it.nativeAlbumArtist.isNotBlank() || validMusicId(it.releaseId) }) return null
+        val main = ArtistCredits.parse(songs.first().artist).firstOrNull()?.name ?: return null
+        return "${AlbumFamilies.baseTitle(songs.first().album)}\n${main.artistNameKey()}"
+    }
+    val joined = sources.groupBy { (id, songs) -> untaggedKey(id, songs) ?: id }.values.flatMap { related ->
+        if (related.size == 1) listOf(Triple(related.first().first, related.first().second, null as String?))
+        // Identical titles become one edition; other spellings stay editions of the same artist.
+        else related.groupBy { it.second.first().album.normalized() }.values.map { parts ->
+            val largest = parts.maxByOrNull { it.second.size }!!.second.first()
+            val main = ArtistCredits.parse(largest.artist).first().name
+            val id = if (parts.size == 1) parts.first().first else "${largest.albumId}:${main.normalized()}"
+            Triple(id, parts.flatMap { it.second }, main as String?)
+        }
+    }
+    val editions = joined.map { (id, songs, mainArtist) ->
         val tagged = songs.map { it.releaseKind }.filter { it != ReleaseKind.UNKNOWN }.distinct().singleOrNull() ?: ReleaseKind.UNKNOWN
-        val artist = songs.first().catalogAlbumArtist
+        val artist = mainArtist ?: songs.first().catalogAlbumArtist
         val nativeCredits = songs.map { it.albumCredits }.filter { it.isNotEmpty() }.distinct().singleOrNull()
         AlbumEdition(id, songs.first().album, artist,
             songs.sortedWith(compareBy<Track> { it.discNumber }.thenBy { it.number }.thenBy { it.title.normalized() }.thenBy { it.id }),
@@ -456,7 +487,8 @@ fun albumGroups(tracks: List<Track>, choices: CatalogChoices = CatalogChoices())
                 // Only when the tags said nothing: a file tagged EP stays an EP, and a kind
                 // chosen in the menu still wins.
                 ?: if (kinds.isEmpty() && unique.size == 1 && ordered.all { it.tracks.size == 1 } && !separated &&
-                    representative.name.isNotBlank() && AlbumFamilies.titleKey(representative.name) !in AlbumFamilies.nameless) ReleaseKind.SINGLE
+                    representative.name.isNotBlank() && AlbumFamilies.titleKey(representative.name) !in AlbumFamilies.nameless &&
+                    looksLikeSingle(ordered, unique.single())) ReleaseKind.SINGLE
                 else if (kinds.size == 1) kinds.first() else if (ordered.size == 1) representative.kind else ReleaseKind.UNKNOWN,
             family?.id, family == null && (ordered.size > 1 || bucket.id != representative.id), bucket.reason)
     }.sortedBy { it.name.normalized() }

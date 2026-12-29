@@ -23,7 +23,9 @@ import com.novastats.app.ui.theme.ThemeFxHost
 internal fun AmbientScreen(now: AmbientNow, effects: Boolean, onClose: () -> Unit) {
     val original = now.lyrics?.original.orEmpty()
     val timing = now.lyrics?.originalTiming
-    val lines = remember(original, timing) { if (timing == null) emptyList() else LyricTiming.decode(original, timing) }
+    val lines = remember(original, timing, now.fix) {
+        if (timing == null) emptyList() else com.gagmusic.app.data.LyricFix.of(original, now.fix).apply(LyricTiming.decode(original, timing))
+    }
     ThemeFxHost(Modifier.fillMaxSize(), active = effects && !com.gagmusic.app.ui.components.angelImmersive) {
         Box(Modifier.fillMaxSize().testTag("ambient_screen")) {
             UniverseBackdrop(novaAmbience = true)

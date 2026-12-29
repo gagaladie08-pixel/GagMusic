@@ -39,6 +39,16 @@ class StatsInsights(
         return times.count { it in range.fromMs..range.toMs }
     }
 
+    /** The reader's history with one artist, or null when never heard. */
+    data class Story(val plays: Int, val rank: Int, val since: String, val last: String)
+
+    fun story(artist: String): Story? {
+        val times = artistTimes[key(artist)]?.takeIf { it.isNotEmpty() } ?: return null
+        val format = java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.FRENCH)
+        fun day(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalDate().format(format)
+        return Story(times.size, 1 + artistTimes.values.count { it.size > times.size }, day(times.min()), day(times.max()))
+    }
+
     fun trackPlays(period: PlayPeriod, today: LocalDate = LocalDate.now()): Map<String, Int> {
         val range = if (period == PlayPeriod.ALL) null else Dates.statsRangeFor(period.stats, today)
         return events.asSequence()

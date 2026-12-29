@@ -2,6 +2,10 @@
 
 package com.gagmusic.app.ui.screens
 
+import com.gagmusic.app.ui.components.CurrentTrackButton
+import com.gagmusic.app.ui.rememberKeptListState
+import com.gagmusic.app.ui.rememberKeptFlag
+import com.gagmusic.app.ui.rememberKeptText
 import com.gagmusic.app.ui.components.titleMarquee
 import com.gagmusic.app.data.shownAlbum
 import androidx.compose.foundation.layout.Row
@@ -101,7 +105,7 @@ fun QueueSheet(
     onCleanDuplicates: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val list = rememberLazyListState()
+    val list = rememberKeptListState("queue")
     val scope = rememberCoroutineScope()
     val universe = LocalUniverse.current
     val haptics = LocalHapticFeedback.current
@@ -124,8 +128,8 @@ fun QueueSheet(
     val albums = remember(queue, byId) { queue.mapNotNull { byId[it]?.takeIf { t -> t.shownAlbum.isNotEmpty() }?.albumKey }.distinct().size }
     val duplicates = remember(queue, currentIndex) { queueDuplicateIndices(queue, currentIndex) }
 
-    var searching by rememberSaveable { mutableStateOf(false) }
-    var query by rememberSaveable { mutableStateOf("") }
+    var searching by rememberKeptFlag("searching:queue")
+    var query by rememberKeptText("query:queue")
     val rows: List<QueueItem> = remember(entries, query, searching, byId, currentIndex) {
         if (!searching || query.isBlank()) {
             entries.mapIndexed { index, entry -> QueueItem(index, entry.token, byId[entry.id], pinned = false) }
@@ -147,7 +151,6 @@ fun QueueSheet(
 
     var picked by remember { mutableStateOf<Int?>(null) }
     var dragY by remember { mutableFloatStateOf(0f) }
-    var scrolledAway by remember { mutableStateOf(false) }
     fun release() { picked = null; dragY = 0f }
 
     /** Moves the picked row under the finger; the rest of the list animates around it. */
@@ -179,10 +182,6 @@ fun QueueSheet(
         // Scrolling moves the layout, not the finger: the row must follow the content.
         if (step != 0f) dragY += list.dispatchRawDelta(step)
         dragTo(centerY)
-    }
-
-    LaunchedEffect(list) {
-        snapshotFlow { list.firstVisibleItemIndex }.collect { scrolledAway = abs(it - currentIndex) > 2 }
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -279,13 +278,9 @@ fun QueueSheet(
             }
         }
         // Back to the playing row, exactly like the jump button of Namida's queue page.
-        if (scrolledAway && currentIndex in queue.indices) {
-            SmallFloatingActionButton(
-                onClick = { scope.launch { list.animateScrollToItem(currentIndex) } },
-                modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp).testTag("queue_jump_to_current"),
-                containerColor = universe.primary,
-            ) { Icon(Icons.Outlined.NearMe, "Revenir au morceau en cours") }
-        }
+        // While searching, rows are filtered: the pinned row already leads back.
+        CurrentTrackButton(list, if (!searching && currentIndex in queue.indices) currentIndex else -1,
+            Modifier.align(Alignment.BottomEnd).padding(20.dp), "queue_jump_to_current")
     }
 }
 

@@ -157,7 +157,7 @@ fun HomeScreen(onOpenTab: (NovaTab) -> Unit) {
                 Text("$greet ✨", style = MaterialTheme.typography.headlineMedium, color = theme.text, fontWeight = FontWeight.Black)
                 Text(dateLabel.replaceFirstChar { it.uppercase() }, color = theme.textSecondary, style = MaterialTheme.typography.bodyMedium)
             }
-            HomeSpotlightCard(artUrl, weekArtistName, weekArtistPhotoUrl) { onOpenTab(NovaTab.BILLBOARD) }
+            HomeSpotlightCard(artUrl, weekArtistName, weekArtistPhotoUrl, { onOpenTab(NovaTab.BILLBOARD) })
             Spacer(Modifier.height(4.dp))
             HomeQuickActions(onOpenTab)
         }
@@ -527,14 +527,24 @@ fun HomeScreen(onOpenTab: (NovaTab) -> Unit) {
  * [fallbackImage] lets the host offer its own picture for that artist when Nova has no portrait.
  */
 @Composable
-fun ArtistOfTheWeekCard(onOpenCharts: () -> Unit, fallbackImage: (artistName: String) -> String? = { null }) {
+fun ArtistOfTheWeekCard(onOpenCharts: () -> Unit, fallbackImage: (artistName: String) -> String? = { null }, height: androidx.compose.ui.unit.Dp = 178.dp) {
     val db = (LocalContext.current.applicationContext as NovaStatsApp).database
     val week = remember(Dates.today()) { Dates.statsRangeFor(Period.WEEKLY) }
     val artists by remember(week) { db.artistDao().topForPeriod(week.fromIso, week.toIso, 1) }.collectAsStateWithLifecycle(initialValue = emptyList())
     val tracks by remember(week) { db.trackDao().topForPeriod(week.fromIso, week.toIso, 1) }.collectAsStateWithLifecycle(initialValue = emptyList())
     val artist = artists.firstOrNull()?.artist
     val portrait = artist?.photoUrl ?: artist?.name?.let(fallbackImage)
-    HomeSpotlightCard(portrait ?: tracks.firstOrNull()?.track?.coverUrl, artist?.name, portrait, onOpenCharts)
+    HomeSpotlightCard(portrait ?: tracks.firstOrNull()?.track?.coverUrl, artist?.name, portrait, onOpenCharts, height)
+}
+
+/** The picture of this week's artist, chosen exactly like [ArtistOfTheWeekCard]; null without listens. */
+@Composable
+fun rememberArtistOfTheWeekImage(fallbackImage: (artistName: String) -> String? = { null }): String? {
+    val db = (LocalContext.current.applicationContext as? NovaStatsApp)?.database ?: return null
+    val week = remember(Dates.today()) { Dates.statsRangeFor(Period.WEEKLY) }
+    val artists by remember(week) { db.artistDao().topForPeriod(week.fromIso, week.toIso, 1) }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val artist = artists.firstOrNull()?.artist ?: return null
+    return (artist.photoUrl ?: fallbackImage(artist.name))?.takeIf { it.isNotBlank() }
 }
 
 /** "En cours de lecture" when embedded: exactly what the host's mini player shows. */
@@ -582,11 +592,11 @@ private fun HostNowPlayingCard() {
 }
 
 @Composable
-private fun HomeSpotlightCard(artUrl: String?, artistName: String?, artistPhotoUrl: String?, onOpenCharts: () -> Unit) {
+private fun HomeSpotlightCard(artUrl: String?, artistName: String?, artistPhotoUrl: String?, onOpenCharts: () -> Unit, height: androidx.compose.ui.unit.Dp = 178.dp) {
     val theme = Nova.theme
     val shape = Nova.cardShape
     Box(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).height(178.dp)
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).height(height)
             .clip(shape)
             .background(Brush.linearGradient(listOf(theme.surface, theme.primary.copy(alpha = 0.45f), theme.secondary.copy(alpha = 0.32f))))
     ) {

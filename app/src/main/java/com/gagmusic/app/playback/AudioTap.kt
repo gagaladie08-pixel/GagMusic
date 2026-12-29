@@ -41,7 +41,11 @@ object AudioTap {
     @Volatile var energy = 0f
         private set
 
+    /** Tempo of the music now playing, for the animations. */
+    val rhythm = TempoDetector()
+
     internal fun feed(pcm: ByteArray, size: Int) {
+        format?.let { rhythm.feed(pcm, size, it.sampleRate, it.channelCount, SystemClock.elapsedRealtime()) }
         var sum = 0L
         var count = 0
         var i = 0
@@ -75,6 +79,8 @@ class AudioTapProcessor : BaseAudioProcessor() {
         AudioTap.configured(TapFormat(inputAudioFormat.sampleRate, inputAudioFormat.channelCount))
         return inputAudioFormat
     }
+
+    override fun onFlush() { AudioTap.rhythm.reset() }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
         val size = inputBuffer.remaining()
