@@ -153,6 +153,8 @@ private fun Countdown(top: List<ChartItem>, chart: Chart, l: Labels, style: Int,
     val item = if (step == 0) top.firstOrNull() else if (step == end) top.lastOrNull() else top.getOrNull(heard - 1)
     val silent = step < end && item?.officialPosition == 1 && step != 0 && (early || ms < 2000)
     LaunchedEffect(item?.entityId, silent, step == 0, step == end, ready, clips[item?.entityId]?.first) {
+        // Le n°10 repart avec un lecteur neuf : celui de l'intro reste muet sur certains appareils.
+        if (ready && step == 1 && ms < 100) mixer.reset()
         if (ready) mixer.crossfade(
             if (silent) null else item?.let { clips[it.entityId] },
             millis = if (one && !silent) 100 else if (early) 1000 else 500,
@@ -171,6 +173,8 @@ private fun Countdown(top: List<ChartItem>, chart: Chart, l: Labels, style: Int,
                 Text(if (step == end) "" else l.header, color = theme.text, fontWeight = FontWeight.Black, modifier = Modifier.weight(1f))
                 TextButton(onClose) { Text("Fermer", color = theme.text) }
             }
+            if (ready && step <= 1) Text("Son : " + remember(ms / 500, step) { mixer.status() },
+                color = theme.textSecondary, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 12.dp))
             if (ready && step < end && item != null && (missing[item.entityId] == true || mixer.failed))
                 Text((if (mixer.failed) "Lecture impossible : " else "Fichier introuvable : ") + item.name,
                     color = theme.textSecondary, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 12.dp))
@@ -428,6 +432,14 @@ private class Mixer(private val context: Context) {
         }
         old?.release(); old = null
     }
+    /** Oublie le lecteur en cours : le prochain fondu en crée un neuf. */
+    fun reset() { current?.release(); current = null; uri = null }
+    /** Diagnostic temporaire du premier lecteur. */
+    fun status(): String = runCatching {
+        val p = current ?: return "aucun lecteur"
+        "lecture ${if (p.isPlaying) "oui" else "non"} · ${p.currentPosition / 1000}/${p.duration / 1000} s · " +
+            "volume ${(volume * 100).toInt()} % · média ${audio.getStreamVolume(AudioManager.STREAM_MUSIC)}/${audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)}"
+    }.getOrElse { "lecteur en erreur" }
     fun pause(p: Boolean) { paused = p; runCatching { if (p) { current?.pause(); old?.pause() } else { current?.start(); old?.start() } } }
     @Suppress("DEPRECATION")
     fun release() { current?.release(); old?.release(); current = null; old = null; audio.abandonAudioFocus(null) }
