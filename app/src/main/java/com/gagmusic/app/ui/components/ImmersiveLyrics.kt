@@ -70,7 +70,7 @@ internal fun ImmersiveLyrics(title: String, artist: String, lines: List<LyricLin
         return
     }
     if (spec.id == "chaos") {
-        ChaosScene(title, artist, lines, active, now, onReveal)
+        ChaosScene(artwork, title, artist, lines, active, now, onReveal)
         return
     }
     if (spec.id == "survivor") {
