@@ -56,6 +56,7 @@ internal fun CloudScene(title: String, artist: String, lines: List<LyricLine>, a
     val tube = ImageBitmap.imageResource(R.drawable.cloud_tube)
     val context = LocalContext.current
     val hand = remember { android.graphics.Typeface.createFromAsset(context.assets, "scene-fonts/pacifico.ttf") }
+    val script = remember { GlossFont.parse(context.assets.open("scene-fonts/gloss-script.txt").bufferedReader().use { it.readLines() }) }
     DisposableEffect(Unit) { angelImmersive = true; onDispose { angelImmersive = false } }
     val effects = LocalEffects.current
     val line = lines.getOrNull(active)
@@ -133,7 +134,21 @@ internal fun CloudScene(title: String, artist: String, lines: List<LyricLine>, a
                 .coerceIn(line.timeMs, line.timeMs + span.toLong())
             start to (span * (word.value.length + 1) / line.text.length).coerceAtLeast(120f)
         }
-        if (!chorus) {
+        if (!chorus && script.supports(line.text)) {
+            // Each word is traced in the time it is sung, and is finished before the next one starts.
+            val traced = FloatArray(words.size) { i ->
+                val (start, length) = timing[i]
+                val room = timing.getOrNull(i + 1)?.let { (it.first - start).toFloat() } ?: length
+                if (effects) ((now - start) / minOf(length, room).coerceAtLeast(1f)).coerceIn(0f, 1f) else 1f
+            }
+            val doneAt = timing.lastOrNull()?.let { it.first + it.second.toLong() } ?: line.timeMs
+            val out = if (!effects) 0f else ((now - line.timeMs) / 220f).coerceIn(0f, 1f) * (1f - ((now - doneAt) / 320f).coerceIn(0f, 1f))
+            // The applicator lifts and travels to the next word just before it is sung.
+            val coming = timing.indexOfFirst { it.first > now }
+            val hop = if (!effects || coming < 1) 0f else (1f - (timing[coming].first - now) / 160f).coerceIn(0f, 1f)
+            val glint = if (effects) (now - doneAt) / 700f else -1f
+            GlossTracing(script, line.text, traced, coming, hop, out, glint, 1f - (1f - section).pow(3), time, book, applicator, tube)
+        } else if (!chorus) {
             // Characters written so far, following the voice word by word.
             var written = 0f
             words.forEachIndexed { i, word ->
@@ -192,7 +207,122 @@ private fun HeartBurst(heart: ImageBitmap, swelling: Float, burst: Float) {
     }
 }
 
-/** Handwriting on the ruled lines, made of gloss, drawn by the tip of the applicator. */
+/** Cursive gloss traced stroke by stroke under the tip of the applicator, standing in relief on the page. */
+@Composable
+private fun GlossTracing(font: GlossFont, text: String, done: FloatArray, coming: Int, hop: Float, out: Float, glint: Float,
+                         arrived: Float, time: Float, book: ImageBitmap, applicator: ImageBitmap, tube: ImageBitmap) {
+    val layouts = remember(text) { HashMap<Float, GlossLayout>() }
+    Canvas(Modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+        val bookWidth = w * .96f
+        val bookHeight = bookWidth * book.height / book.width
+        // Same placement as the diary picture, including its floating movement.
+        val top = h * .22f - (1f - arrived) * h + sin(time * 1.3f) * h * .006f
+        val ruled = bookWidth * 48.35f / 994f
+        val page = layouts.getOrPut(w) { font.layout(text, bookWidth * .66f, ruled, 22) }
+        val origin = Offset(w * .02f + bookWidth * .53f, top + bookHeight * 139f / 1301f)
+        val thick = page.unit * 2.2f
+
+        // What is already on the page, and where the pen stands.
+        val drop = android.graphics.Path()
+        val dots = mutableListOf<Offset>()
+        var pen = page.words.firstOrNull()?.strokes?.firstOrNull()?.let { Offset(it.points[0], it.points[1]) } ?: Offset.Zero
+        page.words.forEachIndexed { index, word ->
+            var left = word.length * done.getOrElse(index) { 0f }
+            for (stroke in word.strokes) {
+                if (left <= 0f) break
+                val points = traced(stroke, left)
+                left -= stroke.length
+                drop.moveTo(points[0], points[1])
+                for (i in 0 until points.size / 2) {
+                    drop.lineTo(points[i * 2], points[i * 2 + 1])
+                    if (i % 4 == 1) dots += Offset(points[i * 2], points[i * 2 + 1])
+                }
+                pen = Offset(points[points.size - 2], points[points.size - 1])
+            }
+        }
+        var lift = 0f
+        page.words.getOrNull(coming)?.strokes?.firstOrNull()?.let {
+            if (hop > 0f) {
+                pen += (Offset(it.points[0], it.points[1]) - pen) * hop
+                lift = sin(hop * PI.toFloat()) * ruled * .8f
+            }
+        }
+
+        drawIntoCanvas { holder ->
+            val canvas = holder.nativeCanvas
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                style = android.graphics.Paint.Style.STROKE
+                strokeCap = android.graphics.Paint.Cap.ROUND
+                strokeJoin = android.graphics.Paint.Join.ROUND
+            }
+            fun layer(color: Long, width: Float, dx: Float = 0f, dy: Float = 0f) {
+                paint.color = color.toInt()
+                paint.strokeWidth = thick * width
+                canvas.save()
+                canvas.translate(origin.x + thick * dx, origin.y + thick * dy)
+                canvas.drawPath(drop, paint)
+                canvas.restore()
+            }
+            // Shadow, dark edge, pink body, light inside, then the wet reflection.
+            layer(0x22781E3C, 1.35f, .28f, .5f)
+            layer(0x44781E3C, 1f, .22f, .4f)
+            layer(0xFF9E0048, 1f)
+            layer(0xFFF02680, .78f, -.03f, -.05f)
+            layer(0xFFFF5AA6, .46f, -.08f, -.12f)
+            paint.pathEffect = android.graphics.DashPathEffect(floatArrayOf(thick * 2.2f, thick * .7f, thick * .4f, thick * 1.1f), 0f)
+            layer(0xD9FFF0F8, .15f, -.17f, -.22f)
+            paint.pathEffect = null
+            if (glint in 0f..1f) {
+                val x = -bookWidth * .5f + bookWidth * glint
+                paint.shader = android.graphics.LinearGradient(x - thick * 4, 0f, x + thick * 4, thick * 3,
+                    intArrayOf(0x00FFFFFF, 0xCCFFFFFF.toInt(), 0x00FFFFFF), null, android.graphics.Shader.TileMode.CLAMP)
+                layer(0xFFFFFFFF, .8f)
+                paint.shader = null
+            }
+            paint.style = android.graphics.Paint.Style.FILL
+            val random = Random(5)
+            dots.forEachIndexed { i, dot ->
+                val twinkle = abs(sin(time * 4f + i * 1.7f))
+                paint.color = android.graphics.Color.argb((60 + 190 * twinkle * twinkle).toInt(), 255, 220, 240)
+                canvas.drawCircle(origin.x + dot.x + (random.nextFloat() - .5f) * thick * .5f,
+                    origin.y + dot.y + (random.nextFloat() - .5f) * thick * .5f, thick * .06f, paint)
+            }
+            // The fresh bead under the tip.
+            if (out >= 1f && lift == 0f && dots.isNotEmpty()) {
+                paint.color = 0xFFF02680.toInt()
+                canvas.drawCircle(origin.x + pen.x, origin.y + pen.y, thick * .66f, paint)
+                paint.color = 0xE6FFF0F8.toInt()
+                canvas.drawCircle(origin.x + pen.x - thick * .2f, origin.y + pen.y - thick * .22f, thick * .16f, paint)
+            }
+        }
+        applicatorAndTube(origin + pen - Offset(0f, lift), out, top, bookHeight, applicator, tube)
+    }
+}
+
+/** The tube stays open in the corner; at rest the applicator closes it again. */
+private fun DrawScope.applicatorAndTube(writing: Offset, out: Float, top: Float, bookHeight: Float,
+                                        applicator: ImageBitmap, tube: ImageBitmap) {
+    val w = size.width
+    val tubeHeight = size.height * .16f
+    val tubeWidth = tubeHeight * tube.width / tube.height
+    val neck = Offset(w * .84f, top + bookHeight * .99f - tubeHeight)
+    val length = tubeHeight * 1.4f
+    val penWidth = length * applicator.width / applicator.height
+    val rest = neck + Offset(0f, length * .64f)
+    // Lift clear of the tube first, then travel to the page.
+    val lifted = Offset(rest.x, neck.y - length * .05f)
+    val tip = if (out < .3f) rest + (lifted - rest) * (out / .3f) else lifted + (writing - lifted) * ((out - .3f) / .7f)
+    fun applicatorAt() = rotate(38f * ((out - .3f) / .7f).coerceIn(0f, 1f), tip) {
+        picture(applicator, tip.x - penWidth / 2, tip.y - length * .98f, penWidth)
+    }
+    if (out < .3f) applicatorAt()
+    picture(tube, neck.x - tubeWidth / 2, neck.y, tubeWidth, if (out < .15f) .88f else 1f)
+    if (out >= .3f) applicatorAt()
+}
+
+/** Fallback for letters the gloss script cannot trace: the handwriting font, uncovered from the left. */
 @Composable
 private fun GlossWriting(text: String, written: Float, out: Float, arrived: Float, time: Float, hand: android.graphics.Typeface,
                          book: ImageBitmap, applicator: ImageBitmap, tube: ImageBitmap) {
@@ -266,22 +396,7 @@ private fun GlossWriting(text: String, written: Float, out: Float, arrived: Floa
                 canvas.restore()
             }
         }
-        // The tube stays open in the corner; at rest the applicator closes it again.
-        val tubeHeight = h * .16f
-        val tubeWidth = tubeHeight * tube.width / tube.height
-        val neck = Offset(w * .84f, top + bookHeight * .99f - tubeHeight)
-        val length = tubeHeight * 1.4f
-        val penWidth = length * applicator.width / applicator.height
-        val rest = neck + Offset(0f, length * .64f)
         val writing = pen + Offset(0f, if (out >= 1f) sin(time * 15f) * ruled * .45f else 0f)
-        // Lift clear of the tube first, then travel to the page.
-        val lifted = Offset(rest.x, neck.y - length * .05f)
-        val tip = if (out < .3f) rest + (lifted - rest) * (out / .3f) else lifted + (writing - lifted) * ((out - .3f) / .7f)
-        fun applicatorAt() = rotate(38f * ((out - .3f) / .7f).coerceIn(0f, 1f), tip) {
-            picture(applicator, tip.x - penWidth / 2, tip.y - length * .98f, penWidth)
-        }
-        if (out < .3f) applicatorAt()
-        picture(tube, neck.x - tubeWidth / 2, neck.y, tubeWidth, if (out < .15f) .88f else 1f)
-        if (out >= .3f) applicatorAt()
+        applicatorAndTube(writing, out, top, bookHeight, applicator, tube)
     }
 }
