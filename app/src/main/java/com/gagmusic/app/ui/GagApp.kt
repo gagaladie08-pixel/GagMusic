@@ -344,6 +344,7 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                                     7 -> NovaStatsTheme(theme = if (settings.selected == "custom") com.gagmusic.app.ui.theme.ThemeLink.novaTheme(settings.universe) else NovaThemes.byId(statsThemeId)) { NovaApp() }
                                     else -> com.gagmusic.app.ui.screens.GagTubeScreen(library.tracks, tubeSearch, playback.playing,
                                         portrait = { name -> vm.artistNoteFor(com.gagmusic.app.data.ArtistCredit(name).id).portrait },
+                                        biography = { name -> vm.artistNoteFor(com.gagmusic.app.data.ArtistCredit(name).id).biography },
                                         onToggleMusic = { vm.toggle() },
                                         onAudio = { id -> library.tracks.firstOrNull { it.id == id }?.let { vm.play(listOf(it), it) } },
                                         onBeforePlay = { if (playback.playing) vm.toggle() })

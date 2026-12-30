@@ -794,7 +794,7 @@ private enum class ArtistTrackFilter(val label: String) { ALL("Tous"), FAVORITES
 
 /** A strip of theme-shaped choices, all visible; it scrolls sideways on a narrow screen. */
 @Composable
-private fun ChoiceRow(labels: List<String>, selected: Int, tag: String, onSelect: (Int) -> Unit) {
+internal fun ChoiceRow(labels: List<String>, selected: Int, tag: String, onSelect: (Int) -> Unit) {
     val universe = LocalUniverse.current
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         labels.forEachIndexed { index, label ->

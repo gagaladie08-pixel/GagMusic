@@ -98,6 +98,15 @@ object ClipSession {
         expanded = true
     }
 
+    /** Puts clips right after the one being watched; without one, nothing happens. */
+    fun playNext(items: List<ClipItem>) {
+        val exo = player ?: return
+        if (items.isEmpty() || queue.isEmpty()) return
+        val at = (exo.currentMediaItemIndex + 1).coerceIn(0, queue.size)
+        queue = queue.subList(0, at) + items + queue.subList(at, queue.size)
+        exo.addMediaItems(at, items.map { MediaItem.fromUri(ClipStore.uri(it.id)) })
+    }
+
     private fun create(application: GagApplication): ExoPlayer {
         val exo = ExoPlayer.Builder(application).build()
         exo.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)

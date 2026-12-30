@@ -80,7 +80,7 @@ private enum class ClipSort(val label: String) { DATE("Date"), TITLE("Titre"), A
 private enum class Inbox(val label: String) { TO_FIX("À corriger"), TO_CHECK("À vérifier"), IGNORED("Ignorées") }
 
 /** A clip ready to be shown. */
-private data class Clip(val video: Video, val info: ClipInfo, val views: Int, val favorite: Boolean) {
+internal data class Clip(val video: Video, val info: ClipInfo, val views: Int, val favorite: Boolean) {
     val type = clipType(info.version)
 }
 
@@ -92,6 +92,7 @@ fun GagTubeScreen(
     searching: Boolean,
     musicPlaying: Boolean,
     portrait: (String) -> String?,
+    biography: (String) -> String,
     onToggleMusic: () -> Unit,
     onAudio: (String) -> Unit,
     onBeforePlay: () -> Unit,
@@ -112,6 +113,7 @@ fun GagTubeScreen(
     var tab by rememberSaveable { mutableStateOf(TubeTab.HOME) }
     var playlists by remember { mutableStateOf(store.playlists()) }
     var listing by remember { mutableStateOf<List<Long>?>(null) }
+    var openedArtist by rememberSaveable { mutableStateOf<String?>(null) }
     val settings = remember { context.getSharedPreferences("gagtube_player", Context.MODE_PRIVATE) }
     var preview by remember { mutableStateOf(settings.getBoolean("preview", true)) }
     var refreshes by remember { mutableIntStateOf(0) }
@@ -186,19 +188,36 @@ fun GagTubeScreen(
     fun matches(clip: Clip) = wanted.isEmpty() || wanted in ClipRules.normalize("${clip.video.name} ${clip.info.artist} ${clip.info.title}")
     val clips = kinds[ClipKind.CLIP].orEmpty().map(::clip).filter(::matches)
 
+    fun songs() = tracks.associateBy { ClipRules.normalize(it.artist) to ClipRules.normalize(it.title) }
+    fun item(entry: Clip, songs: Map<Pair<String, String>, Track>): ClipItem {
+        val info = entry.info
+        val song = songs[ClipRules.normalize(info.artist) to ClipRules.normalize(info.statsTitle)]
+        return ClipItem(entry.video.id, info.shownTitle, info.artist,
+            // A clip still "to correct" is not counted.
+            statsArtist = if (info.review) "" else info.artist, statsTitle = if (info.review) "" else info.statsTitle,
+            trackId = song?.id, songDurationMs = song?.durationMs ?: 0L)
+    }
     fun play(queue: List<Clip>, start: Clip) {
         onBeforePlay()
         val index = queue.indexOfFirst { it.video.id == start.video.id }.coerceAtLeast(0)
-        val songs = tracks.associateBy { ClipRules.normalize(it.artist) to ClipRules.normalize(it.title) }
-        val items = queue.map { entry ->
-            val info = entry.info
-            val song = songs[ClipRules.normalize(info.artist) to ClipRules.normalize(info.statsTitle)]
-            ClipItem(entry.video.id, info.shownTitle, info.artist,
-                // A clip still "to correct" is not counted.
-                statsArtist = if (info.review) "" else info.artist, statsTitle = if (info.review) "" else info.statsTitle,
-                trackId = song?.id, songDurationMs = song?.durationMs ?: 0L)
+        val songs = songs()
+        ClipSession.start(context, queue.map { item(it, songs) }, index)
+    }
+    fun playNext(queue: List<Clip>) {
+        if (queue.isEmpty()) return
+        if (ClipSession.current == null) return play(queue, queue.first())
+        val songs = songs()
+        ClipSession.playNext(queue.map { item(it, songs) })
+    }
+    // A manual merge is a correction of each clip's artists; the files are not touched.
+    fun merge(queue: List<Clip>, from: String, to: String) {
+        queue.forEach { entry ->
+            val credits = entry.info.artist.split(',').map(String::trim)
+                .map { if (ClipRules.normalize(it) == ClipRules.normalize(from)) to else it }
+                .distinctBy(ClipRules::normalize)
+            names.correct(entry.video.id, ClipInfo(credits.joinToString(", "), entry.info.title, entry.info.version))
         }
-        ClipSession.start(context, items, index)
+        corrected++
     }
     fun choose(ids: Collection<Long>, isClip: Boolean) {
         ids.forEach { store.choose(it, isClip) }
@@ -248,7 +267,10 @@ fun GagTubeScreen(
                 }
             }) { TubeHome(clips, actions, refreshes, preview, musicPlaying, portrait, onToggleMusic) }
             TubeTab.CLIPS -> TubeClips(clips, actions, playlists, onFavorite = { favorite(it, true) }, onNotClips = { choose(it, false) })
-            TubeTab.ARTISTS -> EmptyState("Artistes", "Bientôt disponible.", Icons.Outlined.PeopleOutline, Modifier.fillMaxSize())
+            // Every clip, whatever the search above: the tab has its own.
+            TubeTab.ARTISTS -> TubeArtists(kinds[ClipKind.CLIP].orEmpty().map(::clip), listening, actions,
+                opened = openedArtist, onOpen = { openedArtist = it }, portrait = portrait, biography = biography,
+                onPlayNext = ::playNext, onPlaylist = { listing = it.toList() }, onMerge = ::merge)
             TubeTab.VIDEO -> EmptyState("Vidéo", "Cet onglet sera développé en dernier.", Icons.Outlined.OndemandVideo, Modifier.fillMaxSize())
             TubeTab.SETTINGS -> TubeInbox(
                 preview = preview,
@@ -287,7 +309,7 @@ private fun AccessNotice(partial: Boolean, total: Int) {
     }
 }
 
-private class ClipActions(
+internal class ClipActions(
     val play: (List<Clip>, Clip) -> Unit,
     val edit: (Clip) -> Unit,
     val toggleFavorite: (Clip) -> Unit,
@@ -302,7 +324,7 @@ private fun details(clip: Clip): String = listOfNotNull(
 ).joinToString(" · ")
 
 @Composable
-private fun ClipMenu(clip: Clip, actions: ClipActions, isClip: Boolean = true) {
+internal fun ClipMenu(clip: Clip, actions: ClipActions, isClip: Boolean = true) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton({ open = true }) { Icon(Icons.Outlined.MoreVert, "Options : ${clip.info.shownTitle}") }
@@ -545,7 +567,7 @@ private fun TubeClips(clips: List<Clip>, actions: ClipActions, playlists: Map<St
 }
 
 @Composable
-private fun ClipRow(clip: Clip, modifier: Modifier, trailing: @Composable () -> Unit) {
+internal fun ClipRow(clip: Clip, modifier: Modifier, trailing: @Composable () -> Unit) {
     Row(modifier.fillMaxWidth().padding(start = 16.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         ClipStill(clip.video.id, Modifier.size(96.dp, 54.dp))
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
