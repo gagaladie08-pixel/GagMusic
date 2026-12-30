@@ -31,7 +31,11 @@ Le code est dans `app/src/main/java/com/gagmusic/app/ui/components/`.
 | Pop Revolution | `PopScene.kt` | Monde 1989 et monde BABYMONSTER en alternance : polaroïds, toit, scène, arène, jukebox ; écriture au marqueur |
 | Villain Era | `VillainScene.kt` | « La revanche en une » : la presse l’attaque, elle reprend sa une ; couplets en trois lieux (mur scotché, chambre noire, kiosque) ; titre barré puis réécrit au rouge à lèvres ; le feu ouvre les refrains ; mur de unes au final, baiser en outro |
 | Velvet Stage | `VelvetScene.kt` | « Le soir de la première » : un projecteur suit la pochette ; loge au miroir, coulisses, enseigne à paillettes, lune et poussière d’étoiles, fosse, hall-pochette, chevalet, bougie ; changements par la machinerie du théâtre ; public au final, lampe à éteindre |
+| Pink Y2K | `PinkScene.kt`, `PinkPlan.kt`, `PinkExtras.kt` | « Allô, bubblegum » : un message devient jeton, boule de gomme, CD puis « Bisous » ; clapet à breloques, machine à chewing-gums, baladeur CD ; trois refrains différents ; bulles à éclater pendant les silences ; rythme calé sur les battements |
+| Bad Angel | `SignatureScenes.kt`, `AngelArt.kt`, `AngelFinale.kt` | Cathédrale sous l’orage : portes, confessionnal, nef aux cierges ; la fissure ouvre l’écran avant le refrain ; pochette sur la toile du parapluie au refrain |
 
 ## Refus notés
 
 - Villain Era : le serpent animé sur le téléphone n’a pas convaincu ; il a été remplacé par le mur qui se fissure.
+- Pink Y2K : polices et animations d’écriture génériques, transitions faibles, tremblement des lettres T9.
+- Bad Angel : les ailes, au rendu non réussi.
