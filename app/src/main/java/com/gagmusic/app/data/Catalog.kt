@@ -236,19 +236,45 @@ enum class CatalogSort(val label: String) {
     NAME_ASC("Nom A → Z"),
     NAME_DESC("Nom Z → A"),
     MOST_PLAYS("Nombre d’écoutes → moins d’écoutes"),
+    LEAST_PLAYS("Moins d’écoutes → plus d’écoutes"),
     MOST_TRACKS("Plus de titres → moins de titres"),
     FEWEST_TRACKS("Moins de titres → plus de titres"),
+    LONGEST("Plus long → plus court"),
+    SHORTEST("Plus court → plus long"),
+    NEWEST("Plus récent → plus ancien"),
+    OLDEST("Plus ancien → plus récent"),
+    ARTIST_ASC("Artiste A → Z"),
+    ARTIST_DESC("Artiste Z → A");
+
+    val usesPlays: Boolean get() = this == MOST_PLAYS || this == LEAST_PLAYS
 }
-fun <T> sortCatalog(values: List<T>, sort: CatalogSort, name: (T) -> String, count: (T) -> Int): List<T> {
+
+/** The figures only some indexes can provide; an index leaves out what it does not know. */
+class SortKeys<T>(
+    val plays: (T) -> Int = { 0 },
+    val duration: (T) -> Long = { 0L },
+    val year: (T) -> Int = { 0 },
+    val artist: (T) -> String = { "" },
+)
+
+fun <T> sortCatalog(values: List<T>, sort: CatalogSort, name: (T) -> String, count: (T) -> Int,
+                    keys: SortKeys<T> = SortKeys()): List<T> {
     val alpha = compareBy<T> { name(it).normalized() }.thenBy { name(it) }
+    val byArtist = compareBy<T> { keys.artist(it).normalized() }
     val order = when (sort) {
         CatalogSort.NAME_ASC -> alpha
-        // Plays are an artist-index idea: a release has no history of its own, so the option
-        // never appears there and, if a stored preference asks for it, falls back to the name.
-        CatalogSort.MOST_PLAYS -> alpha
         CatalogSort.NAME_DESC -> alpha.reversed()
+        CatalogSort.MOST_PLAYS -> compareByDescending<T> { keys.plays(it) }.then(alpha)
+        CatalogSort.LEAST_PLAYS -> compareBy<T> { keys.plays(it) }.then(alpha)
         CatalogSort.MOST_TRACKS -> compareByDescending(count).then(alpha)
         CatalogSort.FEWEST_TRACKS -> compareBy(count).then(alpha)
+        CatalogSort.LONGEST -> compareByDescending<T> { keys.duration(it) }.then(alpha)
+        CatalogSort.SHORTEST -> compareBy<T> { keys.duration(it) }.then(alpha)
+        // An unknown year (0) always closes the list, in both directions.
+        CatalogSort.NEWEST -> compareByDescending<T> { keys.year(it) }.then(alpha)
+        CatalogSort.OLDEST -> compareBy<T> { keys.year(it).takeIf { year -> year > 0 } ?: Int.MAX_VALUE }.then(alpha)
+        CatalogSort.ARTIST_ASC -> byArtist.then(alpha)
+        CatalogSort.ARTIST_DESC -> byArtist.reversed().then(alpha)
     }
     return values.sortedWith(order)
 }
@@ -564,17 +590,9 @@ fun sortArtists(values: List<ArtistGroup>, sort: CatalogSort, counts: Map<String
     sortArtistsBy(values, sort) { group -> group.tracks.sumOf { counts.getOrDefault(it.id, 0) } }
 
 /** The same orders, with the listen figure supplied per artist card. */
-fun sortArtistsBy(values: List<ArtistGroup>, sort: CatalogSort, plays: (ArtistGroup) -> Int): List<ArtistGroup> {
-    val alpha = compareBy<ArtistGroup> { it.name.normalized() }.thenBy { it.name }
-    val order = when (sort) {
-        CatalogSort.NAME_ASC -> alpha
-        CatalogSort.NAME_DESC -> alpha.reversed()
-        CatalogSort.MOST_PLAYS -> compareByDescending<ArtistGroup> { plays(it) > 0 }.thenByDescending { plays(it) }.then(alpha)
-        CatalogSort.MOST_TRACKS -> compareByDescending<ArtistGroup> { it.tracks.size }.then(alpha)
-        CatalogSort.FEWEST_TRACKS -> compareBy<ArtistGroup> { it.tracks.size }.then(alpha)
-    }
-    return values.sortedWith(order)
-}
+fun sortArtistsBy(values: List<ArtistGroup>, sort: CatalogSort, plays: (ArtistGroup) -> Int): List<ArtistGroup> =
+    sortCatalog(values, sort, { it.name }, { it.tracks.size },
+        SortKeys(plays = plays, duration = { group -> group.tracks.sumOf { it.durationMs } }))
 
 /**
  * The view of an index, cycling through one control: rows, two columns, three, four, rows.

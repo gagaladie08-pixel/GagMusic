@@ -84,16 +84,23 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
     val period = PlayPeriod.entries.firstOrNull { it.name == periodName } ?: PlayPeriod.ALL
     val artistPlays = remember(artistList, insights, period, counts, sort) {
         artistList.associate { group ->
-            group.id to (insights?.artistPlays(group.name, if (sort == CatalogSort.MOST_PLAYS) period else PlayPeriod.ALL) ?: group.tracks.sumOf { counts.getOrDefault(it.id, 0) })
+            group.id to (insights?.artistPlays(group.name, if (sort.usesPlays) period else PlayPeriod.ALL) ?: group.tracks.sumOf { counts.getOrDefault(it.id, 0) })
         }
     }
     val artistResults = remember(artistList, sort, query, artistPlays) {
         sortArtistsBy(artistList.filter { query.normalized() in it.name.normalized() }, sort) { artistPlays[it.id] ?: 0 }
     }
+    val trackPlays = remember(insights, counts) { insights?.trackPlays(PlayPeriod.ALL) ?: counts }
+    val albumKeys = SortKeys<AlbumGroup>(
+        plays = { group -> group.tracks.sumOf { trackPlays[it.id] ?: 0 } },
+        duration = { group -> group.tracks.sumOf { it.durationMs } },
+        year = { it.year },
+        artist = { it.artist },
+    )
     val albumResults = sortCatalog(albumList.filter { group ->
         group.kind !in setOf(ReleaseKind.SINGLE, ReleaseKind.COMPILATION) && (kindName == "ALL" || group.kind.name == kindName) &&
             group.editions.any { query.normalized() in (it.name + " " + it.artist).normalized() }
-    }, sort, { it.name }, { it.tracks.size })
+    }, sort, { it.name }, { it.tracks.size }, albumKeys)
     val selectedAlbums = albumResults.filter { it.id in selected }
     val selectedTracks = (if (artists) artistResults.filter { it.id in selected }.flatMap { it.tracks } else selectedAlbums.flatMap { it.tracks }).distinctBy { it.id }
     fun select(id: String) { selected = if (id in selected) selected - id else selected + id }
@@ -141,7 +148,7 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
                 overflow = TextOverflow.Ellipsis,
             )
             if (selected.isEmpty()) {
-                val headerChrome = if (artists) chrome else Modifier.size(34.dp).padding(1.dp).themedChrome()
+                val headerChrome = if (artists) chrome else Modifier.size(36.dp).padding(3.dp).themedChrome()
                 CompactPlayActions(
                     enabled = indexTracks.isNotEmpty(),
                     onPlay = { vm.play(indexTracks) },
@@ -150,22 +157,11 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
                     shuffleTag = "catalog_shuffle",
                     buttonModifier = headerChrome,
                 )
-                IconButton({ searching = !searching }, headerChrome.testTag("catalog_search")) {
-                    Icon(Icons.Outlined.Search, "Rechercher")
+                IconButton({ searching = !searching }, headerChrome.activeControl(searching).testTag("catalog_search")) {
+                    Icon(Icons.Outlined.Search, "Rechercher", tint = activeTint(searching))
                 }
-                Box {
-                    IconButton({ sortOpen = true }, headerChrome.testTag("catalog_sort")) {
-                        Icon(Icons.Outlined.Sort, if (artists) "Trier par nom, titres ou écoutes" else "Trier par nom ou nombre de titres")
-                    }
-                    DropdownMenu(sortOpen, { sortOpen = false }) {
-                        // Both indexes keep the two track-count orders; "plays" is offered on
-                        // the artists tab only, where a history can actually rank the entries.
-                        val options = if (artists) CatalogSort.entries
-                                      else CatalogSort.entries.filter { it != CatalogSort.MOST_PLAYS }
-                        options.forEach { value -> DropdownMenuItem({ Text((if (sort == value) "✓ " else "") + value.label) }, {
-                            sortName = value.name; preferences.edit().putString(preferenceKey, value.name).apply(); sortOpen = false
-                        }, modifier = Modifier.testTag("catalog_sort_${value.name}")) }
-                    }
+                IconButton({ sortOpen = true }, headerChrome.activeControl(sortOpen).testTag("catalog_sort")) {
+                    Icon(Icons.Outlined.Sort, "Trier", tint = activeTint(sortOpen))
                 }
                 // One icon, showing what it will give rather than what the screen is now:
                 // a grid means "show me cards", a list means "show me rows".
@@ -190,7 +186,10 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
                     )
                 }
                 if (!artists) Box {
-                    IconButton({ kindOpen = true }, if (artists) Modifier else headerChrome) { Icon(Icons.Outlined.FilterList, "Filtrer les types de sorties") }
+                    val filtering = kindOpen || kindName != "ALL"
+                    IconButton({ kindOpen = true }, headerChrome.activeControl(filtering)) {
+                        Icon(Icons.Outlined.FilterList, "Filtrer les types de sorties", tint = activeTint(filtering))
+                    }
                     DropdownMenu(kindOpen, { kindOpen = false }) {
                         DropdownMenuItem({ Text("Tous les types de cet index") }, { kindName = "ALL"; kindOpen = false; selected = emptySet() })
                         listOf(ReleaseKind.ALBUM, ReleaseKind.EP, ReleaseKind.MIXTAPE, ReleaseKind.UNKNOWN).forEach { value -> DropdownMenuItem({ Text(value.label) }, { kindName = value.name; kindOpen = false; selected = emptySet() }) }
@@ -210,7 +209,7 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
             color = LocalUniverse.current.text.copy(alpha = .8f),
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 3.dp).testTag("catalog_figures"),
         )
-        if (artists && insights != null && sort == CatalogSort.MOST_PLAYS) PeriodChips(period, {
+        if (artists && insights != null && sort.usesPlays) PeriodChips(period, {
             periodName = it.name; preferences.edit().putString("artist_period", it.name).apply()
         }, Modifier.padding(horizontal = 20.dp).testTag("artist_period"), fill = true)
         HorizontalDivider(color = LocalUniverse.current.primary.copy(alpha = .22f))
@@ -274,7 +273,7 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
                 val gridColumns = columns.coerceIn(1, 4)
                 val cell = ((maxWidth - 24.dp - gutter * (gridColumns - 1)) / gridColumns).coerceAtLeast(48.dp)
                 // The badge answers the sort: titles when titles are sorted, plays when plays are.
-                val badgeCountsPlays = sort == CatalogSort.MOST_PLAYS
+                val badgeCountsPlays = sort.usesPlays
                 LazyVerticalGrid(
                     state = rememberKeptGridState("catalog_grid:$artists"),
                     columns = GridCells.Fixed(gridColumns),
@@ -327,6 +326,11 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
 
     if (grouping) GroupEditionsDialog(selectedAlbums, { grouping = false }) { original ->
         vm.groupEditions(selectedAlbums.flatMap { it.editions }.map { it.id }.toSet(), original) { id -> grouping = false; selected = emptySet(); onAlbum(id) }
+    }
+    if (sortOpen) SortSheet(artists, sort, onDismiss = { sortOpen = false }) { choice ->
+        sortName = choice.name
+        preferences.edit().putString(preferenceKey, choice.name).apply()
+        sortOpen = false
     }
     info?.let { value -> AlertDialog(onDismissRequest = { info = null }, title = { Text("Informations locales") }, text = { Text(value) }, confirmButton = { TextButton({ info = null }) { Text("Fermer") } }) }
 }
@@ -717,6 +721,15 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
     if (legacyOpen) LegacyArtistProfilesDialog(group, oldProfiles, data, vm) { legacyOpen = false }
     // The ranking keeps its own screen: ten rows with their play counts read better alone than
     // wedged under a library of four hundred titles.
+    if (menu) AlbumActionsSheet(group, facts.joinToString(" · "), { menu = false }) { action ->
+        menu = false
+        when (action) {
+            AlbumAction.PLAY_NEXT -> vm.next(group.tracks)
+            AlbumAction.ADD -> actions.add(group.tracks)
+            AlbumAction.COVER -> onCovers()
+            else -> dialog = action.dialog
+        }
+    }
     if (topOpen) ArtistTopDialog(
         artist = group.name,
         top = top,
@@ -1270,6 +1283,7 @@ fun AlbumDetail(group: AlbumGroup, data: LocalData, playback: PlaybackUi, vm: Ma
         totalDurationLabel(group.tracks.sumOf { it.durationMs }),
     )
     val artistLinks = remember(group, data.catalog) { artistGroups(group.editions.flatMap { it.tracks }, data.catalog) }
+    val mainArtist = remember(artistLinks, group.artist) { mainArtistOf(group, artistLinks) }
 
     val insights = LocalStatsInsights.current
     val counts = remember(data.events) { data.events.groupingBy { it.trackId }.eachCount() }
@@ -1298,22 +1312,6 @@ fun AlbumDetail(group: AlbumGroup, data: LocalData, playback: PlaybackUi, vm: Ma
                             onBack = onBack, onMenu = { menu = true }, heightTrim = hero.heightTrim,
                             roundPortrait = false, menuLabel = "Actions de l’album",
                         )
-                        Box(Modifier.align(Alignment.TopEnd)) {
-                            DropdownMenu(menu, { menu = false }) {
-                                DropdownMenuItem({ Text("Lire ensuite") }, { menu = false; vm.next(group.tracks) })
-                                DropdownMenuItem({ Text("Ajouter à une playlist") }, { menu = false; actions.add(group.tracks) })
-                                DropdownMenuItem({ Text("Informations sur l’album") }, { menu = false; dialog = "info" })
-                                DropdownMenuItem({ Text("Aller dans l’artiste") }, { menu = false; dialog = "artists" })
-                                DropdownMenuItem({ Text("Changer la pochette") }, { menu = false; onCovers() })
-                                if (group.editions.size > 1) {
-                                    DropdownMenuItem({ Text("Choisir l’édition représentative") }, { menu = false; dialog = "representative" })
-                                    DropdownMenuItem({ Text("Choisir l’édition d’origine / ordre") }, { menu = false; dialog = "original" })
-                                    DropdownMenuItem({ Text("Séparer les éditions") }, { menu = false; dialog = "separate" })
-                                    DropdownMenuItem({ Text("Vérifier les enregistrements communs") }, { menu = false; dialog = "recordings" })
-                                }
-                                DropdownMenuItem({ Text("Classer cette sortie") }, { menu = false; dialog = "kind" })
-                            }
-                        }
                     }
                 }
                 item(key = "actions") {
@@ -1334,12 +1332,21 @@ fun AlbumDetail(group: AlbumGroup, data: LocalData, playback: PlaybackUi, vm: Ma
                                 Text("Top 10")
                             }
                         }
-                        artistLinks.forEach { artist -> TextButton({ onArtist(artist.id) }) { Text(artist.name) } }
+                        mainArtist?.let { artist -> TextButton({ onArtist(artist.id) }) { Text(artist.name) } }
                         if (group.editions.size > 1) Text("${group.editions.size} éditions · ordre d’origine retenu, puis ajouts", style = MaterialTheme.typography.bodySmall)
                         data.covers[group.representative.tracks.first().albumKey]?.let { saved -> SavedAttribution("Pochette d’affichage seulement · fichiers intacts\n${saved.source}") }
                     }
                 }
             })
+    }
+    if (menu) AlbumActionsSheet(group, facts.joinToString(" · "), { menu = false }) { action ->
+        menu = false
+        when (action) {
+            AlbumAction.PLAY_NEXT -> vm.next(group.tracks)
+            AlbumAction.ADD -> actions.add(group.tracks)
+            AlbumAction.COVER -> onCovers()
+            else -> dialog = action.dialog
+        }
     }
     if (topOpen) ArtistTopDialog(
         artist = group.name, top = top, plays = topPlays,
@@ -1353,7 +1360,7 @@ fun AlbumDetail(group: AlbumGroup, data: LocalData, playback: PlaybackUi, vm: Ma
         "info" -> AlertDialog(onDismissRequest = { dialog = "" }, title = { Text("Éditions et sources locales") }, text = { Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState())) { Text(albumInformation(group)) } }, confirmButton = { TextButton({ dialog = "" }) { Text("Fermer") } })
         "representative", "original" -> EditionChoiceDialog(group, dialog == "original", { dialog = "" }) { edition -> vm.chooseEdition(group, edition, dialog == "original"); dialog = "" }
         "kind" -> ReleaseKindDialog(group, { dialog = "" }) { kind -> vm.classifyRelease(group.id, kind); dialog = "" }
-        "artists" -> AlertDialog(onDismissRequest = { dialog = "" }, title = { Text("Artistes de cette sortie") }, text = { Column { artistGroups(group.editions.flatMap { it.tracks }, data.catalog).forEach { artist -> TextButton({ dialog = ""; onArtist(artist.id) }) { Text(artist.name) } } } }, confirmButton = { TextButton({ dialog = "" }) { Text("Fermer") } })
+        "artists" -> ReleaseArtistsSheet(group, artistLinks, mainArtist, { dialog = "" }) { id -> dialog = ""; onArtist(id) }
         "separate" -> AlertDialog(onDismissRequest = { dialog = "" }, title = { Text("Séparer les éditions ?") }, text = { Text("Chaque édition retrouve sa carte. Les fichiers, associations d’enregistrements, favoris, paroles et playlists restent intacts. Aucune fusion automatique de ce groupe ne sera réappliquée.") }, confirmButton = { TextButton({ vm.separateEditions(group); dialog = ""; onBack() }) { Text("Séparer") } }, dismissButton = { TextButton({ dialog = "" }) { Text("Annuler") } })
         "recordings" -> RecordingAssociationsDialog(group, data.catalog, vm) { dialog = "" }
     }
