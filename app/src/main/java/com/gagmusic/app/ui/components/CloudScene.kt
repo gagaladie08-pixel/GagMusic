@@ -2,6 +2,14 @@
 
 package com.gagmusic.app.ui.components
 
+import android.graphics.Bitmap
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.drawable.BitmapDrawable
+import coil.imageLoader
+import coil.request.ImageRequest
+import coil.request.SuccessResult
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -38,78 +46,265 @@ import kotlin.math.*
 import kotlin.random.Random
 
 private val Ink = Color(0xFF8E1650)
+// The gold frame on the closed diary, as fractions of its picture.
+private const val FRAME_X = 0.3391f
+private const val FRAME_Y = 0.2403f
+private const val FRAME_W = 0.3173f
+private const val FRAME_H = 0.2007f
 
 private fun DrawScope.picture(image: ImageBitmap, x: Float, y: Float, width: Float, alpha: Float = 1f) {
     drawImage(image, dstOffset = IntOffset(x.toInt(), y.toInt()),
         dstSize = IntSize(width.toInt(), (width * image.height / image.width).toInt()), alpha = alpha.coerceIn(0f, 1f))
 }
 
-/** Cloud Nine: verses are written in a fluffy diary, the chorus happens above the clouds. */
+internal enum class CloudPhase { Intro, Verse1, Pre1, Chorus1, Verse2, Pre2, Chorus2, Verse3, Bridge, Outro }
+
+/** Where each line belongs, read from the repeated (chorus) lines alone. */
+internal fun cloudPhases(chorus: List<Boolean>): List<CloudPhase> {
+    val result = MutableList(chorus.size) { CloudPhase.Verse1 }
+    var sung = 0
+    var from = 0
+    while (from < chorus.size) {
+        var end = from
+        while (end < chorus.size && chorus[end] == chorus[from]) end++
+        if (chorus[from]) {
+            sung++
+            for (i in from until end) result[i] = if (sung == 1) CloudPhase.Chorus1 else CloudPhase.Chorus2
+        } else {
+            val length = end - from
+            // The last lines before a chorus lift towards it.
+            val pre = if (end < chorus.size && sung < 2 && length >= 4) 2 else 0
+            for (i in from until end) result[i] = when {
+                sung == 0 -> if (i >= end - pre) CloudPhase.Pre1 else CloudPhase.Verse1
+                sung == 1 -> if (i >= end - pre) CloudPhase.Pre2 else CloudPhase.Verse2
+                length >= 4 && i >= from + length / 2 -> CloudPhase.Bridge
+                else -> CloudPhase.Verse3
+            }
+        }
+        from = end
+    }
+    return result
+}
+
+/** Balloon centre and width as fractions of the screen. */
+private fun pose(phase: CloudPhase) = when (phase) {
+    CloudPhase.Intro, CloudPhase.Outro -> Triple(.5f, .5f, 0f)
+    CloudPhase.Verse1 -> Triple(.5f, .17f, .24f)
+    CloudPhase.Pre1 -> Triple(.52f, .3f, .5f)
+    CloudPhase.Chorus1 -> Triple(.5f, .28f, .66f)
+    CloudPhase.Verse2 -> Triple(.5f, .16f, .3f)
+    CloudPhase.Pre2 -> Triple(.5f, .28f, .46f)
+    CloudPhase.Chorus2 -> Triple(.5f, .27f, .7f)
+    CloudPhase.Verse3 -> Triple(.78f, .17f, .26f)
+    CloudPhase.Bridge -> Triple(.5f, .68f, .36f)
+}
+
+private fun backdrop(phase: CloudPhase) = when (phase) {
+    CloudPhase.Intro, CloudPhase.Verse1, CloudPhase.Pre1, CloudPhase.Outro -> R.drawable.cloud_room
+    CloudPhase.Chorus1 -> R.drawable.cloud_castle
+    CloudPhase.Verse2 -> R.drawable.cloud_afternoon
+    CloudPhase.Chorus2 -> R.drawable.cloud_sunset
+    CloudPhase.Pre2, CloudPhase.Verse3 -> R.drawable.cloud_night
+    CloudPhase.Bridge -> R.drawable.cloud_fog
+}
+
+/** The sleeve printed on the foil heart, keeping its folds and shine. */
+private fun sleeveBalloon(balloon: Bitmap, cover: Bitmap?): Bitmap {
+    val out = balloon.copy(Bitmap.Config.ARGB_8888, true)
+    val canvas = android.graphics.Canvas(out)
+    val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+    val all = android.graphics.Rect(0, 0, out.width, out.height)
+    paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.MULTIPLY)
+    if (cover == null) {
+        paint.color = 0xFFFF78AA.toInt()
+        canvas.drawRect(all, paint)
+    } else {
+        canvas.drawBitmap(cover, null, android.graphics.Rect(0, 0, out.width, (out.height * .9f).toInt()), paint)
+        paint.color = 0xFFFF78AA.toInt()
+        canvas.drawRect(0f, out.height * .9f, out.width.toFloat(), out.height.toFloat(), paint)
+    }
+    // Multiply also paints the transparent corners: cut back to the balloon.
+    paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+    canvas.drawBitmap(balloon, 0f, 0f, paint)
+    paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SCREEN)
+    paint.alpha = 40
+    canvas.drawBitmap(balloon, 0f, 0f, paint)
+    return out
+}
+
+/** Fills [width] x [height] from the top-left corner without stretching. */
+private fun DrawScope.fill(image: ImageBitmap, topLeft: Offset, width: Float, height: Float, alpha: Float = 1f) {
+    val scale = maxOf(width / image.width, height / image.height)
+    val w = (width / scale).toInt()
+    val h = (height / scale).toInt()
+    drawImage(image, IntOffset((image.width - w) / 2, (image.height - h) / 2), IntSize(w, h),
+        IntOffset(topLeft.x.toInt(), topLeft.y.toInt()), IntSize(width.toInt(), height.toInt()), alpha.coerceIn(0f, 1f))
+}
+
+/** Cloud Nine, "the heart balloon": the sleeve leaves the diary, climbs to the stars and comes home. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-internal fun CloudScene(title: String, artist: String, lines: List<LyricLine>, active: Int, now: Long, onReveal: () -> Unit) {
+internal fun CloudScene(artwork: String, title: String, artist: String, lines: List<LyricLine>, active: Int, now: Long,
+                        onReveal: () -> Unit) {
     val book = ImageBitmap.imageResource(R.drawable.cloud_book)
+    val diary = ImageBitmap.imageResource(R.drawable.cloud_diary_closed)
+    val foil = ImageBitmap.imageResource(R.drawable.cloud_balloon_heart)
+    val swing = ImageBitmap.imageResource(R.drawable.cloud_swing)
+    val moon = ImageBitmap.imageResource(R.drawable.cloud_moon)
     val puff = ImageBitmap.imageResource(R.drawable.cloud_puff)
-    val heart = ImageBitmap.imageResource(R.drawable.cloud_heart)
     val butterfly = ImageBitmap.imageResource(R.drawable.cloud_butterfly)
     val applicator = ImageBitmap.imageResource(R.drawable.cloud_applicator)
     val tube = ImageBitmap.imageResource(R.drawable.cloud_tube)
     val context = LocalContext.current
     val hand = remember { android.graphics.Typeface.createFromAsset(context.assets, "scene-fonts/pacifico.ttf") }
     val script = remember { GlossFont.parse(context.assets.open("scene-fonts/gloss-script.txt").bufferedReader().use { it.readLines() }) }
+    val cover by produceState<Bitmap?>(null, artwork) {
+        value = null
+        if (artwork.isNotEmpty()) {
+            val result = context.imageLoader.execute(ImageRequest.Builder(context).data(artwork).size(700).allowHardware(false).build())
+            value = ((result as? SuccessResult)?.drawable as? BitmapDrawable)?.bitmap
+        }
+    }
+    val balloon = remember(foil, cover) { sleeveBalloon(foil.asAndroidBitmap(), cover).asImageBitmap() }
+    val sleeve = remember(cover) { cover?.asImageBitmap() }
     DisposableEffect(Unit) { angelImmersive = true; onDispose { angelImmersive = false } }
     val effects = LocalEffects.current
     val line = lines.getOrNull(active)
-    val chorus = isChorus(lines, active)
-    var first = active
-    while (first > 0 && isChorus(lines, first - 1) == chorus) first--
-    val section = if (effects) ((now - (lines.getOrNull(first)?.timeMs ?: 0L)) / 900f).coerceIn(0f, 1f) else 1f
-    val turn = if (effects && line != null) ((now - line.timeMs) / 350f).coerceIn(0f, 1f) else 1f
+    val phases = remember(lines) { cloudPhases(List(lines.size) { isChorus(lines, it) }) }
+    val songEnd = lines.lastOrNull()?.let { it.endMs ?: (it.timeMs + 4000L) } ?: 0L
+    val outro = lines.isNotEmpty() && now > songEnd + 600L
+    val phase = if (outro) CloudPhase.Outro else phases.getOrNull(active) ?: CloudPhase.Intro
+    var first = active.coerceAtLeast(0)
+    while (first > 0 && first < phases.size && phases[first - 1] == phases[first]) first--
+    val started = when (phase) {
+        CloudPhase.Intro -> 0L
+        CloudPhase.Outro -> songEnd + 600L
+        else -> lines.getOrNull(first)?.timeMs ?: 0L
+    }
+    val previous = when (phase) {
+        CloudPhase.Intro -> CloudPhase.Intro
+        CloudPhase.Outro -> phases.lastOrNull() ?: CloudPhase.Intro
+        else -> phases.getOrNull(first - 1) ?: CloudPhase.Intro
+    }
+    val section = if (effects) ((now - started) / 900f).coerceIn(0f, 1f) else 1f
+    val eased = 1f - (1f - section).pow(3)
     val energy = if (effects) AudioTap.energy else 0f
     val time = if (effects) now / 1000f else 0f
     val width = LocalConfiguration.current.screenWidthDp
+    val chorus = phase == CloudPhase.Chorus1 || phase == CloudPhase.Chorus2
+    val verse = phase == CloudPhase.Verse1 || phase == CloudPhase.Verse2 || phase == CloudPhase.Verse3
+    val silent = line == null || line.text.isBlank()
+    val back = ImageBitmap.imageResource(backdrop(phase))
+    val before = ImageBitmap.imageResource(backdrop(previous))
     Box(Modifier.fillMaxSize().testTag("immersive_lyrics").clickable(onClick = onReveal)) {
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
-            val eased = 1f - (1f - section).pow(3)
-            val sky = if (chorus) eased else 1f - eased
-            drawRect(Brush.verticalGradient(listOf(Color(0xD9CDBBF7), Color(0xD9FFB3D3), Color(0xE6FFE1EE))))
-            val drift = sin(time * .35f) * w * .05f
-            picture(puff, -w * .5f + drift, h * .08f, w * 1.1f, .75f)
-            picture(puff, w * .4f - drift, h * .02f, w * .9f, .6f)
-            // In the verses the diary floats down; for the chorus it takes off.
-            val bookWidth = w * .96f
-            val lift = if (chorus) eased * h * 1.1f else (1f - eased) * h
-            val top = h * .22f - lift + sin(time * 1.3f) * h * .006f
-            picture(book, w * .02f, top, bookWidth)
-            if (!chorus && turn < 1f) {
-                val page = bookWidth * .74f * (1f - turn)
-                val tall = bookWidth * book.height / book.width * .9f
-                drawRect(Color(0xFFFBF0DA), Offset(w * .02f + bookWidth * .13f, top + tall * .06f), Size(page, tall))
-                drawRect(Color(0x33000000), Offset(w * .02f + bookWidth * .13f + page, top + tall * .06f), Size(w * .02f, tall))
+            fun scenery(image: ImageBitmap, of: CloudPhase, alpha: Float) {
+                if (of == CloudPhase.Chorus1) {
+                    // The castle is wide: it floats at the bottom of a pastel sky.
+                    drawRect(Brush.verticalGradient(listOf(Color(0xFFD5CBEF), Color(0xFFF8D8E6))), alpha = alpha)
+                    val tall = w * 1.15f * image.height / image.width
+                    picture(image, -w * .075f, h - tall, w * 1.15f, alpha)
+                } else fill(image, Offset.Zero, w, h, alpha)
             }
-            // Cloud floor, rising higher in the chorus.
-            picture(puff, -w * .25f - drift, h * (.86f - .14f * sky), w * 1.5f)
-            picture(puff, -w * .1f + drift * 1.5f, h * (.93f - .1f * sky), w * 1.35f)
-            if (chorus) {
-                val random = Random(8)
-                repeat(9) {
-                    val s = w * (.09f + random.nextFloat() * .13f) * (1f + energy * .25f)
-                    val y = h * 1.1f - ((random.nextFloat() + time * (.05f + random.nextFloat() * .07f)) % 1f) * h * 1.2f
-                    val x = (if (it % 2 == 0) -s * .4f else w - s * .6f) + random.nextFloat() * w * .06f * (if (it % 2 == 0) 1 else -1) + sin(time + it) * w * .03f
-                    rotate(sin(time * 1.6f + it) * 14f, Offset(x + s / 2, y + s / 2)) { picture(heart, x, y, s, eased) }
+            scenery(before, previous, 1f)
+            scenery(back, phase, eased)
+            if (phase == CloudPhase.Pre2) drawRect(Color(0x558C6AD8))
+
+            // Intro and outro: the closed diary holds the whole sleeve.
+            if (phase == CloudPhase.Intro || phase == CloudPhase.Outro) {
+                val dw = w * .74f
+                val dh = dw * diary.height / diary.width
+                val at = Offset((w - dw) / 2, h * .34f + sin(time * 1.3f) * h * .006f)
+                picture(diary, at.x, at.y, dw)
+                sleeve?.let { fill(it, at + Offset(dw * FRAME_X, dh * FRAME_Y), dw * FRAME_W, dh * FRAME_H) }
+            }
+
+            if (phase == CloudPhase.Verse2) {
+                val sw = w * 1.08f
+                val tall = sw * swing.height / swing.width
+                rotate(sin(time * 1.1f) * 1.2f, Offset(w / 2, 0f)) { picture(swing, -w * .04f, h * .93f - tall * .8f, sw) }
+            }
+            if (phase == CloudPhase.Verse3) picture(moon, -w * .05f, h * .66f, w * 1.1f, eased)
+
+            // The diary floats under the first two verses and leaves with the balloon.
+            val diaryShown = phase == CloudPhase.Verse1 || phase == CloudPhase.Verse2
+            if (diaryShown) picture(book, w * .02f, h * .22f - (1f - eased) * h * .5f + sin(time * 1.3f) * h * .006f, w * .96f)
+
+            val from = pose(previous)
+            val to = pose(phase)
+            fun mix(a: Float, b: Float) = a + (b - a) * eased
+            var wide = mix(from.third, to.third) * w * (1f + energy * .05f)
+            var y = mix(from.second, to.second) * h + sin(time * 1.7f) * h * .008f
+            var x = mix(from.first, to.first) * w
+            var squash = 1f
+            if (phase == CloudPhase.Bridge) {
+                // It sinks, deflated, until the butterflies carry it back up.
+                var last = first
+                while (last + 1 < phases.size && phases[last + 1] == CloudPhase.Bridge) last++
+                val until = lines.getOrNull(last + 1)?.timeMs ?: songEnd
+                val done = ((now - started).toFloat() / (until - started).coerceAtLeast(1L)).coerceIn(0f, 1f)
+                val rescue = ((done - .6f) / .4f).coerceIn(0f, 1f)
+                y -= rescue * h * .42f
+                squash = .72f + .28f * rescue
+                wide *= .85f + .35f * rescue
+            }
+            fun heart(cx: Float, cy: Float, s: Float) {
+                if (s < 1f) return
+                val tall = s * balloon.height / balloon.width * squash
+                val ribbon = Path().apply {
+                    moveTo(cx, cy + tall / 2)
+                    cubicTo(cx - s * .12f, cy + tall * .8f, cx + s * .12f + sin(time * 2f) * s * .06f, cy + tall,
+                        cx, cy + tall * 1.25f)
                 }
-                repeat(5) {
-                    val s = w * (.15f + .025f * it)
-                    val cx = (if (it % 2 == 0) w * .12f else w * .88f) + cos(time * (.5f + it * .09f) + it * 1.3f) * w * .09f
-                    val cy = h * (if (it < 3) .17f + .05f * it else .73f + .05f * (it - 3)) + sin(time * 1.4f + it) * h * .02f
-                    // Both wings fold toward the body.
-                    val beat = .35f + .65f * abs(cos(time * (6f + it) + it))
-                    rotate(sin(time + it) * 18f, Offset(cx, cy)) {
-                        scale(beat, 1f, Offset(cx, cy)) { picture(butterfly, cx - s / 2, cy - s / 3, s, eased) }
-                    }
+                drawPath(ribbon, Color(0xFFFF78AA), style = Stroke(w * .006f, cap = StrokeCap.Round))
+                fill(balloon, Offset(cx - s / 2, cy - tall / 2), s, tall)
+            }
+            if (phase == CloudPhase.Chorus2) repeat(6) {
+                val small = w * (.09f + (it % 3) * .025f)
+                val rise = 1.1f - ((it * .173f + time * .025f) % 1f) * 1.2f
+                heart(w * (if (it % 2 == 0) .09f + it * .02f else .91f - it * .02f), h * rise, small)
+            }
+            heart(x, y, wide)
+
+            if (phase == CloudPhase.Pre2) repeat((active - first + 1).coerceIn(0, 6)) {
+                val spot = Offset(w * (.12f + (it * .37f) % .8f), h * (.1f + (it * .23f) % .3f))
+                drawCircle(Color(0x55FFF4C2), w * .025f, spot)
+                drawCircle(Color.White, w * .007f * (1f + abs(sin(time * 3f + it))), spot)
+            }
+            fun wings(cx: Float, cy: Float, s: Float, index: Int) {
+                scale(.35f + .65f * abs(cos(time * (6f + index % 4) + index)), 1f, Offset(cx, cy)) {
+                    picture(butterfly, cx - s / 2, cy - s / 3, s)
                 }
+            }
+            if (chorus || phase == CloudPhase.Bridge) repeat(5) {
+                val near = phase == CloudPhase.Bridge
+                val cx = (if (near) x else w / 2) + cos(time * (.5f + it * .09f) + it * 1.3f) * w * (if (near) .24f else .4f)
+                val cy = (if (near) y else h * (.14f + .17f * it)) + sin(time * 1.4f + it) * h * .025f
+                wings(cx, cy, w * .14f, it)
+            }
+            // Long wordless passage: the butterflies draw a heart around the balloon.
+            if (silent && chorus) repeat(14) {
+                val a = it * 2f * PI.toFloat() / 14f + time * .2f
+                val hx = 16f * sin(a).pow(3)
+                val hy = -(13f * cos(a) - 5f * cos(2 * a) - 2f * cos(3 * a) - cos(4 * a))
+                wings(w / 2 + hx * w * .027f, h * .42f + hy * w * .027f, w * .09f, it)
+            }
+            // A silent verse is filled with little doodles in the margin.
+            if (silent && verse) repeat(7) {
+                val s = w * (.018f + (it % 3) * .006f) * (1f + .2f * sin(time * 3f + it))
+                val cx = w * (.27f + (it * .29f) % .55f)
+                val cy = h * (.3f + (it * .17f) % .3f)
+                drawCircle(Color(0xFFF02680), s, Offset(cx - s * .8f, cy))
+                drawCircle(Color(0xFFF02680), s, Offset(cx + s * .8f, cy))
+                drawPath(Path().apply { moveTo(cx - s * 1.75f, cy + s * .35f); lineTo(cx, cy + s * 2.2f); lineTo(cx + s * 1.75f, cy + s * .35f); close() },
+                    Color(0xFFF02680))
+            }
+            // A cloud sweeps across between two worlds.
+            if (section < 1f && backdrop(previous) != backdrop(phase)) {
+                val cw = w * 2.2f
+                picture(puff, w - section * (w + cw), h * .35f, cw, sin(section * PI.toFloat()))
             }
         }
         Column(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp)
@@ -119,22 +314,24 @@ internal fun CloudScene(title: String, artist: String, lines: List<LyricLine>, a
                 modifier = Modifier.titleMarquee().testTag("immersive_title"))
             Text(artist, style = MaterialTheme.typography.bodySmall, color = Ink, fontWeight = FontWeight.Bold, maxLines = 1)
         }
-        val following = lines.getOrNull(active + 1)
-        // A heart swells and bursts only when the song passes from verse to chorus or back.
-        val swelling = if (effects && following != null && isChorus(lines, active + 1) != chorus) (1f - (following.timeMs - now) / 450f).coerceIn(0f, 1f) else 0f
-        val burst = if (effects && line != null && active > 0 && first == active) ((now - line.timeMs) / 550f).coerceIn(0f, 1f) else 1f
-        if (line == null || line.text.isBlank()) { HeartBurst(heart, swelling, 1f); return@Box }
-        val words = Regex("\\S+").findAll(line.text).toList()
+        if (phase == CloudPhase.Outro && script.supports(title)) {
+            // The gloss signs the last page.
+            val written = FloatArray(Regex("\\S+").findAll(title).count()) { if (effects) ((now - started - it * 450L) / 450f).coerceIn(0f, 1f) else 1f }
+            if (written.isNotEmpty()) Box(Modifier.fillMaxSize().graphicsLayer { translationY = -size.height * .28f }) {
+                GlossTracing(script, title, written, -1, 0f, 0f, -1f, 1f, time, book, applicator, tube, tools = false)
+            }
+        }
+        if (silent || outro) return@Box
+        val words = Regex("\\S+").findAll(line!!.text).toList()
         val next = lines.getOrNull(active + 1)?.timeMs ?: line.endMs ?: (line.timeMs + 4000L)
         val span = ((next - line.timeMs) * .7f).coerceIn(300f, 4000f)
-        val base = when { line.text.length <= 18 -> 50; line.text.length <= 32 -> 40; line.text.length <= 50 -> 33; else -> 27 }
         val timing = words.map { word ->
             val real = line.words.firstOrNull { word.range.first < it.endChar && word.range.last >= it.startChar }
             val start = (real?.startMs ?: (line.timeMs + (span * word.range.first / line.text.length).toLong()))
                 .coerceIn(line.timeMs, line.timeMs + span.toLong())
             start to (span * (word.value.length + 1) / line.text.length).coerceAtLeast(120f)
         }
-        if (!chorus && script.supports(line.text)) {
+        if (verse && script.supports(line.text)) {
             // Each word is traced in the time it is sung, and is finished before the next one starts.
             val traced = FloatArray(words.size) { i ->
                 val (start, length) = timing[i]
@@ -143,74 +340,54 @@ internal fun CloudScene(title: String, artist: String, lines: List<LyricLine>, a
             }
             val doneAt = timing.lastOrNull()?.let { it.first + it.second.toLong() } ?: line.timeMs
             val out = if (!effects) 0f else ((now - line.timeMs) / 220f).coerceIn(0f, 1f) * (1f - ((now - doneAt) / 320f).coerceIn(0f, 1f))
-            // The applicator lifts and travels to the next word just before it is sung.
             val coming = timing.indexOfFirst { it.first > now }
             val hop = if (!effects || coming < 1) 0f else (1f - (timing[coming].first - now) / 160f).coerceIn(0f, 1f)
             val glint = if (effects) (now - doneAt) / 700f else -1f
-            GlossTracing(script, line.text, traced, coming, hop, out, glint, 1f - (1f - section).pow(3), time, book, applicator, tube)
-        } else if (!chorus) {
-            // Characters written so far, following the voice word by word.
+            GlossTracing(script, line.text, traced, coming, hop, out, glint, eased, time, book, applicator, tube)
+        } else if (verse) {
             var written = 0f
             words.forEachIndexed { i, word ->
                 val t = if (effects) ((now - timing[i].first) / timing[i].second).coerceIn(0f, 1f) else 1f
                 if (t > 0f) written = word.range.first + t * word.value.length
             }
-            val last = timing.lastOrNull()
-            val doneAt = if (last == null) line.timeMs else last.first + last.second.toLong()
+            val doneAt = timing.lastOrNull()?.let { it.first + it.second.toLong() } ?: line.timeMs
             val out = if (!effects) 0f else ((now - line.timeMs) / 220f).coerceIn(0f, 1f) * (1f - ((now - doneAt) / 320f).coerceIn(0f, 1f))
-            GlossWriting(line.text, written, out, 1f - (1f - section).pow(3), time, hand, book, applicator, tube)
-        } else FlowRow(Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = (width * .09f).dp).graphicsLayer {
-            // The words spring out of the burst heart.
-            val spring = burst + sin(burst * PI.toFloat()) * .18f
-            scaleX = spring
-            scaleY = spring
-        }, horizontalArrangement = Arrangement.Center) {
-            words.forEachIndexed { index, word ->
-                val (start, length) = timing[index]
-                val written = if (effects) ((now - start) / length).coerceIn(0f, 1f) else 1f
-                val size = if (word.value.length > 7) base * 7 / word.value.length.coerceAtMost(15) else base
-                val style = TextStyle(fontFamily = MaterialTheme.typography.titleLarge.fontFamily,
-                    fontWeight = FontWeight.Black, fontSize = size.sp, lineHeight = (size * 1.5f).sp, textAlign = TextAlign.Center)
-                    val shown = word.value.uppercase()
-                    Box(Modifier.padding(horizontal = 5.dp).graphicsLayer {
+            GlossWriting(line.text, written, out, eased, time, hand, book, applicator, tube)
+        } else {
+            // Puffy cloud words above the sky, bubbles before the chorus, misted glass on the bridge.
+            val base = when { line.text.length <= 18 -> 46; line.text.length <= 32 -> 38; line.text.length <= 50 -> 31; else -> 26 }
+            val bridge = phase == CloudPhase.Bridge
+            val bubble = phase == CloudPhase.Pre1 || phase == CloudPhase.Pre2
+            FlowRow(Modifier.align(if (bridge) Alignment.Center else BiasAlignment(0f, .4f)).fillMaxWidth()
+                .padding(horizontal = (width * .07f).dp), horizontalArrangement = Arrangement.Center) {
+                words.forEachIndexed { index, word ->
+                    val (start, length) = timing[index]
+                    val written = if (effects) ((now - start) / length).coerceIn(0f, 1f) else 1f
+                    val size = if (word.value.length > 7) base * 7 / word.value.length.coerceAtMost(15) else base
+                    val style = TextStyle(fontFamily = MaterialTheme.typography.titleLarge.fontFamily,
+                        fontWeight = FontWeight.Black, fontSize = size.sp, lineHeight = (size * 1.5f).sp, textAlign = TextAlign.Center)
+                    Box(Modifier.padding(horizontal = 4.dp, vertical = 2.dp).graphicsLayer {
                         alpha = if (written > 0f) 1f else .35f
-                        val pop = 1f + sin((written * 2f).coerceAtMost(1f) * PI.toFloat()) * .25f + energy * .06f
+                        val pop = 1f + sin((written * 2f).coerceAtMost(1f) * PI.toFloat()) * .2f
                         scaleX = pop
                         scaleY = pop
                         translationY = sin(time * 2f + index) * 6f
-                    }) {
-                        Text(shown, style = style.copy(color = Ink, drawStyle = Stroke(14f, join = StrokeJoin.Round)))
-                        Text(shown, style = style.copy(color = Color.White))
+                    }.then(if (bubble) Modifier.background(Color.White.copy(alpha = .55f), RoundedCornerShape(50)).padding(horizontal = 10.dp) else Modifier)) {
+                        val shown = word.value.uppercase()
+                        val edge = if (phase == CloudPhase.Chorus2) Color(0xFFC98A1E) else Ink
+                        Text(shown, style = style.copy(color = edge, drawStyle = Stroke(14f, join = StrokeJoin.Round)))
+                        Text(shown, style = style.copy(color = if (bridge) Color(0xFFF1ECF6) else Color.White))
                     }
-            }
-        }
-        HeartBurst(heart, swelling, burst)
-    }
-}
-
-@Composable
-private fun HeartBurst(heart: ImageBitmap, swelling: Float, burst: Float) {
-    Canvas(Modifier.fillMaxSize()) {
-        val centre = Offset(size.width / 2, size.height / 2)
-        fun at(p: Offset, s: Float, alpha: Float) = picture(heart, p.x - s / 2, p.y - s / 2, s, alpha)
-        if (burst < 1f) {
-            at(centre, size.width * (.6f + burst * .8f), (1f - burst * 3f).coerceAtLeast(0f))
-            repeat(16) {
-                val angle = it * 2f * PI.toFloat() / 16f + it % 3 * .2f
-                val far = size.width * (.12f + burst * (.55f + (it % 4) * .09f))
-                rotate(angle * 57f + 90f * burst, centre + Offset(cos(angle), sin(angle)) * far) {
-                    at(centre + Offset(cos(angle), sin(angle)) * far, size.width * (.05f + (it % 3) * .025f), 1f - burst * burst)
                 }
             }
         }
-        if (swelling > 0f) at(centre, size.width * (.12f + .5f * swelling * swelling) * (1f + .05f * sin(swelling * 30f)), .95f)
     }
 }
 
 /** Cursive gloss traced stroke by stroke under the tip of the applicator, standing in relief on the page. */
 @Composable
 private fun GlossTracing(font: GlossFont, text: String, done: FloatArray, coming: Int, hop: Float, out: Float, glint: Float,
-                         arrived: Float, time: Float, book: ImageBitmap, applicator: ImageBitmap, tube: ImageBitmap) {
+                         arrived: Float, time: Float, book: ImageBitmap, applicator: ImageBitmap, tube: ImageBitmap, tools: Boolean = true) {
     val layouts = remember(text) { HashMap<Float, GlossLayout>() }
     Canvas(Modifier.fillMaxSize()) {
         val w = size.width
@@ -297,7 +474,7 @@ private fun GlossTracing(font: GlossFont, text: String, done: FloatArray, coming
                 canvas.drawCircle(origin.x + pen.x - thick * .2f, origin.y + pen.y - thick * .22f, thick * .16f, paint)
             }
         }
-        applicatorAndTube(origin + pen - Offset(0f, lift), out, top, bookHeight, applicator, tube)
+        if (tools) applicatorAndTube(origin + pen - Offset(0f, lift), out, top, bookHeight, applicator, tube)
     }
 }
 
