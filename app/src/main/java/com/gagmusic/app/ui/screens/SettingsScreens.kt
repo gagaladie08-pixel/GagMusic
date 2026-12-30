@@ -43,12 +43,16 @@ fun SettingsScreen(data: LocalData, vm: MainViewModel, onBack: () -> Unit, onApp
                    artistSplit: ArtistSplit = ArtistSplit.SMART, onArtistSplit: (ArtistSplit) -> Unit = {},
                    onDiagnostic: () -> Unit = {}, onAmbient: () -> Unit = {}, onFilRouge: () -> Unit = {}) {
     val context = LocalContext.current
-    var artistSplitOpen by remember { mutableStateOf(false) }
     var aboutOpen by rememberSaveable { mutableStateOf(false) }
     if (aboutOpen) {
         AboutScreen { aboutOpen = false }
         return
     }
+    if (artistsPageOpen) {
+        ArtistsScreen(artistSplit, onArtistSplit, onDiagnostic) { artistsPageOpen = false }
+        return
+    }
+    val access = rememberAccessState()
     LazyColumn(Modifier.fillMaxSize().testTag("settings_list"), state = rememberKeptListState("settings"), contentPadding = PaddingValues(bottom = 24.dp)) {
         item { SettingsHeader("Réglages", "GagMusic ${BuildConfig.VERSION_NAME} · version de test", onBack) }
         item { UniverseCard(onAppearance) }
@@ -62,8 +66,7 @@ fun SettingsScreen(data: LocalData, vm: MainViewModel, onBack: () -> Unit, onApp
             SettingsSection("Bibliothèque") {
                 SettingRow(RowLabel("Relire la bibliothèque", "Sans toucher aux fichiers", Icons.Outlined.Refresh)) { vm.repository.refresh(); vm.message("Actualisation de la bibliothèque demandée") }
                 SettingRow(RowLabel("Morceaux masqués", "Fichiers conservés", Icons.Outlined.VisibilityOff), "${data.hidden.size}", onHidden)
-                SettingRow(RowLabel("Crédits d’artistes", artistSplit.label, Icons.Outlined.PeopleOutline)) { artistSplitOpen = true }
-                SettingRow(RowLabel("Diagnostic des artistes", "Caractères invisibles, espaces, noms inversés", Icons.Outlined.Info), onClick = onDiagnostic)
+                SettingRow(RowLabel("Artistes", "Crédits et diagnostic", Icons.Outlined.PeopleOutline)) { artistsPageOpen = true }
                 SettingRow(RowLabel("Fil Rouge", "Thèmes des paroles · modèles à télécharger", Icons.Outlined.Timeline), onClick = onFilRouge)
             }
         }
@@ -72,8 +75,8 @@ fun SettingsScreen(data: LocalData, vm: MainViewModel, onBack: () -> Unit, onApp
         item {
             SettingsSection("Connexions et autorisations") {
                 SettingRow(RowLabel("API et clés", "Enrichissement sur Internet · clés chiffrées", Icons.Outlined.Key), onClick = onApi)
-                SettingRow(RowLabel("Autorisation de notification", "Commandes de lecture et écran verrouillé", Icons.Outlined.NotificationsNone), onClick = onNotifications)
-                SettingRow(RowLabel("Autorisations Android", "Gérer l’accès à votre musique", Icons.Outlined.Security), onClick = onSystem)
+                SettingRow(RowLabel("Autorisation de notification", "Commandes de lecture et écran verrouillé", Icons.Outlined.NotificationsNone), accessLabel(access.notifications), onNotifications)
+                SettingRow(RowLabel("Autorisations Android", "Gérer l’accès à votre musique", Icons.Outlined.Security), accessLabel(access.music), onSystem)
             }
         }
         item {
@@ -82,7 +85,23 @@ fun SettingsScreen(data: LocalData, vm: MainViewModel, onBack: () -> Unit, onApp
                 SettingRow(RowLabel("À propos", "Confidentialité et licences", Icons.Outlined.Description)) { aboutOpen = true }
             }
         }
-        item { SettingsSection("Développeur") { DemoModeSetting(vm) } }
+        if (BuildConfig.DEBUG) item { SettingsSection("Développeur") { DemoModeSetting(vm) } }
+    }
+}
+
+/** Kept outside the composition: opening the diagnostic and coming back returns to this page. */
+private var artistsPageOpen by mutableStateOf(false)
+
+@Composable
+private fun ArtistsScreen(artistSplit: ArtistSplit, onArtistSplit: (ArtistSplit) -> Unit, onDiagnostic: () -> Unit, onBack: () -> Unit) {
+    var artistSplitOpen by remember { mutableStateOf(false) }
+    BackHandler(onBack = onBack)
+    Column(Modifier.fillMaxSize().testTag("artists_page")) {
+        SettingsHeader("Artistes", "Crédits et diagnostic", onBack)
+        SettingsCard {
+            SettingRow(RowLabel("Crédits d’artistes", artistSplit.label, Icons.Outlined.PeopleOutline)) { artistSplitOpen = true }
+            SettingRow(RowLabel("Diagnostic des artistes", "Caractères invisibles, espaces, noms inversés", Icons.Outlined.Info), onClick = onDiagnostic)
+        }
     }
     if (artistSplitOpen) AlertDialog(
         onDismissRequest = { artistSplitOpen = false },
@@ -112,6 +131,31 @@ fun SettingsScreen(data: LocalData, vm: MainViewModel, onBack: () -> Unit, onApp
         confirmButton = { TextButton({ artistSplitOpen = false }) { Text("Fermer") } },
     )
 }
+
+private data class AccessState(val notifications: Boolean, val music: Boolean)
+
+private fun readAccess(context: android.content.Context): AccessState {
+    val permission = if (android.os.Build.VERSION.SDK_INT >= 33) android.Manifest.permission.READ_MEDIA_AUDIO
+    else android.Manifest.permission.READ_EXTERNAL_STORAGE
+    return AccessState(
+        notifications = androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled(),
+        music = context.checkSelfPermission(permission) == android.content.pm.PackageManager.PERMISSION_GRANTED,
+    )
+}
+
+/** Read again on every resume, so that a change made in Android's settings shows at once. */
+@Composable
+private fun rememberAccessState(): AccessState {
+    val context = LocalContext.current
+    var access by remember { mutableStateOf(readAccess(context)) }
+    LifecycleResumeEffect(Unit) {
+        access = readAccess(context)
+        onPauseOrDispose {}
+    }
+    return access
+}
+
+private fun accessLabel(granted: Boolean) = if (granted) "Autorisé" else "Requis"
 
 @Composable
 private fun AboutScreen(onBack: () -> Unit) {
@@ -284,27 +328,46 @@ fun AmbientSettingsScreen(settings: com.gagmusic.app.ambient.AmbientSettings, on
     var detailsOpen by rememberSaveable { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize(), state = rememberKeptListState("ambient"), contentPadding = PaddingValues(bottom = 24.dp)) {
         item { SettingsHeader("Paroles en veille", "Sur l’écran verrouillé · jusqu’à ce que vous arrêtiez", onBack) }
-        item { OutlinedButton(onPreview, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) { Text("Ouvrir l’écran de veille maintenant") } }
-        item { SectionHeader("Quand il s’ouvre tout seul") }
+        item { AmbientPreviewCard(onPreview) }
         item {
-            AmbientToggle(
-                "Dès que l’écran s’éteint pendant la lecture",
-                "Uniquement si le morceau a des paroles synchronisées.",
-                preferences.autoOpen, settings::autoOpen, "ambient_auto_open",
-            )
-            if (!allowed) FullScreenPermission { openFullScreenIntentSettings(context) }
+            SettingsSection("Quand il s’ouvre tout seul") {
+                AmbientToggle(
+                    "Dès que l’écran s’éteint pendant la lecture",
+                    "Uniquement si le morceau a des paroles synchronisées.",
+                    preferences.autoOpen, settings::autoOpen, "ambient_auto_open",
+                )
+                if (!allowed) FullScreenPermission { openFullScreenIntentSettings(context) }
+            }
         }
-        item { SectionHeader("Comment l’ouvrir") }
         item {
-            SettingsCard {
+            SettingsSection("Comment l’ouvrir") {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("• Le bouton ci-dessus")
                     if (tileAvailable) Text("• La tuile des réglages rapides")
                     Text("• Le bouton de la notification de lecture")
                     TextButton({ detailsOpen = !detailsOpen }, Modifier.testTag("ambient_more")) { Text(if (detailsOpen) "Réduire" else "En savoir plus") }
                     if (detailsOpen) AmbientDetails(tileAvailable)
                 }
             }
+        }
+    }
+}
+
+/** A still picture of the night screen; touching it opens the real one. */
+@Composable
+private fun AmbientPreviewCard(onOpen: () -> Unit) {
+    val accent = LocalUniverse.current.primary
+    SettingsCard {
+        Column(
+            Modifier.fillMaxWidth().background(Color.Black).clickable(onClickLabel = "Ouvrir l’écran de veille", onClick = onOpen)
+                .testTag("ambient_preview").padding(vertical = 28.dp, horizontal = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("La ligne précédente", color = Color.White.copy(alpha = 0.5f), style = MaterialTheme.typography.bodyMedium)
+            Text("La ligne en cours", color = Color.White, style = MaterialTheme.typography.headlineSmall)
+            Box(Modifier.width(48.dp).height(3.dp).background(accent))
+            Text("La ligne suivante", color = Color.White.copy(alpha = 0.5f), style = MaterialTheme.typography.bodyMedium)
+            Text("Toucher pour ouvrir", color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.labelLarge)
         }
     }
 }
@@ -325,7 +388,7 @@ private fun FullScreenPermission(onAllow: () -> Unit) {
 @Composable
 private fun AmbientDetails(tileAvailable: Boolean) {
     val style = MaterialTheme.typography.bodySmall
-    if (tileAvailable) Text("La tuile n’est active que si un morceau joue avec des paroles connues. Android 16 la refuse parfois ; le bouton ci-dessus ne dépend d’aucune autorisation.", style = style)
+    if (tileAvailable) Text("La tuile n’est active que si un morceau joue avec des paroles connues. Android 16 la refuse parfois ; l’aperçu en haut de page ne dépend d’aucune autorisation.", style = style)
     else Text("Le volet des réglages rapides n’est pas accessible depuis cette version d’Android.", style = style)
     Text("Même avec l’autorisation, certains constructeurs refusent l’ouverture automatique.", style = style)
     Text("La veille reprend le mode immersif du lecteur, sans commandes. La luminosité suit l’heure : 30 % le matin, 40 % en journée, 20 % le soir, 15 % la nuit. Appui long ou retour pour quitter.", style = style)

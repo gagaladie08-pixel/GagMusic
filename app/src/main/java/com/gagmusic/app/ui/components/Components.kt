@@ -89,8 +89,10 @@ fun PageTitle(title: String, subtitle: String, modifier: Modifier = Modifier, ac
     Row(modifier.fillMaxWidth().padding(start = 20.dp, end = 10.dp, top = 18.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, modifier = Modifier.testTag("page_title"), style = MaterialTheme.typography.headlineSmall, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(5.dp))
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Nova.theme.textSecondary)
+            if (subtitle.isNotEmpty()) {
+                Spacer(Modifier.height(5.dp))
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Nova.theme.textSecondary)
+            }
         }
         actions()
     }

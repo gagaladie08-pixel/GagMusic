@@ -1,5 +1,6 @@
 package com.gagmusic.app.ui.screens
 
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -22,22 +23,44 @@ import androidx.core.graphics.toColorInt
 import com.gagmusic.app.ui.components.*
 import com.gagmusic.app.ui.theme.*
 
+private const val UNDO_DELAY_MS = 5_000L
+
 @Composable
 fun AppearanceScreen(settings: ThemeSettings, preferences: ThemePreferences, onBack: () -> Unit, onCustom: () -> Unit) {
     val active = settings.universe
     val others = themeCatalog.filter { it.id != active.id }.chunked(2)
-    LazyColumn(Modifier.fillMaxSize().testTag("theme_list"), contentPadding = PaddingValues(bottom = 24.dp)) {
-        item { SettingsHeader("Votre univers", "15 thèmes complets + votre création", onBack) }
+    var previous by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(previous, settings.selected) {
+        if (previous != null) {
+            delay(UNDO_DELAY_MS)
+            previous = null
+        }
+    }
+    fun choose(id: String) {
+        if (id == settings.selected) return
+        previous = settings.selected
+        preferences.select(id)
+    }
+    Box(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize().testTag("theme_list"), contentPadding = PaddingValues(bottom = 96.dp)) {
+        item { SettingsHeader("Votre univers", "", onBack) }
         item(key = "active") { ActiveUniverse(active) }
         item { OutlinedButton(onCustom, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).heightIn(min = 54.dp).testTag("custom_theme")) { Icon(Icons.Outlined.Tune, null); Spacer(Modifier.width(8.dp)); Text("Créer mon univers personnalisé") } }
         items(others, key = { row -> row.first().id }) { row ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                row.forEach { spec -> UniverseTile(spec, Modifier.weight(1f)) { preferences.select(spec.id) } }
+                row.forEach { spec -> UniverseTile(spec, Modifier.weight(1f)) { choose(spec.id) } }
                 if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
-        settings.custom?.let { custom -> item(key = "custom") { CustomUniverse(custom, { preferences.select(custom.id) }, onCustom) } }
+        settings.custom?.let { custom -> item(key = "custom") { CustomUniverse(custom, { choose(custom.id) }, onCustom) } }
         item { MotionSetting(settings.effects, preferences::effects) }
+    }
+        previous?.let { id ->
+            Snackbar(
+                modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
+                action = { TextButton({ preferences.select(id); previous = null }, Modifier.testTag("theme_undo")) { Text("Annuler") } },
+            ) { Text("Thème changé") }
+        }
     }
 }
 
