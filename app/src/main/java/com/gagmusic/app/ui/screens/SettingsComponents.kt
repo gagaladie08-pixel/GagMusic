@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -25,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.gagmusic.app.ui.components.GagIcon
+import com.gagmusic.app.ui.components.PageTitle
 import com.gagmusic.app.ui.theme.LocalUniverse
 
 private val CARD_SHAPE = RoundedCornerShape(20.dp)
@@ -134,5 +136,14 @@ internal fun ThresholdSelector(choices: List<Int>, selected: Int, onSelect: (Int
                 }
             }
         }
+    }
+}
+
+/** Page title with the back arrow on the left, shared by the settings pages. */
+@Composable
+internal fun SettingsHeader(title: String, subtitle: String, onBack: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onBack, Modifier.padding(start = 4.dp)) { Icon(Icons.Outlined.ArrowBack, "Retour") }
+        PageTitle(title, subtitle, Modifier.weight(1f))
     }
 }

@@ -22,6 +22,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.gagmusic.app.ui.rememberKeptListState
 import com.gagmusic.app.ui.ListScreenKeys
 import com.gagmusic.app.BuildConfig
@@ -110,14 +111,6 @@ fun SettingsScreen(data: LocalData, vm: MainViewModel, onBack: () -> Unit, onApp
         },
         confirmButton = { TextButton({ artistSplitOpen = false }) { Text("Fermer") } },
     )
-}
-
-@Composable
-private fun SettingsHeader(title: String, subtitle: String, onBack: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onBack, Modifier.padding(start = 4.dp)) { Icon(Icons.Outlined.ArrowBack, "Retour") }
-        PageTitle(title, subtitle, Modifier.weight(1f))
-    }
 }
 
 @Composable
@@ -281,38 +274,62 @@ fun HistoryScreen(tracks: List<Track>, data: LocalData, onBack: () -> Unit, onPl
 @Composable
 fun AmbientSettingsScreen(settings: com.gagmusic.app.ambient.AmbientSettings, onBack: () -> Unit, onPreview: () -> Unit, tileAvailable: Boolean) {
     val preferences by settings.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    // Read again on every return to the screen: the permission is granted in Android's own settings.
+    var allowed by remember { mutableStateOf(canOpenFullScreen(context)) }
+    LifecycleResumeEffect(Unit) {
+        allowed = canOpenFullScreen(context)
+        onPauseOrDispose {}
+    }
+    var detailsOpen by rememberSaveable { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize(), state = rememberKeptListState("ambient"), contentPadding = PaddingValues(bottom = 24.dp)) {
-        item { PageTitle("Paroles en veille", "Sur l’écran verrouillé · jusqu’à ce que vous arrêtiez") { IconButton(onBack) { Icon(Icons.Outlined.ArrowBack, "Retour") } } }
+        item { SettingsHeader("Paroles en veille", "Sur l’écran verrouillé · jusqu’à ce que vous arrêtiez", onBack) }
         item { OutlinedButton(onPreview, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) { Text("Ouvrir l’écran de veille maintenant") } }
         item { SectionHeader("Quand il s’ouvre tout seul") }
         item {
-            val context = LocalContext.current
-            val allowed = remember(preferences.autoOpen) {
-                android.os.Build.VERSION.SDK_INT < 34 ||
-                    context.getSystemService(android.app.NotificationManager::class.java)?.canUseFullScreenIntent() == true
-            }
             AmbientToggle(
                 "Dès que l’écran s’éteint pendant la lecture",
-                if (allowed) "Uniquement si le morceau a des paroles synchronisées. Le réglage Android est accordé."
-                else "Android doit d’abord vous donner l’autorisation « Plein écran » pour GagMusic.",
+                "Uniquement si le morceau a des paroles synchronisées.",
                 preferences.autoOpen, settings::autoOpen, "ambient_auto_open",
             )
-            if (preferences.autoOpen && !allowed) Button(
-                onClick = { openFullScreenIntentSettings(context) },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("ambient_allow_full_screen"),
-            ) { Text("Autoriser Android à ouvrir l’écran") }
-            if (preferences.autoOpen && allowed) Notice("Android accepte l’ouverture. Sur certains téléphones, le constructeur peut encore refuser : si rien ne s’allume, le bouton ci-dessus reste la voie sûre.")
+            if (!allowed) FullScreenPermission { openFullScreenIntentSettings(context) }
         }
         item { SectionHeader("Comment l’ouvrir") }
         item {
-            Notice(
-                if (tileAvailable) "Trois portes, selon ce que votre téléphone accepte : le bouton ci-dessus, la tuile « Paroles en veille » ajoutée au volet des réglages rapides (active seulement si un morceau joue avec des paroles connues), et le bouton de la notification de lecture. Android 16 refuse parfois l’ouverture depuis la tuile ; le bouton ci-dessus ne dépend d’aucune autorisation."
-                else "Le volet des réglages rapides n’est pas accessible depuis cette version d’Android : utilisez le bouton ci-dessus."
-            )
+            SettingsCard {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("• Le bouton ci-dessus")
+                    if (tileAvailable) Text("• La tuile des réglages rapides")
+                    Text("• Le bouton de la notification de lecture")
+                    TextButton({ detailsOpen = !detailsOpen }, Modifier.testTag("ambient_more")) { Text(if (detailsOpen) "Réduire" else "En savoir plus") }
+                    if (detailsOpen) AmbientDetails(tileAvailable)
+                }
+            }
         }
-        item { Notice("La veille reprend le mode immersif du lecteur, sans commandes. La luminosité suit l’heure : 30 % le matin, 40 % en journée, 20 % le soir, 15 % la nuit. Appui long ou retour pour quitter.") }
-        item { Notice("Les paroles montrées sont toujours celles du morceau réellement en lecture. Un morceau masqué ne ressurgit jamais ici.") }
     }
+}
+
+private fun canOpenFullScreen(context: android.content.Context): Boolean =
+    android.os.Build.VERSION.SDK_INT < 34 ||
+        context.getSystemService(android.app.NotificationManager::class.java)?.canUseFullScreenIntent() == true
+
+@Composable
+private fun FullScreenPermission(onAllow: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+        Text("Autorisation requise", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.error)
+        Spacer(Modifier.height(6.dp))
+        Button(onAllow, Modifier.fillMaxWidth().testTag("ambient_allow_full_screen")) { Text("Autoriser Android à ouvrir l’écran") }
+    }
+}
+
+@Composable
+private fun AmbientDetails(tileAvailable: Boolean) {
+    val style = MaterialTheme.typography.bodySmall
+    if (tileAvailable) Text("La tuile n’est active que si un morceau joue avec des paroles connues. Android 16 la refuse parfois ; le bouton ci-dessus ne dépend d’aucune autorisation.", style = style)
+    else Text("Le volet des réglages rapides n’est pas accessible depuis cette version d’Android.", style = style)
+    Text("Même avec l’autorisation, certains constructeurs refusent l’ouverture automatique.", style = style)
+    Text("La veille reprend le mode immersif du lecteur, sans commandes. La luminosité suit l’heure : 30 % le matin, 40 % en journée, 20 % le soir, 15 % la nuit. Appui long ou retour pour quitter.", style = style)
+    Text("Les paroles montrées sont celles du morceau en lecture. Un morceau masqué ne ressurgit jamais ici.", style = style)
 }
 
 @Composable

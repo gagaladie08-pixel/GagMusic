@@ -13,8 +13,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.toColorInt
 import com.gagmusic.app.ui.components.*
@@ -22,45 +24,92 @@ import com.gagmusic.app.ui.theme.*
 
 @Composable
 fun AppearanceScreen(settings: ThemeSettings, preferences: ThemePreferences, onBack: () -> Unit, onCustom: () -> Unit) {
+    val active = settings.universe
+    val others = themeCatalog.filter { it.id != active.id }.chunked(2)
     LazyColumn(Modifier.fillMaxSize().testTag("theme_list"), contentPadding = PaddingValues(bottom = 24.dp)) {
-        item { PageTitle("Votre univers", "15 thèmes complets + votre création") { IconButton(onBack) { Icon(Icons.Outlined.ArrowBack, "Retour") } } }
-        item {
-            GagCard(Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
-                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) { Text("Décors en mouvement", style = MaterialTheme.typography.titleMedium); Text("Désactivez pour un rendu plus sobre. Les formes et les polices sont conservées.", style = MaterialTheme.typography.bodySmall) }
-                    Switch(settings.effects, preferences::effects)
-                }
+        item { SettingsHeader("Votre univers", "15 thèmes complets + votre création", onBack) }
+        item(key = "active") { ActiveUniverse(active) }
+        item { OutlinedButton(onCustom, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).heightIn(min = 54.dp).testTag("custom_theme")) { Icon(Icons.Outlined.Tune, null); Spacer(Modifier.width(8.dp)); Text("Créer mon univers personnalisé") } }
+        items(others, key = { row -> row.first().id }) { row ->
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                row.forEach { spec -> UniverseTile(spec, Modifier.weight(1f)) { preferences.select(spec.id) } }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
-        item { OutlinedButton(onCustom, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp).heightIn(min = 54.dp).testTag("custom_theme")) { Icon(Icons.Outlined.Tune, null); Spacer(Modifier.width(8.dp)); Text("Créer mon univers personnalisé") } }
-        items(themeCatalog, key = { it.id }) { spec ->
-            GagTheme(spec, effects = false) {
-                GagCard(Modifier.padding(horizontal = 20.dp, vertical = 7.dp).clickable { preferences.select(spec.id) }.testTag("theme_${spec.id}"), selected = settings.selected == spec.id) {
-                    Column(Modifier.padding(16.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            GagIcon(Icons.Outlined.AutoAwesome, modifier = Modifier.size(32.dp), tint = spec.accent)
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) { Text(spec.name, style = MaterialTheme.typography.titleLarge); Text(if (spec.id == "cyber") "L’univers par défaut" else "${fontLabels[spec.titleFont]} · ${fontLabels[spec.bodyFont]}", style = MaterialTheme.typography.bodySmall) }
-                            RadioButton(settings.selected == spec.id, onClick = { preferences.select(spec.id) })
-                        }
-                        Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            spec.palette.take(3).plus(spec.palette.last()).forEach { color -> Box(Modifier.size(19.dp).clip(CircleShape).background(Color(color.toColorInt()))) }
-                            Spacer(Modifier.weight(1f)); Text(if (spec.radius == null) "Angles coupés" else "${spec.radius} dp", style = MaterialTheme.typography.bodySmall)
-                        }
-                        CurvePreview(spec, Modifier.fillMaxWidth().height(45.dp).padding(top = 8.dp))
-                    }
-                }
+        settings.custom?.let { custom -> item(key = "custom") { CustomUniverse(custom, { preferences.select(custom.id) }, onCustom) } }
+        item { MotionSetting(settings.effects, preferences::effects) }
+    }
+}
+
+@Composable
+private fun ActiveUniverse(spec: ThemeSpec) {
+    GagTheme(spec, effects = false) {
+        GagCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).testTag("theme_active"), selected = true) {
+            Column(Modifier.padding(20.dp)) {
+                Text("Thème actif", style = MaterialTheme.typography.labelLarge)
+                Text(spec.name, style = MaterialTheme.typography.headlineMedium)
+                PaletteDots(spec, 24.dp)
+                MiniPlayer(spec, 52.dp)
             }
         }
-        if (settings.custom != null) item {
-            GagTheme(settings.custom) {
-                GagCard(Modifier.padding(20.dp).clickable { preferences.select("custom") }, selected = settings.selected == "custom") {
-                    Text("Mon univers", Modifier.padding(20.dp), style = MaterialTheme.typography.titleLarge)
-                    TextButton(onCustom, Modifier.padding(horizontal = 12.dp)) { Text("Modifier mes six catégories") }
-                }
+    }
+}
+
+@Composable
+private fun UniverseTile(spec: ThemeSpec, modifier: Modifier, onSelect: () -> Unit) {
+    GagTheme(spec, effects = false) {
+        GagCard(modifier.clickable(onClick = onSelect).testTag("theme_${spec.id}")) {
+            Column(Modifier.padding(12.dp)) {
+                Text(spec.name, style = MaterialTheme.typography.titleSmall, minLines = 2, maxLines = 2)
+                PaletteDots(spec, 14.dp)
+                MiniPlayer(spec, 30.dp)
             }
         }
-        item { Notice("Palettes et polices fournies, ressources incluses hors ligne. Les dessins et effets de cette première version sont une interprétation initiale, pas encore un rendu final validé.") }
+    }
+}
+
+@Composable
+private fun PaletteDots(spec: ThemeSpec, size: Dp) {
+    Row(Modifier.padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        spec.palette.take(3).plus(spec.palette.last()).forEach { color -> Box(Modifier.size(size).clip(CircleShape).background(Color(color.toColorInt()))) }
+    }
+}
+
+/** A tiny, inert picture of the player in the colours and fonts of a theme. */
+@Composable
+private fun MiniPlayer(spec: ThemeSpec, cover: Dp) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(cover).clip(MaterialTheme.shapes.small).background(Brush.linearGradient(spec.palette.take(2).map { Color(it.toColorInt()) })))
+        Spacer(Modifier.width(8.dp))
+        CurvePreview(spec, Modifier.weight(1f).height(cover))
+        Icon(Icons.Outlined.PlayArrow, null, Modifier.size(20.dp), tint = spec.accent)
+    }
+}
+
+@Composable
+private fun CustomUniverse(spec: ThemeSpec, onSelect: () -> Unit, onEdit: () -> Unit) {
+    GagTheme(spec) {
+        GagCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clickable(onClick = onSelect).testTag("theme_custom")) {
+            Column(Modifier.padding(20.dp)) {
+                Text("Mon univers", style = MaterialTheme.typography.titleLarge)
+                PaletteDots(spec, 18.dp)
+                MiniPlayer(spec, 40.dp)
+                TextButton(onEdit) { Text("Modifier mes six catégories") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MotionSetting(enabled: Boolean, onChange: (Boolean) -> Unit) {
+    GagCard(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Décors en mouvement", style = MaterialTheme.typography.titleMedium)
+                Text("Désactivez pour un rendu plus sobre.", style = MaterialTheme.typography.bodySmall)
+            }
+            Switch(enabled, onChange)
+        }
     }
 }
 
