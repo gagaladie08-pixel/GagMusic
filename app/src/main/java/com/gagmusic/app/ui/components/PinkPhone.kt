@@ -46,7 +46,7 @@ import androidx.compose.ui.unit.Dp
 @Composable
 internal fun PinkPhone(
     stage: PinkStage, artwork: String, title: String, lines: List<LyricLine>, active: Int, typed: Int,
-    wide: Dp, tall: Dp, rise: Float, time: Float,
+    wide: Dp, tall: Dp, rise: Float, time: Float, beat: Float,
 ) {
     val phone = ImageBitmap.imageResource(R.drawable.y2k_phone)
     val phoneWidth = wide * .62f
@@ -107,11 +107,12 @@ internal fun PinkPhone(
             }
         }
     }
+    PinkCharms(artwork, (wide + phoneWidth) / 2 - 8.dp, top + phoneHeight * .58f, time, beat)
 }
 
 /** The closed clapet: it buzzes during the intro and receives the cover sticker at the end. */
 @Composable
-internal fun PinkClosedPhone(artwork: String, wide: Dp, tall: Dp, rise: Float, buzz: Float, stuck: Float) {
+internal fun PinkClosedPhone(artwork: String, wide: Dp, tall: Dp, rise: Float, buzz: Float, stuck: Float, time: Float, beat: Float) {
     val closed = ImageBitmap.imageResource(R.drawable.y2k_phone_closed)
     val width = wide * .66f
     val height = width * (closed.height.toFloat() / closed.width)
@@ -123,4 +124,5 @@ internal fun PinkClosedPhone(artwork: String, wide: Dp, tall: Dp, rise: Float, b
             .graphicsLayer { scaleX = 1.5f - .5f * stuck; scaleY = scaleX; rotationZ = -8f * (1f - stuck); alpha = stuck }
             .clip(RoundedCornerShape(18)), contentScale = ContentScale.Crop)
     }
+    PinkCharms(artwork, (wide + width) / 2 - 12.dp, top + height * .14f, time, beat)
 }

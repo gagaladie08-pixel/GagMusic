@@ -43,7 +43,7 @@ import androidx.compose.ui.unit.Dp
 
 /** Each word of the chorus drops out of the chute as a gumball and pops into place. */
 @Composable
-internal fun BoxScope.PinkGumballs(line: LyricLine, now: Long, effects: Boolean, wide: Dp, startOf: (Int) -> Long) {
+internal fun BoxScope.PinkGumballs(line: LyricLine, now: Long, effects: Boolean, wide: Dp, bias: Float, startOf: (Int) -> Long) {
     val words = Regex("\\S+").findAll(line.text).toList()
     val font = PinkBubble
     // Where each word sits, so its gumball knows where to fly.
@@ -53,7 +53,7 @@ internal fun BoxScope.PinkGumballs(line: LyricLine, now: Long, effects: Boolean,
             val size = minOf(36f, (wide.value - 60f) / (longest * .72f))
             val style = TextStyle(fontFamily = font, fontSize = size.sp,
                 lineHeight = (size * 1.6f).sp, textAlign = TextAlign.Center)
-            FlowRow(Modifier.align(BiasAlignment(0f, -.05f)).fillMaxWidth().padding(horizontal = 30.dp),
+            FlowRow(Modifier.align(BiasAlignment(0f, bias)).fillMaxWidth().padding(horizontal = 30.dp),
                 horizontalArrangement = Arrangement.Center) {
                 words.forEachIndexed { i, word ->
                     Box(Modifier.padding(horizontal = 6.dp)

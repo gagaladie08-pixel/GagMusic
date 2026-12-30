@@ -104,3 +104,29 @@ internal fun pinkPlan(lines: List<LyricLine>): List<PinkPart> {
 
 /** Index of the part playing at [now]. */
 internal fun pinkPartAt(parts: List<PinkPart>, now: Long) = parts.indexOfLast { it.startMs <= now }.coerceAtLeast(0)
+
+/** Which chorus plays at [index] (1-based, 0 before the first), out of [total], and when it runs. */
+internal data class PinkChorus(val number: Int, val total: Int, val startMs: Long, val endMs: Long) {
+    /** 1: the gumballs fill the machine, 2: they overflow, 3: they build the cover. */
+    val level get() = if (total >= 2 && number == total) 3 else if (number <= 1) 1 else 2
+}
+
+internal fun pinkChorusAt(parts: List<PinkPart>, index: Int): PinkChorus {
+    var total = 0
+    var number = 0
+    var start = 0L
+    var end = Long.MAX_VALUE
+    var inside = false
+    parts.forEachIndexed { i, part ->
+        // A silence inside a chorus does not start another one.
+        if (part.stage == PinkStage.BREAK || part.stage == PinkStage.TYPING) return@forEachIndexed
+        if (part.stage == PinkStage.MACHINE) {
+            if (!inside) { total++; if (i <= index) { number = total; start = part.startMs; end = Long.MAX_VALUE } }
+            inside = true
+        } else {
+            if (inside && total == number && end == Long.MAX_VALUE) end = part.startMs
+            inside = false
+        }
+    }
+    return PinkChorus(number, total, start, end)
+}

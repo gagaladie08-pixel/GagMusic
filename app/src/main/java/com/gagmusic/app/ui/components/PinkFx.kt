@@ -35,16 +35,12 @@ internal fun pinkKey(char: Char): Int {
     return if (group < 0) 10 else group + 1
 }
 
-/** T9 typing: the new letter hesitates on its key; on a dying battery letters jumble. */
+/** The typed part of the line; on a dying battery letters jumble. */
 internal fun pinkTyped(text: String, typed: Int, draft: Boolean, time: Float): String {
     val shown = text.take(typed).toCharArray()
     if (time > 0f && draft) {
         val random = Random((time * 8).toInt())
         shown.indices.forEach { if (shown[it].isLetter() && random.nextFloat() < .08f) shown[it] = "#%*?@&".random(random) }
-    } else if (typed in 1 until text.length && (time * 14).toInt() % 2 == 0) {
-        val last = shown.last()
-        val first = listOf("abc", "def", "ghi", "jkl", "mno", "pqrs", "tuv", "wxyz").firstOrNull { last.lowercaseChar() in it }?.first()
-        if (first != null) shown[shown.lastIndex] = if (last.isUpperCase()) first.uppercaseChar() else first
     }
     return String(shown)
 }
@@ -77,12 +73,14 @@ internal fun PinkHandwriting(text: String, typed: Int, modifier: Modifier = Modi
 /** Pre-chorus: every word bounces with the token. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun PinkBounceWords(text: String, time: Float, modifier: Modifier = Modifier) {
+internal fun PinkBounceWords(text: String, time: Float, beat: Float, modifier: Modifier = Modifier) {
     FlowRow(modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalArrangement = Arrangement.Center) {
         text.split(' ').filter { it.isNotBlank() }.forEachIndexed { i, word ->
             Text(word, fontFamily = PinkBubble, fontSize = 26.sp, lineHeight = 36.sp, color = PinkHot,
                 modifier = Modifier.padding(horizontal = 5.dp).graphicsLayer {
-                    translationY = -abs(sin(time * 5f + i * .6f)) * 9.dp.toPx()
+                    translationY = -abs(sin(time * 5f + i * .6f)) * 4.dp.toPx() - beat * 10.dp.toPx()
+                    scaleX = 1f + beat * .08f
+                    scaleY = scaleX
                 })
         }
     }

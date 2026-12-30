@@ -3,6 +3,7 @@ package com.gagmusic.app
 import com.gagmusic.app.data.LyricLine
 import com.gagmusic.app.ui.components.PinkStage
 import com.gagmusic.app.ui.components.PinkStage.*
+import com.gagmusic.app.ui.components.pinkChorusAt
 import com.gagmusic.app.ui.components.pinkPartAt
 import com.gagmusic.app.ui.components.pinkPlan
 import org.junit.Assert.assertEquals
@@ -32,6 +33,12 @@ class PinkPlanTest {
     @Test fun longBlockBeforeTheLastChorusIsVerseThenBridge() {
         val song = verse(4) + chorus() + verse(4) + chorus() + verse(12) + chorus()
         assertEquals(listOf(INTRO, SMS, TOKEN, MACHINE, DISCMAN, TOKEN, MACHINE, VERSE3, BRIDGE, MACHINE, OUTRO), stages(song))
+    }
+
+    @Test fun eachChorusHasItsOwnShow() {
+        val parts = pinkPlan(verse(4) + chorus() + verse(4) + chorus() + verse(4) + chorus())
+        val levels = parts.indices.filter { parts[it].stage == MACHINE }.map { pinkChorusAt(parts, it).level }
+        assertEquals(listOf(1, 2, 3), levels)
     }
 
     @Test fun songWithoutChorusStaysOnThePhone() {
