@@ -1,5 +1,6 @@
 package com.gagmusic.app.ui.components
 
+import android.content.res.Resources
 import android.graphics.*
 import android.graphics.Canvas as Board
 import android.graphics.drawable.BitmapDrawable
@@ -14,13 +15,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.res.ResourcesCompat
 import coil.imageLoader
@@ -46,30 +44,51 @@ private class VenomImages(
     val drop: Bitmap, val splash: Bitmap, val drips: Bitmap, val claws: Bitmap, val brush: Bitmap, val papers: List<Bitmap>,
 )
 
-private class VenomCover(val plain: Bitmap, val poster: Bitmap, val soft: Bitmap)
+private class VenomCover(val poster: Bitmap, val soft: Bitmap, val mosaic: Bitmap)
 
-@Composable
-private fun bitmap(id: Int): Bitmap {
-    val image = ImageBitmap.imageResource(id)
-    return remember(image) { image.asAndroidBitmap() }
+private fun decode(resources: Resources): VenomImages {
+    fun bitmap(id: Int): Bitmap = BitmapFactory.decodeResource(resources, id, BitmapFactory.Options().apply { inScaled = false })
+        .also { it.prepareToDraw() }
+    return VenomImages(
+        bitmap(R.drawable.venom_wall_dark), bitmap(R.drawable.venom_wall_pink), bitmap(R.drawable.venom_front_dark),
+        bitmap(R.drawable.venom_front_pink), bitmap(R.drawable.venom_tunnel), bitmap(R.drawable.venom_veil),
+        bitmap(R.drawable.venom_scales), bitmap(R.drawable.venom_net), bitmap(R.drawable.venom_jaw_top),
+        bitmap(R.drawable.venom_jaw_bottom), bitmap(R.drawable.venom_veins), bitmap(R.drawable.venom_eyes),
+        bitmap(R.drawable.venom_drop), bitmap(R.drawable.venom_splash), bitmap(R.drawable.venom_drips),
+        bitmap(R.drawable.venom_claws), bitmap(R.drawable.venom_brush),
+        listOf(bitmap(R.drawable.venom_paper_white), bitmap(R.drawable.venom_paper_black), bitmap(R.drawable.venom_paper_pink)),
+    )
 }
 
-@Composable
-private fun venomImages(): VenomImages = VenomImages(
-    bitmap(R.drawable.venom_wall_dark), bitmap(R.drawable.venom_wall_pink), bitmap(R.drawable.venom_front_dark),
-    bitmap(R.drawable.venom_front_pink), bitmap(R.drawable.venom_tunnel), bitmap(R.drawable.venom_veil),
-    bitmap(R.drawable.venom_scales), bitmap(R.drawable.venom_net), bitmap(R.drawable.venom_jaw_top),
-    bitmap(R.drawable.venom_jaw_bottom), bitmap(R.drawable.venom_veins), bitmap(R.drawable.venom_eyes),
-    bitmap(R.drawable.venom_drop), bitmap(R.drawable.venom_splash), bitmap(R.drawable.venom_drips),
-    bitmap(R.drawable.venom_claws), bitmap(R.drawable.venom_brush),
-    listOf(bitmap(R.drawable.venom_paper_white), bitmap(R.drawable.venom_paper_black), bitmap(R.drawable.venom_paper_pink)),
-)
+/** The cover seen through the skin, built once: drawing it then costs a single picture. */
+private fun mosaicOf(cover: Bitmap, net: Bitmap): Bitmap {
+    val out = Bitmap.createBitmap(600, 1300, Bitmap.Config.ARGB_8888)
+    val canvas = Board(out)
+    // The cover is wider than the skin's middle; the clamped edges fill what it does not reach.
+    val shader = BitmapShader(cover, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+    val scale = 800f / cover.width
+    shader.setLocalMatrix(Matrix().apply { setScale(scale, scale); postTranslate(-100f, 125f) })
+    canvas.drawRect(0f, 0f, 600f, 1300f, Paint(Paint.FILTER_BITMAP_FLAG).apply {
+        this.shader = shader
+        colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setScale(1.25f, 1.25f, 1.25f, 1f) })
+    })
+    canvas.drawBitmap(net, null, Rect(0, 0, 600, 1300), Paint(Paint.FILTER_BITMAP_FLAG))
+    out.prepareToDraw()
+    return out
+}
+
+/** When each hollow lights up, from the face outwards. */
+private val VenomDelays: FloatArray by lazy {
+    val random = Random(2)
+    FloatArray(VenomCells.size / 2) { hypot(VenomCells[it * 2] - 325f, VenomCells[it * 2 + 1] - 325f) / 1000f * 2f + random.nextFloat() * .5f }
+}
 
 /** The square cover and its printed versions; a plain dark square stands in until it is read. */
 @Composable
-private fun venomCover(artwork: String, wall: Bitmap): VenomCover? {
+private fun venomCover(artwork: String, art: VenomImages?): VenomCover? {
     val context = LocalContext.current
-    val cover by produceState<VenomCover?>(null, artwork) {
+    val cover by produceState<VenomCover?>(null, artwork, art) {
+        if (art == null) return@produceState
         val drawable = if (artwork.isEmpty()) null else
             (context.imageLoader.execute(ImageRequest.Builder(context).data(artwork).size(SIDE).allowHardware(false).build()) as? SuccessResult)?.drawable
         value = withContext(Dispatchers.Default) {
@@ -83,7 +102,7 @@ private fun venomCover(artwork: String, wall: Bitmap): VenomCover? {
                 val top = (source.height - crop) / 2
                 canvas.drawBitmap(source, Rect(left, top, left + crop, top + crop), Rect(0, 0, SIDE, SIDE), Paint(Paint.FILTER_BITMAP_FLAG))
             }
-            VenomCover(plain, venomPoster(plain, wall), venomSoft(plain))
+            VenomCover(venomPoster(plain, art.dark), venomSoft(plain), mosaicOf(plain, art.net))
         }
     }
     return cover
@@ -115,6 +134,15 @@ private class VenomPainter(
     fun fill(color: Int, alpha: Float) {
         if (alpha <= 0f) return
         canvas.drawRect(-w * .1f, -h * .1f, w * 1.1f, h * 1.1f, reset().apply { this.color = color; this.alpha = (alpha.coerceAtMost(1f) * 255).toInt() })
+    }
+
+    /** A soft dark band that keeps the words readable. */
+    fun shade(y: Float, half: Float) {
+        canvas.save()
+        canvas.scale(1f, half / (w * .62f), w / 2, y)
+        val soft = RadialGradient(w / 2, y, w * .62f, intArrayOf(0x8C0A0006.toInt(), 0x780A0006, 0), floatArrayOf(0f, .6f, 1f), Shader.TileMode.CLAMP)
+        canvas.drawCircle(w / 2, y, w * .62f, Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = soft })
+        canvas.restore()
     }
 
     fun image(bitmap: Bitmap, box: RectF, alpha: Float = 1f, angle: Float = 0f, bright: Float = 1f, saturation: Float = 1f) {
@@ -230,54 +258,52 @@ private class VenomPainter(
         val t = venomEase(age / 1.1f)
         val random = Random(text.length)
         val point = FloatArray(2)
-        val dots = Path()
+        val dots = FloatArray(600)
         var count = 0
         do {
             var at = 0f
-            while (at < measure.length && count < 500) {
+            while (at < measure.length && count < dots.size) {
                 measure.getPosTan(at, point, null)
                 val fromX = point[0] + (random.nextFloat() - .5f) * 120f * u
                 val fromY = point[1] - (120f + random.nextFloat() * 210f) * u
-                val x = fromX + (point[0] - fromX) * t
-                val yy = fromY + (point[1] - fromY) * t
-                dots.addOval(x - 2f * u, yy - 2f * u * (1f + 2f * (1f - t)), x + 2f * u, yy + 2f * u, Path.Direction.CW)
-                at += 7f * u; count++
+                dots[count++] = fromX + (point[0] - fromX) * t
+                dots[count++] = fromY + (point[1] - fromY) * t
+                at += 8f * u
             }
         } while (measure.nextContour())
-        canvas.drawPath(dots, reset().apply { color = 0xFFFF96CD.toInt() })
+        canvas.drawPoints(dots, 0, count, reset().apply { color = 0xFFFF96CD.toInt(); strokeWidth = 4f * u; strokeCap = Paint.Cap.ROUND })
         if (t > .8f) canvas.drawPath(outline, reset().apply { color = 0xFFFFD7EB.toInt(); alpha = (((t - .8f) * 5f).coerceIn(0f, 1f) * 255).toInt() })
     }
 
     /** Snake skin where every hollow holds its own piece of the cover, lighting up from the face outwards. */
-    fun scales(since: Float, beat: Float) {
+    fun scales(since: Float) {
         val s = max(w / 600f, h / 1300f)
         val left = (w - 600f * s) / 2
         val top = (h - 1300f * s) / 2
         val box = RectF(left, top, left + 600f * s, top + 1300f * s)
-        image(art.scales, box, bright = .8f)
-        val picture = cover?.plain ?: return
-        val lit = Path()
-        val flashes = Path()
-        val random = Random(2)
-        for (i in VenomCells.indices step 2) {
-            val x = VenomCells[i]
-            val y = VenomCells[i + 1]
-            val delay = hypot(x - 325f, y - 325f) / 1000f * 2f + random.nextFloat() * .5f
-            val age = since - delay
-            if (age > 0f) lit.addCircle(left + x * s, top + y * s, 27f * s * (age / .35f).coerceAtMost(1f), Path.Direction.CW)
-            if (age > 0f && age < .3f) flashes.addCircle(left + x * s, top + y * s, 15f * s, Path.Direction.CW)
+        val mosaic = cover?.mosaic
+        if (mosaic != null && since > 3.2f) {
+            image(mosaic, box)
+            return
         }
-        canvas.save()
-        canvas.clipPath(lit)
-        // The cover is wider than the screen; the clamped edges fill what it does not reach.
-        val side = 800f * s
-        val scale = side / picture.width
-        val shader = BitmapShader(picture, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-        shader.setLocalMatrix(Matrix().apply { setScale(scale, scale); postTranslate(w / 2 - side / 2, top + 125f * s) })
-        canvas.drawRect(box, reset().apply { this.shader = shader; colorFilter = tint(1.25f + beat * .15f) })
-        image(art.net, box)
-        canvas.restore()
-        canvas.drawPath(flashes, reset().apply { color = 0x99FF2896.toInt() })
+        image(art.scales, box, bright = .8f)
+        if (mosaic == null) return
+        val source = Rect()
+        val target = RectF()
+        val flash = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x99FF2896.toInt() }
+        for (n in VenomDelays.indices) {
+            val age = since - VenomDelays[n]
+            if (age <= 0f) continue
+            val x = VenomCells[n * 2]
+            val y = VenomCells[n * 2 + 1]
+            val half = (24f * (age / .35f).coerceAtMost(1f)).toInt()
+            if (half > 0) {
+                source.set(x - half, y - half, x + half, y + half)
+                target.set(left + source.left * s, top + source.top * s, left + source.right * s, top + source.bottom * s)
+                canvas.drawBitmap(mosaic, source, target, reset())
+            }
+            if (age < .3f) canvas.drawCircle(left + x * s, top + y * s, 15f * s, flash)
+        }
     }
 
     fun tunnel(since: Float, beat: Float, saturation: Float) {
@@ -351,17 +377,18 @@ private fun saturation(kind: VenomKind, progress: Float) = when (kind) {
 internal fun VenomScene(artwork: String, title: String, artist: String, lines: List<LyricLine>, active: Int, now: Long, onReveal: () -> Unit) {
     DisposableEffect(Unit) { angelImmersive = true; onDispose { angelImmersive = false } }
     val effects = LocalEffects.current
-    val art = venomImages()
-    val cover = venomCover(artwork, art.dark)
     val context = LocalContext.current
+    val art by produceState<VenomImages?>(null) { value = withContext(Dispatchers.Default) { decode(context.resources) } }
+    val cover = venomCover(artwork, art)
     val face = remember { ResourcesCompat.getFont(context, R.font.anton) ?: Typeface.DEFAULT_BOLD }
     val plan = remember(lines) { venomPlan(lines) }
     Box(Modifier.fillMaxSize().background(Tone.Black).testTag("immersive_lyrics").clickable(onClick = onReveal)) {
         Canvas(Modifier.fillMaxSize()) {
             val energy = if (effects) AudioTap.energy else 0f
             val time = if (effects) now / 1000f else 0f
+            val images = art ?: return@Canvas
             drawIntoCanvas { drawing ->
-                val painter = VenomPainter(drawing.nativeCanvas, art, cover, face, size.width, size.height, time, energy)
+                val painter = VenomPainter(drawing.nativeCanvas, images, cover, face, size.width, size.height, time, energy)
                 painter.venomFrame(plan, lines, active, now, effects)
             }
         }
@@ -531,12 +558,10 @@ private fun VenomPainter.venomFrame(plan: List<VenomPart>, lines: List<LyricLine
             paperRows(1)
         }
         VenomKind.CHORUS2 -> {
-            scales(since, beat)
+            scales(since)
             drips(-h * .2f)
             if (rows.isNotEmpty()) {
-                canvas.drawOval(-10f * u, h * .36f, w + 10f * u, h * .63f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = 0x780A0006; maskFilter = BlurMaskFilter(30f * u, BlurMaskFilter.Blur.NORMAL)
-                })
+                shade(h * .495f, h * .17f)
             }
             rows.take(3).forEachIndexed { r, row ->
                 shout(row.text, row.visible, h * (.45f + r * .08f), if (r == 1) 66f else 56f, if (r == 1) PINK else Paints.WHITE, row.age)
