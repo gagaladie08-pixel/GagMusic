@@ -721,15 +721,6 @@ fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: 
     if (legacyOpen) LegacyArtistProfilesDialog(group, oldProfiles, data, vm) { legacyOpen = false }
     // The ranking keeps its own screen: ten rows with their play counts read better alone than
     // wedged under a library of four hundred titles.
-    if (menu) AlbumActionsSheet(group, facts.joinToString(" · "), { menu = false }) { action ->
-        menu = false
-        when (action) {
-            AlbumAction.PLAY_NEXT -> vm.next(group.tracks)
-            AlbumAction.ADD -> actions.add(group.tracks)
-            AlbumAction.COVER -> onCovers()
-            else -> dialog = action.dialog
-        }
-    }
     if (topOpen) ArtistTopDialog(
         artist = group.name,
         top = top,
