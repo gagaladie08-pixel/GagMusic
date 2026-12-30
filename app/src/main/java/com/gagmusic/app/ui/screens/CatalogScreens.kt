@@ -2,6 +2,10 @@
 package com.gagmusic.app.ui.screens
 
 import androidx.compose.foundation.horizontalScroll
+import com.gagmusic.app.ui.rememberKeptGridState
+import com.gagmusic.app.ui.rememberKeptFlag
+import com.gagmusic.app.ui.rememberKeptText
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.clip
@@ -56,8 +60,8 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
     val albumList = computed.albums
     val preferences = LocalContext.current.getSharedPreferences("gagmusic_catalog", 0)
     val preferenceKey = if (artists) "artists_sort" else "albums_sort"
-    var query by rememberSaveable(artists) { mutableStateOf("") }
-    var searching by rememberSaveable(artists) { mutableStateOf(false) }
+    var query by rememberKeptText("query:catalog:$artists")
+    var searching by rememberKeptFlag("searching:catalog:$artists")
     // One control, one loop: rows, then two, three and four columns, then rows again — in
     // both indexes, remembered separately. A grid shows figures; twice as many columns shows
     // faces. Asking for four directly and asking for it by stepping through two and three
@@ -68,7 +72,7 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
     var sortOpen by remember { mutableStateOf(false) }
     var kindOpen by remember { mutableStateOf(false) }
     var kindName by rememberSaveable { mutableStateOf("ALL") }
-    var selected by remember(artists) { mutableStateOf(emptySet<String>()) }
+    var selected by rememberSaveable(artists) { mutableStateOf(emptySet<String>()) }
     var info by remember { mutableStateOf<String?>(null) }
     var grouping by remember { mutableStateOf(false) }
     // "Nombre d'écoutes" is this app's own order: the history is already on the phone, so the
@@ -132,24 +136,25 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
             Text(
                 if (selected.isEmpty()) if (artists) "Artistes" else "Albums" else "${selected.size} sélectionné(s)",
                 modifier = Modifier.weight(1f).testTag("page_title"),
-                style = MaterialTheme.typography.headlineMedium,
+                style = if (!artists && selected.isEmpty()) MaterialTheme.typography.displaySmall else MaterialTheme.typography.headlineMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             if (selected.isEmpty()) {
+                val headerChrome = if (artists) chrome else Modifier.size(34.dp).padding(1.dp).themedChrome()
                 CompactPlayActions(
                     enabled = indexTracks.isNotEmpty(),
                     onPlay = { vm.play(indexTracks) },
                     onShuffle = { vm.play(indexTracks, shuffled = true) },
                     playTag = "catalog_play",
                     shuffleTag = "catalog_shuffle",
-                    buttonModifier = chrome,
+                    buttonModifier = headerChrome,
                 )
-                IconButton({ searching = !searching }, chrome.testTag("catalog_search")) {
+                IconButton({ searching = !searching }, headerChrome.testTag("catalog_search")) {
                     Icon(Icons.Outlined.Search, "Rechercher")
                 }
                 Box {
-                    IconButton({ sortOpen = true }, chrome.testTag("catalog_sort")) {
+                    IconButton({ sortOpen = true }, headerChrome.testTag("catalog_sort")) {
                         Icon(Icons.Outlined.Sort, if (artists) "Trier par nom, titres ou écoutes" else "Trier par nom ou nombre de titres")
                     }
                     DropdownMenu(sortOpen, { sortOpen = false }) {
@@ -167,7 +172,7 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
                 IconButton({
                     columns = GridView.next(columns)
                     preferences.edit().putInt("catalog_columns_$preferenceKey", columns).apply()
-                }, chrome.testTag("catalog_view_toggle")) {
+                }, headerChrome.testTag("catalog_view_toggle")) {
                     // The icon says what comes next, not what is on screen: a grid for the
                     // first step, a list once the last column count is reached.
                     Icon(
@@ -185,7 +190,7 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
                     )
                 }
                 if (!artists) Box {
-                    IconButton({ kindOpen = true }) { Icon(Icons.Outlined.FilterList, "Filtrer les types de sorties") }
+                    IconButton({ kindOpen = true }, if (artists) Modifier else headerChrome) { Icon(Icons.Outlined.FilterList, "Filtrer les types de sorties") }
                     DropdownMenu(kindOpen, { kindOpen = false }) {
                         DropdownMenuItem({ Text("Tous les types de cet index") }, { kindName = "ALL"; kindOpen = false; selected = emptySet() })
                         listOf(ReleaseKind.ALBUM, ReleaseKind.EP, ReleaseKind.MIXTAPE, ReleaseKind.UNKNOWN).forEach { value -> DropdownMenuItem({ Text(value.label) }, { kindName = value.name; kindOpen = false; selected = emptySet() }) }
@@ -197,7 +202,7 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
                 }
             }
         }
-        Text(
+        if (artists || selected.isNotEmpty()) Text(
             if (selected.isNotEmpty()) if (artists) plural(artistResults.count { it.id in selected }, "artiste") else plural(selectedAlbums.count { it.id in selected }, "sortie")
             else if (artists) "${plural(artistResults.size, "artiste")} · ${plural(artistResults.sumOf { it.tracks.size }, "morceau")}"
             else plural(albumResults.size, "sortie locale"),
@@ -271,8 +276,9 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
                 // The badge answers the sort: titles when titles are sorted, plays when plays are.
                 val badgeCountsPlays = sort == CatalogSort.MOST_PLAYS
                 LazyVerticalGrid(
-                    GridCells.Fixed(gridColumns),
-                    Modifier.fillMaxSize().testTag(if (artists) "artist_catalog" else "album_catalog"),
+                    state = rememberKeptGridState("catalog_grid:$artists"),
+                    columns = GridCells.Fixed(gridColumns),
+                    modifier = Modifier.fillMaxSize().testTag(if (artists) "artist_catalog" else "album_catalog"),
                     contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp),
                     horizontalArrangement = Arrangement.spacedBy(gutter),
                     verticalArrangement = Arrangement.spacedBy(22.dp),
@@ -329,7 +335,7 @@ fun CatalogScreen(artists: Boolean, tracks: List<Track>, data: LocalData, vm: Ma
 fun ArtistDetail(group: ArtistGroup, data: LocalData, playback: PlaybackUi, vm: MainViewModel, actions: TrackActions, onBack: () -> Unit, onAlbum: (String) -> Unit, onLibrary: () -> Unit, onPortrait: () -> Unit, onBiography: () -> Unit, onPhotos: () -> Unit, allAlbums: List<AlbumGroup>, artistNames: List<String> = emptyList()) {
     val note = artistNote(group, data)
     val universe = LocalUniverse.current
-    val list = rememberLazyListState()
+    val list = rememberKeptListState("artist:${group.id}")
     val density = androidx.compose.ui.platform.LocalDensity.current
 
 
@@ -902,8 +908,11 @@ private fun ArtistTopDialog(
                             Artwork(track.artwork, track.title, Modifier.size(48.dp))
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(track.title, style = MaterialTheme.typography.titleSmall, color = universe.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(track.album, style = MaterialTheme.typography.labelSmall, color = universe.text.copy(alpha = .75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(track.title, modifier = Modifier.titleMarquee(), style = MaterialTheme.typography.titleSmall, color = universe.text, maxLines = 1)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    LyricBadge(track.id)
+                                    Text(track.shownAlbum, style = MaterialTheme.typography.labelSmall, color = universe.text.copy(alpha = .75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
                             }
                             Spacer(Modifier.width(8.dp))
                             val count = plays[track.id] ?: 0
@@ -1250,39 +1259,96 @@ private fun ArtistActionRow(icon: androidx.compose.ui.graphics.vector.ImageVecto
 fun AlbumDetail(group: AlbumGroup, data: LocalData, playback: PlaybackUi, vm: MainViewModel, actions: TrackActions, onBack: () -> Unit, onArtist: (String) -> Unit, onCovers: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf("") }
-    TrackListScreen("Album", group.tracks, data, playback, vm, actions, onBack = onBack, fixedOrder = true, fullQueueWhenSearching = true, screenKey = ListScreenKeys.ALBUM, header = {
-        item {
-            Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Artwork(group.artwork, group.name, Modifier.fillMaxWidth(.72f).aspectRatio(1f))
-                Spacer(Modifier.height(18.dp)); Text(group.name, style = MaterialTheme.typography.headlineMedium)
-                artistGroups(group.editions.flatMap { it.tracks }, data.catalog).forEach { artist ->
-                    TextButton({ onArtist(artist.id) }) { Text(artist.name) }
-                }
-                Text("${if (group.year > 0) "${group.year} · " else ""}${group.kind.label} · ${group.tracks.size} titres locaux · ${totalDurationLabel(group.tracks.sumOf { it.durationMs })}")
-                Text("${group.editions.size} édition(s) · ordre d’origine retenu, puis ajouts", style = MaterialTheme.typography.bodySmall)
-                Row {
-                    TextButton(onCovers) { Icon(Icons.Outlined.ImageSearch, null); Text("Pochette") }
+    var topOpen by remember(group.id) { mutableStateOf(false) }
+    val universe = LocalUniverse.current
+    val list = remember(group.id) { androidx.compose.foundation.lazy.LazyListState() }
+    val hero = rememberHeroCollapse(group.id, list)
+    val cover = group.artwork?.takeIf { it.isNotBlank() }
+    val facts = listOfNotNull(
+        group.year.takeIf { it > 0 }?.toString(),
+        plural(group.tracks.size, "titre"),
+        totalDurationLabel(group.tracks.sumOf { it.durationMs }),
+    )
+    val artistLinks = remember(group, data.catalog) { artistGroups(group.editions.flatMap { it.tracks }, data.catalog) }
+
+    val insights = LocalStatsInsights.current
+    val counts = remember(data.events) { data.events.groupingBy { it.trackId }.eachCount() }
+    var topPeriod by rememberSaveable(group.id) { mutableStateOf(PlayPeriod.ALL) }
+    val allPlays = remember(insights, counts) { insights?.trackPlays(PlayPeriod.ALL) ?: counts }
+    val topPlays = remember(insights, topPeriod, allPlays) { insights?.trackPlays(topPeriod) ?: allPlays }
+    fun ranked(plays: Map<String, Int>) = group.tracks.filter { plays.getOrDefault(it.id, 0) > 0 }
+        .sortedByDescending { plays[it.id] }.take(10)
+    val top = remember(group, topPlays) { ranked(topPlays) }
+    val hasTop = remember(group, allPlays) { ranked(allPlays).isNotEmpty() }
+    val topSince = remember(insights, data.events) { (insights?.events ?: data.events).minByOrNull { it.at }?.localDate }
+    val chrome = Modifier.size(44.dp).padding(2.dp).themedChrome()
+
+    Box(Modifier.fillMaxSize()) {
+        if (cover != null) {
+            PuzzleBackdrop(cover, playing = !topOpen, modifier = Modifier.matchParentSize())
+            Box(Modifier.matchParentSize().background(universe.background.copy(alpha = .65f)))
+        }
+        TrackListScreen("Album", group.tracks, data, playback, vm, actions, fixedOrder = true, fullQueueWhenSearching = true,
+            screenKey = ListScreenKeys.ALBUM, listState = list, modifier = Modifier.nestedScroll(hero.connection),
+            banner = { onSearch ->
+                stickyHeader(key = "hero") {
                     Box {
-                        IconButton({ menu = true }) { Icon(Icons.Outlined.MoreVert, "Actions de l’album") }
-                        DropdownMenu(menu, { menu = false }) {
-                            DropdownMenuItem({ Text("Lire ensuite") }, { menu = false; vm.next(group.tracks) })
-                            DropdownMenuItem({ Text("Ajouter à une playlist") }, { menu = false; actions.add(group.tracks) })
-                            DropdownMenuItem({ Text("Informations sur l’album") }, { menu = false; dialog = "info" })
-                            DropdownMenuItem({ Text("Aller dans l’artiste") }, { menu = false; dialog = "artists" })
-                            if (group.editions.size > 1) {
-                                DropdownMenuItem({ Text("Choisir l’édition représentative") }, { menu = false; dialog = "representative" })
-                                DropdownMenuItem({ Text("Choisir l’édition d’origine / ordre") }, { menu = false; dialog = "original" })
-                                DropdownMenuItem({ Text("Séparer les éditions") }, { menu = false; dialog = "separate" })
-                                DropdownMenuItem({ Text("Vérifier les enregistrements communs") }, { menu = false; dialog = "recordings" })
+                        ArtistHero(
+                            name = group.name, portrait = cover, stats = facts, collapse = hero.collapse,
+                            onBack = onBack, onMenu = { menu = true }, heightTrim = hero.heightTrim,
+                            roundPortrait = false, menuLabel = "Actions de l’album",
+                        )
+                        Box(Modifier.align(Alignment.TopEnd)) {
+                            DropdownMenu(menu, { menu = false }) {
+                                DropdownMenuItem({ Text("Lire ensuite") }, { menu = false; vm.next(group.tracks) })
+                                DropdownMenuItem({ Text("Ajouter à une playlist") }, { menu = false; actions.add(group.tracks) })
+                                DropdownMenuItem({ Text("Informations sur l’album") }, { menu = false; dialog = "info" })
+                                DropdownMenuItem({ Text("Aller dans l’artiste") }, { menu = false; dialog = "artists" })
+                                DropdownMenuItem({ Text("Changer la pochette") }, { menu = false; onCovers() })
+                                if (group.editions.size > 1) {
+                                    DropdownMenuItem({ Text("Choisir l’édition représentative") }, { menu = false; dialog = "representative" })
+                                    DropdownMenuItem({ Text("Choisir l’édition d’origine / ordre") }, { menu = false; dialog = "original" })
+                                    DropdownMenuItem({ Text("Séparer les éditions") }, { menu = false; dialog = "separate" })
+                                    DropdownMenuItem({ Text("Vérifier les enregistrements communs") }, { menu = false; dialog = "recordings" })
+                                }
+                                DropdownMenuItem({ Text("Classer cette sortie") }, { menu = false; dialog = "kind" })
                             }
-                            DropdownMenuItem({ Text("Classer cette sortie") }, { menu = false; dialog = "kind" })
                         }
                     }
                 }
-                data.covers[group.representative.tracks.first().albumKey]?.let { cover -> SavedAttribution("Pochette d’affichage seulement · fichiers intacts\n${cover.source}") }
-            }
-        }
-    })
+                item(key = "actions") {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CompactPlayActions(
+                                enabled = group.tracks.any { it.playable },
+                                onPlay = { vm.play(group.tracks) },
+                                onShuffle = { vm.play(group.tracks, shuffled = true) },
+                                playTag = "album_play", shuffleTag = "album_shuffle", buttonModifier = chrome,
+                            )
+                            IconButton({ vm.next(group.tracks) }, chrome) { Icon(Icons.Outlined.QueueMusic, "Lire ensuite", Modifier.size(21.dp)) }
+                            IconButton(onSearch, chrome) { Icon(Icons.Outlined.Search, "Rechercher", Modifier.size(21.dp)) }
+                            Spacer(Modifier.weight(1f))
+                            if (hasTop) TextButton({ topOpen = true }, Modifier.themedChrome().testTag("album_top_button")) {
+                                Icon(Icons.Outlined.TrendingUp, null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Top 10")
+                            }
+                        }
+                        artistLinks.forEach { artist -> TextButton({ onArtist(artist.id) }) { Text(artist.name) } }
+                        if (group.editions.size > 1) Text("${group.editions.size} éditions · ordre d’origine retenu, puis ajouts", style = MaterialTheme.typography.bodySmall)
+                        data.covers[group.representative.tracks.first().albumKey]?.let { saved -> SavedAttribution("Pochette d’affichage seulement · fichiers intacts\n${saved.source}") }
+                    }
+                }
+            })
+    }
+    if (topOpen) ArtistTopDialog(
+        artist = group.name, top = top, plays = topPlays,
+        artwork = cover, period = topPeriod,
+        onPeriod = if (insights != null) { value -> topPeriod = value } else null,
+        since = topSince,
+        onPlay = { track -> topOpen = false; vm.play(top, track) },
+        onDismiss = { topOpen = false },
+    )
     when (dialog) {
         "info" -> AlertDialog(onDismissRequest = { dialog = "" }, title = { Text("Éditions et sources locales") }, text = { Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState())) { Text(albumInformation(group)) } }, confirmButton = { TextButton({ dialog = "" }) { Text("Fermer") } })
         "representative", "original" -> EditionChoiceDialog(group, dialog == "original", { dialog = "" }) { edition -> vm.chooseEdition(group, edition, dialog == "original"); dialog = "" }

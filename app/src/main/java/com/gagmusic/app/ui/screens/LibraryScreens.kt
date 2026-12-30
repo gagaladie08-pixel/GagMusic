@@ -1,6 +1,8 @@
 @file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 package com.gagmusic.app.ui.screens
 
+import com.gagmusic.app.ui.rememberKeptFlag
+import com.gagmusic.app.ui.rememberKeptText
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -52,16 +54,24 @@ fun TrackListScreen(
      * arbitrary in the library. The caller knows which screen it is; the component does not.
      */
     screenKey: String = ListScreenKeys.LIBRARY,
+    /** Set on playlist pages: a large header with the covers replaces the compact one. */
+    hero: PlaylistHeroData? = null,
+    onHeroShuffle: (List<Track>) -> Unit = {},
+    below: @Composable (Track) -> Unit = {},
+    /** Replaces the compact title row; receives the action that opens the search field. */
+    banner: (LazyListScope.(() -> Unit) -> Unit)? = null,
+    listState: androidx.compose.foundation.lazy.LazyListState? = null,
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("gagmusic_lists", 0) }
     val key = if (title == "Bibliothèque") "library" else title
-    var query by rememberSaveable(title) { mutableStateOf("") }
-    var searching by rememberSaveable(title) { mutableStateOf(false) }
+    var query by rememberKeptText("query:$screenKey")
+    var searching by rememberKeptFlag("searching:$screenKey")
     var sort by remember(title) { mutableStateOf(runCatching { TrackSort.valueOf(prefs.getString("${key}_sort", "ADDED")!!) }.getOrDefault(TrackSort.ADDED)) }
     var descending by remember(title) { mutableStateOf(prefs.getBoolean("${key}_descending", true)) }
     var sortOpen by remember { mutableStateOf(false) }
-    var selected by remember(title) { mutableStateOf(emptySet<String>()) }
+    var selected by rememberSaveable(title) { mutableStateOf(emptySet<String>()) }
     // Listening counts are derived once per change of the history, not per row and not
     // per keystroke: sorting 900 tracks by plays on every character typed would be felt.
     val playCounts = remember(data.events) { data.events.groupingBy { it.trackId }.eachCount() }
@@ -72,15 +82,32 @@ fun TrackListScreen(
     val playable = filtered.filter { it.playable }
     // The rail follows what is on screen: sort by title on a shuffled list and the letters
     // would point to the wrong rows, so the buckets are read from [filtered] itself.
-    val railBuckets = remember(filtered) { AlphabetIndex.buckets(filtered) }
+    // Only an alphabetical sort gets a rail, built from the field the list is sorted on.
+    val railKey: ((Track) -> String)? = if (fixedOrder) null else when (sort) {
+        TrackSort.TITLE -> { track -> track.title }
+        TrackSort.ARTIST -> { track -> track.artist }
+        TrackSort.ALBUM -> { track -> track.album }
+        else -> null
+    }
+    val railBuckets = remember(filtered, sort, descending) {
+        val found = railKey?.let { AlphabetIndex.buckets(filtered, it) }.orEmpty()
+        if (descending) found.asReversed() else found
+    }
+    // The rail has its own column: rows stop before it, so it never covers their menu.
+    val railSpace = if (railBuckets.isEmpty()) 0.dp else 28.dp
     val playQueue = if (fullQueueWhenSearching) tracks.filter { it.playable } else playable
     val chosen = tracks.filter { it.id in selected && it.playable }
     fun select(track: Track) { if (track.playable) selected = if (track.id in selected) selected - track.id else selected + track.id }
-    val listState = rememberKeptListState(screenKey)
+    val shownState = listState ?: rememberKeptListState(if (screenKey == ListScreenKeys.LIBRARY) screenKey
+        else "$screenKey:${sourcePlaylist ?: tracks.firstOrNull()?.id}")
     val scope = rememberCoroutineScope()
     Box(Modifier.fillMaxSize()) {
-    LazyColumn(Modifier.fillMaxSize().testTag("track_list"), state = listState) {
-        item {
+    LazyColumn(Modifier.fillMaxSize().then(modifier).testTag("track_list"), state = shownState) {
+        if (banner != null) banner { searching = !searching }
+        else if (hero != null && selected.isEmpty()) item {
+            PlaylistHero(hero, playQueue.isNotEmpty(), onBack, onPlay = { vm.play(playQueue, sourcePlaylist = sourcePlaylist) },
+                onShuffle = { onHeroShuffle(playQueue) }, onSearch = { searching = !searching }, extraActions = extraActions)
+        } else item {
             // One compact header instead of a display title then two full-width pills.
             // Four actions, ordered by how often they are used: play, shuffle, search,
             // sort. The words "Tout lire" and "Aléatoire" survive as content descriptions.
@@ -149,15 +176,21 @@ fun TrackListScreen(
             EmptyState(if (query.isNotBlank()) "Aucun résultat" else "Votre collection commence ici", if (query.isNotBlank()) "Essayez un autre titre, artiste ou album." else "Ajoutez des fichiers musicaux sur le téléphone. Ils apparaîtront ici dès leur indexation par Android. Les fichiers de moins d’une minute restent intacts, mais ne sont pas affichés.")
         }
         items(filtered, key = { it.id }) { track ->
+            Box(Modifier.padding(end = railSpace)) {
             TrackRow(track, track.id in data.favorites, playback.currentId == track.id,
                 onPlay = { vm.play(playQueue, track, sourcePlaylist = sourcePlaylist) }, onFavorite = { vm.favorite(track) },
                 onMenu = { actions.menu(track) }, onNext = { vm.next(listOf(track)) }, onInfo = { actions.info(track) },
-                selected = track.id in selected, selecting = selected.isNotEmpty(), onSelect = { select(track) })
+                selected = track.id in selected, selecting = selected.isNotEmpty(), onSelect = { select(track) }, showAlbum = hero == null)
+            }
+            below(track)
         }
         item { Spacer(Modifier.height(24.dp)) }
     }
+    val scrolledAway by remember { derivedStateOf { shownState.firstVisibleItemIndex > 0 } }
+    if (hero != null && selected.isEmpty() && scrolledAway) PlaylistBar(hero, playQueue.isNotEmpty(), onBack,
+        onPlay = { vm.play(playQueue, sourcePlaylist = sourcePlaylist) }, modifier = Modifier.align(Alignment.TopCenter))
     AlphabetRail(
-        buckets = if (fixedOrder) emptyList() else railBuckets,
+        buckets = railBuckets,
         active = searching && query.isNotBlank(),
         onPick = { bucket ->
             // The list starts with the page title, then the search field and the selection
@@ -165,11 +198,17 @@ fun TrackListScreen(
             // them. Getting this wrong by one scrolls to the previous letter's last row,
             // which looks like the rail is broken.
             val headerItems = 1 + (if (searching) 1 else 0) + (if (selected.isNotEmpty()) 1 else 0)
-            val target = AlphabetIndex.positionOf(filtered, bucket) ?: return@AlphabetRail
-            scope.launch { listState.scrollToItem(headerItems + target) }
+            val key = railKey ?: return@AlphabetRail
+            val target = AlphabetIndex.positionOf(filtered, bucket, key) ?: return@AlphabetRail
+            scope.launch { shownState.scrollToItem(headerItems + target) }
         },
         modifier = Modifier.align(Alignment.CenterEnd).padding(vertical = 12.dp),
     )
+    // The page title, then the search field and selection bar when shown, come before the tracks.
+    val playing = if (screenKey != ListScreenKeys.LIBRARY) -1 else filtered.indexOfFirst { it.id == playback.currentId }
+    CurrentTrackButton(shownState,
+        if (playing < 0) -1 else playing + 1 + (if (searching) 1 else 0) + (if (selected.isNotEmpty()) 1 else 0),
+        Modifier.align(Alignment.BottomEnd).padding(end = 16.dp + railSpace, bottom = 16.dp), "library_jump_to_current")
     }
 }
 

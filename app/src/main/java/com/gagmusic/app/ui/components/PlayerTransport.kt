@@ -25,7 +25,10 @@ import com.gagmusic.app.ui.theme.LocalUniverse
 internal fun PlayerTransport(playback: PlaybackUi, compactHeight: Boolean = false,
                              onSeek: (Long) -> Unit, onToggle: () -> Unit, onPrevious: () -> Unit,
                              onNext: () -> Unit, onRepeat: () -> Unit, onQueue: () -> Unit,
-                             onRepeatTimes: () -> Unit = {}) {
+                             onRepeatTimes: () -> Unit = {},
+                             /** False leaves only the play button and a read-only timeline (a Listening Party guest). */
+                             commands: Boolean = true,
+                             showsPause: Boolean = playback.playing) {
     var seek by remember(playback.currentId) { mutableStateOf<Float?>(null) }
     BoxWithConstraints(Modifier.fillMaxWidth().testTag("player_transport")) {
         val availableWidth = maxWidth
@@ -37,7 +40,7 @@ internal fun PlayerTransport(playback: PlaybackUi, compactHeight: Boolean = fals
         val value = seek ?: playback.position.toFloat().coerceIn(0f, playback.duration.toFloat().coerceAtLeast(1f))
         val slider: @Composable (Modifier) -> Unit = { modifier ->
             Slider(value = value, onValueChange = { seek = it }, onValueChangeFinished = { seek?.let { onSeek(it.toLong()) }; seek = null },
-                valueRange = 0f..playback.duration.toFloat().coerceAtLeast(1f), enabled = playback.duration > 0,
+                valueRange = 0f..playback.duration.toFloat().coerceAtLeast(1f), enabled = commands && playback.duration > 0,
                 modifier = modifier.testTag("player_seek"),
                 thumb = { ThemedThumb() },
                 track = { ThemedTrack(if (playback.duration > 0) value / playback.duration else 0f) })
@@ -54,19 +57,19 @@ internal fun PlayerTransport(playback: PlaybackUi, compactHeight: Boolean = fals
                     Text(durationLabel(playback.duration), style = MaterialTheme.typography.labelSmall, maxLines = 1)
                 }
             }
-            if (separateExtras) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            if (commands && separateExtras) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 RepeatControl(playback, onRepeat, onRepeatTimes)
                 QueueControl(onQueue)
             }
             Row(Modifier.fillMaxWidth().padding(top = if (compact) 4.dp else 8.dp).testTag("player_controls"),
                 horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                if (!separateExtras) RepeatControl(playback, onRepeat, onRepeatTimes)
-                IconButton(onPrevious, Modifier.size(skipSize).themedChrome().testTag("player_previous")) { Icon(Icons.Outlined.SkipPrevious, "Précédent", Modifier.size(32.dp)) }
+                if (commands && !separateExtras) RepeatControl(playback, onRepeat, onRepeatTimes)
+                if (commands) IconButton(onPrevious, Modifier.size(skipSize).themedChrome().testTag("player_previous")) { Icon(Icons.Outlined.SkipPrevious, "Précédent", Modifier.size(32.dp)) }
                 FilledIconButton(onToggle, Modifier.size(playSize).testTag("player_toggle"), shape = controlShape(LocalUniverse.current.id)) {
-                    Icon(if (playback.playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, if (playback.playing) "Pause" else "Lecture", Modifier.size(36.dp))
+                    Icon(if (showsPause) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, if (showsPause) "Pause" else "Lecture", Modifier.size(36.dp))
                 }
-                IconButton(onNext, Modifier.size(skipSize).themedChrome().testTag("player_next")) { Icon(Icons.Outlined.SkipNext, "Suivant", Modifier.size(32.dp)) }
-                if (!separateExtras) QueueControl(onQueue)
+                if (commands) IconButton(onNext, Modifier.size(skipSize).themedChrome().testTag("player_next")) { Icon(Icons.Outlined.SkipNext, "Suivant", Modifier.size(32.dp)) }
+                if (commands && !separateExtras) QueueControl(onQueue)
             }
         }
     }

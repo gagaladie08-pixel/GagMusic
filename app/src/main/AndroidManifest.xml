@@ -2,6 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Listening Party voice messages only: asked the first time the microphone button is held. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <!-- GagTube: the music videos already on the phone. -->
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
@@ -12,6 +15,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Reverb of the equalizer screen. -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!--
       Lets the night screen open by itself when the panel goes off. From Android 14 this is a
       special access the user grants (Réglages → Accès spéciaux → Plein écran), which is why the
@@ -39,12 +44,24 @@
         <receiver android:name="com.novastats.app.service.ReviveReceiver" tools:node="remove" />
         <!-- No ML Kit initialization or pack download at startup. Consent is in the translation screen. -->
         <provider android:name="com.google.mlkit.common.internal.MlKitInitProvider" tools:node="remove" />
-        <activity android:name=".MainActivity" android:exported="true"
-            android:supportsPictureInPicture="true"
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop"
+            android:supportsPictureInPicture="true" android:resizeableActivity="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="gagmusic" android:host="join" />
+            </intent-filter>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="gagmusic-relay.onrender.com" android:pathPrefix="/j/" />
             </intent-filter>
         </activity>
         <!-- The night screen: over the lock screen, kept awake, never exported. -->
@@ -66,6 +83,11 @@
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
         </service>
+        <!-- Keeps a Listening Party's sound and link running when the app is off screen. -->
+        <service
+            android:name=".playback.PartyService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
         <service
             android:name=".playback.PlaybackService"
             android:exported="true"

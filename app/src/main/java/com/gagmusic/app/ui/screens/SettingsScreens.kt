@@ -94,6 +94,7 @@ fun SettingsScreen(data: LocalData, vm: MainViewModel, onBack: () -> Unit, onApp
         item { SettingsCategory("Apparence") }
         item { SettingRow("Votre univers", LocalUniverse.current.name, Icons.Outlined.Palette, onAppearance) }
         item { SettingRow("Paroles en veille", "Sur l’écran verrouillé, jusqu’à ce que vous arrêtiez", Icons.Outlined.DarkMode, onAmbient) }
+        item { FloatingLyricsSetting() }
         item { SettingsCategory("Bibliothèque") }
         item { SettingRow("Relire la bibliothèque", "Réindexer l’affichage, sans toucher aux fichiers", Icons.Outlined.Refresh) { vm.repository.refresh(); vm.message("Actualisation de la bibliothèque demandée") } }
         item { SettingRow("Morceaux masqués", "${data.hidden.size} référence(s) · fichiers conservés", Icons.Outlined.VisibilityOff, onHidden) }
@@ -130,6 +131,7 @@ fun SettingsScreen(data: LocalData, vm: MainViewModel, onBack: () -> Unit, onApp
         item { SettingRow("Autorisation de notification", "Commandes de lecture et écran verrouillé", Icons.Outlined.NotificationsNone, onNotifications) }
         item { SettingRow("Autorisations Android", "Gérer l’accès à votre musique", Icons.Outlined.Security, onSystem) }
         item { SettingsCategory("À propos") }
+        item { SettingRow("Revoir l’introduction", "Les 7 scènes du premier lancement", Icons.Outlined.Refresh) { com.gagmusic.app.ui.onboarding.replayOnboarding(context) } }
         item { SectionHeader("Privé par construction") }
         item { Notice("La lecture reste locale et sans compte obligatoire. Les recherches activées démarrent automatiquement quand Internet est disponible ; seuls les champs nécessaires sont envoyés au service concerné. Aucun audio, historique ni bibliothèque complète n’est transmis. ML Kit peut émettre les diagnostics Google déclarés après activation. Les sauvegardes automatiques Android sont désactivées.") }
         item { SectionHeader("Fonctions et limites actuelles") }
@@ -187,6 +189,24 @@ fun SettingsScreen(data: LocalData, vm: MainViewModel, onBack: () -> Unit, onApp
         LazyColumn { items(context.assets.list(directory)?.filter { it.endsWith(".txt") }?.toList().orEmpty()) { name -> TextButton({ licenceText = context.assets.open("$directory/$name").bufferedReader().use { it.readText() } }) { Text(name.removeSuffix(".txt")) } } }
     }, confirmButton = { TextButton({ licenceDirectory = null }) { Text("Fermer") } }) }
     licenceText?.let { text -> AlertDialog(onDismissRequest = { licenceText = null }, title = { Text("Licence de la police") }, text = { LazyColumn { item { Text(text, style = MaterialTheme.typography.bodySmall) } } }, confirmButton = { TextButton({ licenceText = null }) { Text("Fermer") } }) }
+}
+
+@Composable
+private fun FloatingLyricsSetting() {
+    val context = LocalContext.current
+    val prefs = remember { com.gagmusic.app.playback.PlayerPrefs(context) }
+    var enabled by remember { mutableStateOf(prefs.floatingLyrics) }
+    fun change(value: Boolean) { enabled = value; prefs.floatingLyrics = value }
+    Row(Modifier.fillMaxWidth().clickable { change(!enabled) }.padding(horizontal = 24.dp, vertical = 12.dp).testTag("settings_floating_lyrics"),
+        verticalAlignment = Alignment.CenterVertically) {
+        GagIcon(Icons.Outlined.PictureInPicture, tint = LocalUniverse.current.accent)
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Fenêtre flottante", style = MaterialTheme.typography.titleSmall)
+            Text("Paroles en direct en petite fenêtre, en quittant le lecteur ou en réduisant l’écran", style = MaterialTheme.typography.bodySmall)
+        }
+        Switch(enabled, ::change)
+    }
 }
 
 @Composable
@@ -258,15 +278,9 @@ fun HistoryScreen(tracks: List<Track>, data: LocalData, onBack: () -> Unit, onPl
  */
 @Composable
 fun AmbientSettingsScreen(settings: com.gagmusic.app.ambient.AmbientSettings, onBack: () -> Unit, onPreview: () -> Unit, tileAvailable: Boolean) {
-    val now by com.gagmusic.app.ambient.AmbientSession.now.collectAsStateWithLifecycle()
     val preferences by settings.state.collectAsStateWithLifecycle()
     LazyColumn(Modifier.fillMaxSize(), state = rememberKeptListState("ambient"), contentPadding = PaddingValues(bottom = 24.dp)) {
         item { PageTitle("Paroles en veille", "Sur l’écran verrouillé · jusqu’à ce que vous arrêtiez") { IconButton(onBack) { Icon(Icons.Outlined.ArrowBack, "Retour") } } }
-        item {
-            Box(Modifier.fillMaxWidth().height(210.dp).padding(horizontal = 16.dp, vertical = 8.dp).clip(RoundedCornerShape(16.dp)).background(Color.Black)) {
-                com.gagmusic.app.ambient.AmbientPreview(now, preferences, LocalUniverse.current.accent)
-            }
-        }
         item { OutlinedButton(onPreview, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) { Text("Ouvrir l’écran de veille maintenant") } }
         item { SectionHeader("Quand il s’ouvre tout seul") }
         item {
@@ -287,33 +301,6 @@ fun AmbientSettingsScreen(settings: com.gagmusic.app.ambient.AmbientSettings, on
             ) { Text("Autoriser Android à ouvrir l’écran") }
             if (preferences.autoOpen && allowed) Notice("Android accepte l’ouverture. Sur certains téléphones, le constructeur peut encore refuser : si rien ne s’allume, le bouton ci-dessus reste la voie sûre.")
         }
-        item { SectionHeader("Rendu") }
-        item {
-            Column(Modifier.padding(horizontal = 16.dp)) {
-                com.gagmusic.app.ambient.AmbientLayout.entries.forEach { layout ->
-                    Row(Modifier.fillMaxWidth().clickable { settings.layout(layout) }.padding(vertical = 10.dp).testTag("ambient_layout_${layout.name}"), verticalAlignment = Alignment.Top) {
-                        RadioButton(preferences.layout == layout, { settings.layout(layout) })
-                        Column(Modifier.padding(start = 8.dp)) {
-                            Text(layout.label, style = MaterialTheme.typography.titleSmall)
-                            Text(layout.description, style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                }
-            }
-        }
-        item { SectionHeader("Taille du texte") }
-        item {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                com.gagmusic.app.ambient.AmbientSize.entries.forEach { size ->
-                    FilterChip(selected = preferences.size == size, onClick = { settings.size(size) }, label = { Text(size.label) }, modifier = Modifier.testTag("ambient_size_${size.name}"))
-                }
-            }
-        }
-        item { SectionHeader("Détails") }
-        item { AmbientToggle("Traduction sous la ligne", "Seulement quand elle a exactement les mêmes vers", preferences.translation, settings::translation, "ambient_translation") }
-        item { AmbientToggle("Pochette en filigrane", "Très sombre, pour reconnaître l’album", preferences.artwork, settings::artwork, "ambient_artwork") }
-        item { AmbientToggle("Heure", "Discrète, en haut à gauche", preferences.clock, settings::clock, "ambient_clock") }
-        item { AmbientToggle("Anti-marquage de l’écran", "Le texte dérive lentement et les blancs restent gris", preferences.antiBurnIn, settings::antiBurnIn, "ambient_burn_in") }
         item { SectionHeader("Comment l’ouvrir") }
         item {
             Notice(
@@ -321,8 +308,8 @@ fun AmbientSettingsScreen(settings: com.gagmusic.app.ambient.AmbientSettings, on
                 else "Le volet des réglages rapides n’est pas accessible depuis cette version d’Android : utilisez le bouton ci-dessus."
             )
         }
-        item { Notice("Android n’autorise pas une application à rallumer l’écran toute seule quand il s’éteint. L’écran de veille s’ouvre donc sur un geste, puis reste en place à travers le verrouillage jusqu’à ce que vous le quittiez — un appui long n’importe où, ou le bouton retour. L’empreinte sous l’écran peut ne pas répondre sur un écran posé au-dessus du verrouillage : l’appui long est toujours là.") }
-        item { Notice("Les paroles montrées sont toujours celles du morceau réellement en lecture. Une traduction dont le nombre de vers ne correspond pas est écartée plutôt que décalée. Un morceau masqué ne ressurgit jamais ici.") }
+        item { Notice("La veille reprend le mode immersif du lecteur, sans commandes. La luminosité suit l’heure : 30 % le matin, 40 % en journée, 20 % le soir, 15 % la nuit. Appui long ou retour pour quitter.") }
+        item { Notice("Les paroles montrées sont toujours celles du morceau réellement en lecture. Un morceau masqué ne ressurgit jamais ici.") }
     }
 }
 

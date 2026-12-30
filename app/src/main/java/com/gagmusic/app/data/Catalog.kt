@@ -406,7 +406,7 @@ private fun looksLikeSingle(editions: List<AlbumEdition>, track: Track): Boolean
 
 /** Edition relationships are local; recording identity remains separate from album title matching. */
 fun albumGroups(tracks: List<Track>, choices: CatalogChoices = CatalogChoices()): List<AlbumGroup> {
-    val eligible = tracks.filter { it.playable }.distinctBy { it.id }
+    val eligible = tracks.filter { it.playable && it.shownAlbum.isNotEmpty() }.distinctBy { it.id }
     fun nativeAlbumArtists(track: Track): String? = track.albumCredits.map { it.mbid.lowercase(Locale.ROOT) }
         .takeIf { ids -> ids.isNotEmpty() && ids.all(::validMusicId) }?.sorted()?.joinToString("+")
     val sources = eligible.groupBy { it.editionKey }.flatMap { (id, songs) ->

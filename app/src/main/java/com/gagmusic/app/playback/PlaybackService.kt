@@ -68,6 +68,18 @@ class PlaybackService : MediaSessionService() {
     private val preferences: SharedPreferences by lazy { getSharedPreferences("gagmusic_playback", 0) }
     private var repeatMode: RepeatMode = RepeatMode.OFF
     private var repeatTimes: Int = 3
+    private val queueStore by lazy { QueueStore(this) }
+    private var placeSavedAt = 0L
+    private val playerPrefs by lazy { PlayerPrefs(this) }
+    private val soundEffects = SoundEffects()
+
+    /** Sleep timer and equalizer chosen in the player. */
+    private fun applyPlayerChoices() {
+        val until = playerPrefs.sleepUntil
+        if (player.pauseAtEndOfMediaItems != (until == -1L)) player.pauseAtEndOfMediaItems = until == -1L
+        if (until > 0 && System.currentTimeMillis() >= until) { player.pause(); playerPrefs.sleepUntil = 0 }
+        soundEffects.apply(player, playerPrefs.sound)
+    }
     private var repeatCounter: RepeatTimesCounter? = null
     private var counterTrackId: String? = null
     private fun refreshRepeatSetting() {
@@ -79,7 +91,12 @@ class PlaybackService : MediaSessionService() {
     private val ticker = object : Runnable {
         override fun run() {
             sample()
+            applyPlayerChoices()
             publishAmbient()
+            if (player.isPlaying && SystemClock.elapsedRealtime() - placeSavedAt >= 5_000L) {
+                placeSavedAt = SystemClock.elapsedRealtime()
+                queueStore.savePlace(player)
+            }
             handler.postDelayed(this, 200)
         }
     }
@@ -107,9 +124,10 @@ class PlaybackService : MediaSessionService() {
                 artwork = known?.artwork ?: metadata.artworkUri?.toString(),
                 durationMs = metadata.extras?.getLong("duration_ms")?.takeIf { it > 0 }
                     ?: player.duration.takeIf { it > 0 } ?: known?.durationMs ?: 0L,
-                positionMs = player.currentPosition.coerceAtLeast(0),
+                positionMs = (player.currentPosition - playerPrefs.delay(item.mediaId)).coerceAtLeast(0),
                 playing = player.isPlaying,
                 lyrics = lyrics,
+                fix = playerPrefs.fix(item.mediaId),
             ),
         )
     }
@@ -153,6 +171,12 @@ class PlaybackService : MediaSessionService() {
         statsListen = null
         passageStartedAt = null
     }
+    /** Atlas Nova counts a title as explored once half of it was really heard. */
+    private fun markAtlasHalf() {
+        val id = passageId ?: return
+        val duration = repository.trackById.value[id]?.durationMs ?: return
+        if (duration > 0 && counter.playedMs >= duration / 2) com.gagmusic.app.data.AtlasStore.markHalf(this, id)
+    }
     private fun sample(position: Long = player.currentPosition, playing: Boolean = player.isPlaying) {
         val id = player.currentMediaItem?.mediaId ?: return
         if (id == passageId) applyThreshold()
@@ -164,6 +188,7 @@ class PlaybackService : MediaSessionService() {
         } else if (counter.sample(position, SystemClock.elapsedRealtime(), playing, player.playbackParameters.speed)) {
             validateListen(id)
         }
+        markAtlasHalf()
         if (playing && passageStartedAt == null) passageStartedAt = System.currentTimeMillis()
         // Saved regularly and on pause, so little is lost if Android stops the process.
         if ((lastPlaying && !playing) || SystemClock.elapsedRealtime() - statsSavedAt >= 10_000L) saveListenedTime()
@@ -201,9 +226,14 @@ class PlaybackService : MediaSessionService() {
 
     /** The night screen tells the service it exists, so it is never opened twice. */
     private var ambientVisible = false
+    /** When the user last switched the screen off on the night screen: it must then stay off. */
+    private var ambientDismissedAt: Long? = null
     private val ambientVisibility = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
             ambientVisible = intent.getBooleanExtra(AmbientActivity.EXTRA_VISIBLE, false)
+            if (intent.getBooleanExtra(AmbientActivity.EXTRA_SCREEN_OFF, false)) ambientDismissedAt = SystemClock.elapsedRealtime()
+            // The wake request has done its job once the screen is up.
+            if (ambientVisible) cancelAmbientNotification()
         }
     }
     private val screenReceiver = object : android.content.BroadcastReceiver() {
@@ -224,6 +254,9 @@ class PlaybackService : MediaSessionService() {
      * single place that decision is taken, and it is unit-tested case by case.
      */
     private fun maybeOpenAmbient() {
+        // Without this, the power button would reopen the screen it has just closed.
+        val dismissed = ambientDismissedAt
+        if (dismissed != null && SystemClock.elapsedRealtime() - dismissed < SCREEN_OFF_DELAY_MS * 3) return
         val settings = app.ambientSettings.state.value
         val now = AmbientSession.now.value
         val scene = ambientScene(now.lyrics, now.durationMs)
@@ -246,6 +279,9 @@ class PlaybackService : MediaSessionService() {
             .setContentText(now.artist)
             .setOngoing(true)
             .setCategory(android.app.Notification.CATEGORY_SERVICE)
+            // A tap still opens the screen when the manufacturer only shows the notification.
+            .setContentIntent(pending)
+            .setVisibility(android.app.Notification.VISIBILITY_PUBLIC)
             .setFullScreenIntent(pending, true)
         notifyAmbient(builder)
     }
@@ -257,7 +293,15 @@ class PlaybackService : MediaSessionService() {
                 setSound(null, null); enableVibration(false); setShowBadge(false)
             },
         )
-        runCatching { manager.notify(AMBIENT_NOTIFICATION, builder.build()) }
+        // Re-posting the same id is a mere update and does not fire the full-screen intent again.
+        runCatching {
+            manager.cancel(AMBIENT_NOTIFICATION)
+            manager.notify(AMBIENT_NOTIFICATION, builder.build())
+        }
+    }
+
+    private fun cancelAmbientNotification() {
+        getSystemService(android.app.NotificationManager::class.java)?.cancel(AMBIENT_NOTIFICATION)
     }
 
     override fun onCreate() {
@@ -284,7 +328,15 @@ class PlaybackService : MediaSessionService() {
             setHandleAudioBecomingNoisy(true)
             setWakeMode(C.WAKE_MODE_LOCAL)
             addListener(object : Player.Listener {
-                override fun onEvents(player: Player, events: Player.Events) { publishLyricsRequest() }
+                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                    if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) playerPrefs.sleepUntil = 0
+                }
+                override fun onEvents(player: Player, events: Player.Events) {
+                    publishLyricsRequest()
+                    if (events.contains(Player.EVENT_TIMELINE_CHANGED)) queueStore.saveItems(player)
+                    else if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_IS_PLAYING_CHANGED,
+                            Player.EVENT_POSITION_DISCONTINUITY)) queueStore.savePlace(player)
+                }
                 override fun onIsPlayingChanged(isPlaying: Boolean) { sample(playing = isPlaying) }
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     if (playbackState == Player.STATE_ENDED) sample(playing = false)
@@ -294,6 +346,7 @@ class PlaybackService : MediaSessionService() {
                     val oldId = oldPosition.mediaItem?.mediaId
                     // Credit the tail before a natural transition/seek; never credit the jump.
                     if (oldId != null && oldId == passageId && counter.sample(oldPosition.positionMs, now, lastPlaying, player.playbackParameters.speed)) validateListen(oldId)
+                    markAtlasHalf()
                     if (reason == Player.DISCONTINUITY_REASON_SEEK && oldId == newPosition.mediaItem?.mediaId) {
                         counter.rebase(newPosition.positionMs, now, player.isPlaying, player.playbackParameters.speed)
                     } else {
@@ -316,6 +369,7 @@ class PlaybackService : MediaSessionService() {
                 }
             })
         }
+        queueStore.restore(player)
         val intent = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         // The custom command below needs its action name known to the session before it is used.
         session = MediaSession.Builder(this, player).setSessionActivity(intent)
@@ -416,12 +470,14 @@ class PlaybackService : MediaSessionService() {
         sample()
         closePassage()
         runCatching { unregisterReceiver(ambientVisibility) }
+        cancelAmbientNotification()
         runCatching { unregisterReceiver(screenReceiver) }
         handler.removeCallbacksAndMessages(null)
         scope.cancel()
         app.automaticLyrics.stop()
         app.automaticArtists.stop()
         session?.release()
+        soundEffects.release()
         player.release()
         super.onDestroy()
     }

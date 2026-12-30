@@ -5,7 +5,13 @@
 //                 track / playback  (hôte -> serveur : le morceau en cours et l'état du lecteur)
 //                 created / joined / members / ended / error / pong  (serveur -> client)
 //                 track / playback  (serveur -> invités, datés ; un nouvel arrivant reçoit les derniers)
+//                 voice             (tout membre -> tous, sous forme de ligne 'chat' avec le son ; les 3 derniers sont rejoués)
 //                 chat              (tout membre -> serveur -> tous, sans délai ; les 30 derniers sont rejoués aux arrivants)
+//   resume            (membre coupé -> serveur, avec son jeton) -> resumed. Seuls les clients qui ont
+//                     demandé « resume: true » à la création ou à l'arrivée gardent leur place pendant la coupure.
+//   notice            (serveur -> tous) : un membre rejoint, quitte, est déconnecté ou revient
+//   host              (serveur -> invités) : { away } l'hôte est coupé, ou de retour
+//   react             (tout membre -> tous) : une réaction, jamais gardée
 //   binaire     : l'hôte envoie des trames AAC (ADTS) ; chaque invité reçoit
 //                 [8 octets : heure du serveur en ms][4 octets : numéro de trame][trames ADTS]
 //
@@ -29,16 +35,22 @@ export const HEADER_BYTES = 12;
 
 const MAX_ROOMS = 200;
 const MAX_FAILED_JOINS = 5;
-const MAX_FRAME_BYTES = 256 * 1024;
+const MAX_FRAME_BYTES = 384 * 1024;
 const MAX_QUEUED_BYTES = 1_000_000; // au-delà, un invité trop lent saute des trames au lieu de tout ralentir
-const HEARTBEAT_MS = 30_000;
+const HEARTBEAT_MS = 15_000; // une coupure est remarquée en 30 s au plus
 const MAX_PASSWORD = 32;
+const REACTIONS = ['❤️', '🔥', '😂', '👏'];
+const REACTION_WINDOW_MAX = 10; // par fenêtre de 5 s et par personne
+const RESUME_GRACE_MS = 90_000; // place gardée après une coupure réseau
 const MAX_COVER_CHARS = 120_000; // une pochette réduite en base64 ; plus grosse, elle est écartée
 const MIN_PLAYBACK_GAP_MS = 200;
 const MAX_CHAT_CHARS = 500;
 const CHAT_HISTORY = 30;      // derniers messages rejoués à un nouvel arrivant
 const CHAT_WINDOW_MS = 5_000; // anti-inondation : 5 messages par fenêtre de 5 s et par personne
 const CHAT_WINDOW_MAX = 5;
+const MAX_VOICE_CHARS = 360_000; // vocal en base64 : 60 s en AAC mono tiennent largement
+const MAX_VOICE_MS = 60_000;
+const VOICES_KEPT = 3;        // au-delà, les anciens vocaux ne sont plus rejoués (mémoire du serveur)
 const MAX_LIST = 60;          // 12 titres pour 5 personnes
 const MAX_SHARE = 500;        // titres déclarés par une personne
 
@@ -93,10 +105,24 @@ const generateCode = (taken) => {
   return null;
 };
 
-export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now } = {}) {
+export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now, graceMs = RESUME_GRACE_MS } = {}) {
   const rooms = new Map(); // code -> { code, host: client, guests: Map(id -> client), seq }
 
   const httpServer = http.createServer((req, res) => {
+    // Autorise Android à ouvrir les liens d'invitation directement dans l'application.
+    if (req.url === '/.well-known/assetlinks.json') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify([{ relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app', package_name: 'com.gagmusic.app',
+        sha256_cert_fingerprints: ['29:ED:92:05:6F:E6:BB:F5:73:3F:59:D3:74:F0:9F:81:47:29:76:D8:58:25:6B:E6:94:E2:3B:30:9E:CF:D9:D8'] } }]));
+    }
+
+    // Lien d'invitation : une adresse https, cliquable dans les messageries, qui ouvre l'application.
+    const invite = /^\/j\/([A-Za-z0-9]{5})\/?$/.exec(req.url ?? '');
+    const code = invite?.[1].toUpperCase();
+    if (isValidCode(code)) {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      return res.end(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>GagMusic</title><body style="font-family:sans-serif;text-align:center;padding:48px 16px"><h1>${code}</h1><p><a href="gagmusic://join/${code}" style="font-size:20px">Ouvrir dans GagMusic</a></p><script>location.href='gagmusic://join/${code}'</script>`);
+    }
     // Les hébergeurs interrogent souvent "/" pour savoir si le service est vivant.
     res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
     res.end('GagMusic relay ok - messages\n');
@@ -107,8 +133,8 @@ export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now } = {}) 
     if (client.ws.readyState === 1) client.ws.send(JSON.stringify(message));
   };
   const membersOf = (room) => [
-    { id: room.host.id, name: room.host.name, isHost: true },
-    ...[...room.guests.values()].map((g) => ({ id: g.id, name: g.name, isHost: false })),
+    { id: room.host.id, name: room.host.name, isHost: true, ...(room.host.awayTimer && { away: true }) },
+    ...[...room.guests.values()].map((g) => ({ id: g.id, name: g.name, isHost: false, ...(g.awayTimer && { away: true }) })),
   ];
   const broadcastMembers = (room) => {
     const members = membersOf(room);
@@ -117,6 +143,17 @@ export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now } = {}) 
 
   const everyone = (room) => [room.host, ...room.guests.values()];
   // Qui diffuse : l'hôte d'une Listening Party, le propriétaire du titre dans un Terrain d'Entente.
+  // Une ligne écrite par le serveur dans les messages (pas dans un Terrain d'Entente). Gardée comme les autres.
+  const notice = (room, kind, name) => {
+    if (room.entente) return;
+    const line = { t: 'notice', n: room.chatSeq++, kind, name, s: now() };
+    room.chat.push(line);
+    if (room.chat.length > CHAT_HISTORY) room.chat.shift();
+    for (const member of everyone(room)) send(member, line);
+  };
+  const tellHost = (room, away) => {
+    for (const guest of room.guests.values()) send(guest, { t: 'host', away });
+  };
   const djOf = (room) => (room.entente ? room.dj : room.host);
   const setDj = (room, member) => {
     if (room.dj === member) return;
@@ -159,9 +196,21 @@ export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now } = {}) 
     if (room.votes.size) countVotes(room);
   };
 
-  const leave = (client) => {
+  // intentional : le membre est parti de lui-même (fermeture 1000), pas à cause du réseau.
+  const leave = (client, intentional = false) => {
     const room = client.room;
     if (!room) return;
+    if (!intentional && client.token) {
+      if (client.awayTimer) return;
+      client.awayTimer = setTimeout(() => leave(client, true), graceMs);
+      client.awayTimer.unref();
+      broadcastMembers(room);
+      notice(room, 'lost', client.name);
+      if (room.host === client) tellHost(room, true);
+      return;
+    }
+    const wasAway = Boolean(client.awayTimer);
+    clearTimeout(client.awayTimer);
     client.room = null;
     if (room.entente) return leaveEntente(client, room);
     if (room.host === client) {
@@ -172,6 +221,8 @@ export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now } = {}) 
       }
     } else if (room.guests.delete(client.id)) {
       broadcastMembers(room);
+      // Après « déconnecté », une place qui expire n'annonce rien de plus.
+      if (!wasAway) notice(room, 'left', client.name);
     }
   };
 
@@ -193,7 +244,21 @@ export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now } = {}) 
       if (message.mode === 'entente') Object.assign(room, { entente: true, dj: client, list: null, accepted: new Set(), votes: new Set() });
       rooms.set(code, room);
       client.room = room;
-      return send(client, { t: 'created', code, id: client.id, members: membersOf(room), ...(room.entente && { mode: 'entente', dj: client.id }) });
+      if (message.resume === true && !room.entente) client.token = randomUUID();
+      return send(client, { t: 'created', ...(client.token && { token: client.token }), voice: true, code, id: client.id, members: membersOf(room), ...(room.entente && { mode: 'entente', dj: client.id }) });
+    }
+
+    // Aperçu avant de rejoindre. Une session protégée ne dit rien de plus que « protégée ».
+    if (message.t === 'peek') {
+      const code = typeof message.code === 'string' ? message.code.toUpperCase() : '';
+      const room = rooms.get(code);
+      if (!room || room.entente) {
+        send(client, { t: 'error', reason: 'not_found' });
+        if (++client.failedJoins >= MAX_FAILED_JOINS) client.ws.close(1008, 'trop d\'essais');
+        return;
+      }
+      if (room.password) return send(client, { t: 'peek', protected: true });
+      return send(client, { t: 'peek', protected: false, host: room.host.name, members: 1 + room.guests.size, title: room.track?.title ?? '', artist: room.track?.artist ?? '' });
     }
 
     if (message.t === 'join') {
@@ -216,12 +281,15 @@ export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now } = {}) 
       client.name = cleanName(message.name, 'Invité');
       room.guests.set(client.id, client);
       client.room = room;
-      send(client, { t: 'joined', code, id: client.id, members: membersOf(room), ...(room.entente && { mode: 'entente', dj: room.dj.id }) });
+      if (message.resume === true && !room.entente) client.token = randomUUID();
+      send(client, { t: 'joined', ...(client.token && { token: client.token }), voice: true, code, id: client.id, members: membersOf(room), ...(room.entente && { mode: 'entente', dj: room.dj.id }) });
       broadcastMembers(room);
       // Un nouvel arrivant voit tout de suite le morceau en cours, sans attendre le prochain changement.
       if (room.track) send(client, room.track);
       if (room.playback) send(client, room.playback);
-      for (const line of room.chat) send(client, line);
+      for (const line of room.chat) send(client, { ...line, old: true });
+      if (room.host.awayTimer) send(client, { t: 'host', away: true });
+      notice(room, 'joined', client.name);
       if (room.entente) {
         if (room.list) send(client, room.list);
         send(client, { t: 'accepted', ids: [...room.accepted] });
@@ -229,19 +297,69 @@ export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now } = {}) 
       return;
     }
 
-    if (message.t === 'chat') {
+    // Retour après une coupure : le jeton remplace le mot de passe, et le membre garde son identité.
+    if (message.t === 'resume') {
+      if (client.room) return send(client, { t: 'error', reason: 'busy' });
+      const room = rooms.get(typeof message.code === 'string' ? message.code.toUpperCase() : '');
+      const old = room && everyone(room).find((m) => m.token && m.token === message.token);
+      if (!old) {
+        send(client, { t: 'error', reason: 'not_found' });
+        if (++client.failedJoins >= MAX_FAILED_JOINS) client.ws.close(1008, 'trop d\'essais');
+        return;
+      }
+      const wasAway = Boolean(old.awayTimer);
+      clearTimeout(old.awayTimer);
+      Object.assign(client, { id: old.id, name: old.name, token: old.token, chatTimes: old.chatTimes, room });
+      const isHost = room.host === old;
+      if (isHost) room.host = client; else room.guests.set(client.id, client);
+      old.room = null;
+      old.ws.terminate(); // une ancienne liaison à moitié morte ne doit plus rien recevoir
+      send(client, { t: 'resumed', voice: true, code: room.code, id: client.id, members: membersOf(room) });
+      broadcastMembers(room);
+      if (!isHost) {
+        if (room.track) send(client, room.track);
+        if (room.playback) send(client, room.playback);
+        for (const line of room.chat) send(client, { ...line, old: true });
+        send(client, { t: 'host', away: Boolean(room.host.awayTimer) });
+      } else if (wasAway) tellHost(room, false);
+      if (wasAway) notice(room, 'back', client.name);
+      return;
+    }
+
+    if (message.t === 'react') {
+      const room = client.room;
+      if (!room || room.entente || !REACTIONS.includes(message.emoji)) return;
+      const at = performance.now();
+      client.reactTimes = (client.reactTimes ?? []).filter((time) => at - time < CHAT_WINDOW_MS);
+      if (client.reactTimes.length >= REACTION_WINDOW_MAX) return;
+      client.reactTimes.push(at);
+      for (const member of everyone(room)) send(member, { t: 'react', emoji: message.emoji, name: client.name });
+      return;
+    }
+
+    if (message.t === 'chat' || message.t === 'voice') {
       const room = client.room;
       if (!room) return;
-      const body = typeof message.text === 'string' ? message.text.replace(/\s+/g, ' ').trim().slice(0, MAX_CHAT_CHARS) : '';
-      if (!body) return;
+      let body = '';
+      let voice = null;
+      if (message.t === 'chat') {
+        body = typeof message.text === 'string' ? message.text.replace(/\s+/g, ' ').trim().slice(0, MAX_CHAT_CHARS) : '';
+        if (!body) return;
+      } else {
+        const data = message.data;
+        if (typeof data !== 'string' || !data || data.length > MAX_VOICE_CHARS || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) return;
+        voice = { voice: data, ms: Math.min(count(message.ms), MAX_VOICE_MS) };
+      }
       const at = performance.now();
       client.chatTimes = client.chatTimes.filter((time) => at - time < CHAT_WINDOW_MS);
       if (client.chatTimes.length >= CHAT_WINDOW_MAX) return; // trop de messages d'affilée : ignoré
       client.chatTimes.push(at);
       // Le nom vient du serveur, jamais du message : personne ne peut écrire au nom d'un autre.
-      const line = { t: 'chat', n: room.chatSeq++, from: client.id, name: client.name, text: body, s: now() };
+      const line = { t: 'chat', n: room.chatSeq++, from: client.id, name: client.name, text: body, s: now(), ...voice };
       room.chat.push(line);
       if (room.chat.length > CHAT_HISTORY) room.chat.shift();
+      const voices = room.chat.filter((l) => l.voice);
+      if (voices.length > VOICES_KEPT) room.chat.splice(room.chat.indexOf(voices[0]), 1);
       for (const member of [room.host, ...room.guests.values()]) send(member, line);
       return;
     }
@@ -306,7 +424,7 @@ export function startRelay({ port = 0, host = '0.0.0.0', now = Date.now } = {}) 
     const client = { ws, id: randomUUID().slice(0, 8), name: '', room: null, failedJoins: 0, alive: true, lastPlaybackAt: -Infinity, chatTimes: [] };
     ws.on('pong', () => { client.alive = true; });
     ws.on('message', (data, isBinary) => (isBinary ? onBinary(client, data) : onText(client, data.toString())));
-    ws.on('close', () => leave(client));
+    ws.on('close', (code) => leave(client, code === 1000));
     ws.on('error', () => leave(client));
   });
 
