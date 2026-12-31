@@ -88,7 +88,8 @@ fun ClipPage(portrait: (String) -> String?, onAudio: (String) -> Unit) {
     var captions by remember { mutableStateOf(false) }
     // An upright video fills the upright phone instead of turning it.
     var tall by remember { mutableStateOf(false) }
-    val fullscreen = landscape || tall
+    val fullscreen = landscape || tall || item.plain
+    val immersive = fullscreen && !(item.plain && !landscape)
     fun toggleRotation() {
         rotationLocked = !rotationLocked
         activity?.requestedOrientation = when {
@@ -98,7 +99,8 @@ fun ClipPage(portrait: (String) -> String?, onAudio: (String) -> Unit) {
         }
     }
     fun toggleFullscreen() {
-        if (tall) tall = false
+        if (item.plain) ClipSession.expanded = false
+        else if (tall) tall = false
         else if (!landscape && ClipSession.tallVideo) tall = true
         else {
             rotationLocked = false
@@ -113,13 +115,13 @@ fun ClipPage(portrait: (String) -> String?, onAudio: (String) -> Unit) {
         if (touchLocked) return@BackHandler
         if (fullscreen) toggleFullscreen() else ClipSession.expanded = false
     }
-    DisposableEffect(fullscreen) {
+    DisposableEffect(immersive) {
         val window = activity?.window
         if (window != null) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             val bars = WindowCompat.getInsetsController(window, window.decorView)
             bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            if (fullscreen) bars.hide(WindowInsetsCompat.Type.systemBars()) else bars.show(WindowInsetsCompat.Type.systemBars())
+            if (immersive) bars.hide(WindowInsetsCompat.Type.systemBars()) else bars.show(WindowInsetsCompat.Type.systemBars())
         }
         onDispose {}
     }
@@ -133,9 +135,17 @@ fun ClipPage(portrait: (String) -> String?, onAudio: (String) -> Unit) {
         }
     }
 
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(if (fullscreen) Modifier.fillMaxSize() else Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            VideoBox(fullscreen, if (fullscreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+    // Light status icons on the black page of a plain video, whatever the theme.
+    DisposableEffect(item.plain) {
+        val window = activity?.window
+        val bars = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
+        val light = bars?.isAppearanceLightStatusBars ?: false
+        if (item.plain) bars?.isAppearanceLightStatusBars = false
+        onDispose { bars?.isAppearanceLightStatusBars = light }
+    }
+    Surface(Modifier.fillMaxSize(), color = if (item.plain) Color.Black else MaterialTheme.colorScheme.background) {
+        Column(if (immersive) Modifier.fillMaxSize() else Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+            VideoBox(fullscreen, immersive, if (fullscreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(16f / 9f),
                 locked = touchLocked, onLock = { touchLocked = it }, rotationLocked = rotationLocked, onRotation = ::toggleRotation,
                 onFullscreen = ::toggleFullscreen, onCaptions = { captions = true }, onEdit = { editing = true })
             if (!fullscreen) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -284,6 +294,7 @@ fun shareVideos(context: Context, ids: List<Long>) {
 @Composable
 private fun VideoBox(
     fullscreen: Boolean,
+    immersive: Boolean,
     modifier: Modifier,
     locked: Boolean,
     onLock: (Boolean) -> Unit,
@@ -303,9 +314,9 @@ private fun VideoBox(
         if (controls && ClipSession.playing && !menu && !speedOpen) { delay(3_000); controls = false }
     }
     // Android brings its bars back after a rotation, a menu or a swipe: they are hidden again.
-    LaunchedEffect(fullscreen, controls, menu, speedOpen, queueOpen) {
+    LaunchedEffect(immersive, controls, menu, speedOpen, queueOpen) {
         val window = activity?.window ?: return@LaunchedEffect
-        if (fullscreen) {
+        if (immersive) {
             delay(400)
             WindowCompat.getInsetsController(window, window.decorView).hide(WindowInsetsCompat.Type.systemBars())
         }
@@ -407,7 +418,8 @@ private fun VideoBox(
                     SpeedTool(Color.White) { speedOpen = it }
                     FillTool(Color.White)
                     FloatTool(Color.White)
-                    Tool(Icons.Outlined.FullscreenExit, "Quitter le plein écran", Color.White, onFullscreen)
+                    // A plain video is always on the whole screen: the arrow at the top leaves it.
+                    if (item?.plain != true) Tool(Icons.Outlined.FullscreenExit, "Quitter le plein écran", Color.White, onFullscreen)
                 }
             }
         }
@@ -440,7 +452,8 @@ private fun PlayerMenu(open: Boolean, onDismiss: () -> Unit, onEdit: () -> Unit)
 fun ClipMiniPlayer() {
     val item = ClipSession.current ?: return
     Row(Modifier.fillMaxWidth().clickable { ClipSession.expanded = true }, verticalAlignment = Alignment.CenterVertically) {
-        ClipSurface(ClipSession.player, Modifier.size(112.dp, 63.dp))
+        if (!ClipSession.expanded && !ClipSession.inPictureInPicture) ClipSurface(ClipSession.player, Modifier.size(112.dp, 63.dp))
+        else Spacer(Modifier.size(112.dp, 63.dp))
         Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
             Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(item.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)

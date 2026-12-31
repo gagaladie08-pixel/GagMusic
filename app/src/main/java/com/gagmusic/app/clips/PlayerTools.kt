@@ -52,7 +52,7 @@ internal fun SpeedTool(tint: Color, onOpen: (Boolean) -> Unit = {}) {
     var open by remember { mutableStateOf(false) }
     fun show(value: Boolean) { open = value; onOpen(value) }
     Box {
-        TextButton({ show(true) }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text("${ClipSession.speed}×", color = tint) }
+        TextButton({ show(true) }, contentPadding = PaddingValues(horizontal = 6.dp)) { Text(if (ClipSession.speed == 1f) "Vitesse" else "${ClipSession.speed}×", color = tint) }
         DropdownMenu(open, { show(false) }) {
             listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { value ->
                 DropdownMenuItem({ Text("$value×") }, { ClipSession.changeSpeed(value); show(false) })
