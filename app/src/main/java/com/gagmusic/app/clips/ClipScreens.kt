@@ -16,6 +16,7 @@ import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.clip
@@ -46,7 +47,9 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.gagmusic.app.ui.components.Artwork
 import com.gagmusic.app.data.ClipInfo
 import com.gagmusic.app.data.ClipNames
 import com.gagmusic.app.data.ClipRules
@@ -59,10 +62,13 @@ import kotlinx.coroutines.withContext
 /** The picture alone; the controls are drawn above it. */
 @OptIn(UnstableApi::class)
 @Composable
-fun ClipSurface(player: androidx.media3.common.Player?, modifier: Modifier) {
+fun ClipSurface(player: androidx.media3.common.Player?, modifier: Modifier, fill: Boolean = false) {
     AndroidView(
         factory = { PlayerView(it).apply { useController = false; setBackgroundColor(android.graphics.Color.BLACK) } },
-        update = { it.player = player },
+        update = {
+            it.player = player
+            it.resizeMode = if (fill) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
+        },
         onRelease = { it.player = null },
         modifier = modifier,
     )
@@ -70,27 +76,50 @@ fun ClipSurface(player: androidx.media3.common.Player?, modifier: Modifier) {
 
 /** The watching page, as on YouTube: the video on top, its actions, then what comes next. */
 @Composable
-fun ClipPage(onAudio: (String) -> Unit) {
+fun ClipPage(portrait: (String) -> String?, onAudio: (String) -> Unit) {
     val item = ClipSession.current ?: return
     val context = LocalContext.current
     val activity = context as? Activity
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val store = remember { ClipStore(context.applicationContext) }
     var favorites by remember { mutableStateOf(store.favorites()) }
-    var speedMenu by remember { mutableStateOf(false) }
+    var touchLocked by remember { mutableStateOf(false) }
+    var rotationLocked by remember { mutableStateOf(false) }
+    var captions by remember { mutableStateOf(false) }
+    // An upright video fills the upright phone instead of turning it.
+    var tall by remember { mutableStateOf(false) }
+    val fullscreen = landscape || tall
+    fun toggleRotation() {
+        rotationLocked = !rotationLocked
+        activity?.requestedOrientation = when {
+            rotationLocked -> ActivityInfo.SCREEN_ORIENTATION_LOCKED
+            landscape -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+    fun toggleFullscreen() {
+        if (tall) tall = false
+        else if (!landscape && ClipSession.tallVideo) tall = true
+        else {
+            rotationLocked = false
+            activity?.requestedOrientation = if (landscape) ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
+    }
     var playlistDialog by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
 
     BackHandler {
-        if (landscape) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else ClipSession.expanded = false
+        // A locked screen ignores the back gesture too.
+        if (touchLocked) return@BackHandler
+        if (fullscreen) toggleFullscreen() else ClipSession.expanded = false
     }
-    DisposableEffect(landscape) {
+    DisposableEffect(fullscreen) {
         val window = activity?.window
         if (window != null) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             val bars = WindowCompat.getInsetsController(window, window.decorView)
             bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            if (landscape) bars.hide(WindowInsetsCompat.Type.systemBars()) else bars.show(WindowInsetsCompat.Type.systemBars())
+            if (fullscreen) bars.hide(WindowInsetsCompat.Type.systemBars()) else bars.show(WindowInsetsCompat.Type.systemBars())
         }
         onDispose {}
     }
@@ -105,13 +134,31 @@ fun ClipPage(onAudio: (String) -> Unit) {
     }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(if (landscape) Modifier.fillMaxSize() else Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            VideoBox(landscape, if (landscape) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(16f / 9f))
-            if (!landscape) LazyColumn(Modifier.fillMaxSize()) {
+        Column(if (fullscreen) Modifier.fillMaxSize() else Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+            VideoBox(fullscreen, if (fullscreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+                locked = touchLocked, onLock = { touchLocked = it }, rotationLocked = rotationLocked, onRotation = ::toggleRotation,
+                onFullscreen = ::toggleFullscreen, onCaptions = { captions = true }, onEdit = { editing = true })
+            if (!fullscreen) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                val tint = MaterialTheme.colorScheme.onSurface
+                MuteTool(tint)
+                Tool(if (touchLocked) Icons.Outlined.Lock else Icons.Outlined.LockOpen, "Verrouiller l’écran", tint) { touchLocked = !touchLocked }
+                RotationTool(rotationLocked, tint, ::toggleRotation)
+                SpeedTool(tint)
+                FillTool(tint)
+                Tool(Icons.Outlined.ClosedCaption, "Sous-titres", tint) { captions = true }
+                CaptureTool(tint)
+                FloatTool(tint)
+            }
+            if (!fullscreen) LazyColumn(Modifier.fillMaxSize()) {
                 item {
                     Column(Modifier.padding(16.dp)) {
                         Text(item.title, style = MaterialTheme.typography.titleLarge)
-                        Text(item.artist, Modifier.clickable(enabled = !item.plain) { ClipSession.artistRequest = item.artist.substringBefore(','); ClipSession.expanded = false }.padding(vertical = 4.dp))
+                        Row(Modifier.clickable(enabled = !item.plain) { ClipSession.artistRequest = item.artist.substringBefore(','); ClipSession.expanded = false }.padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            val name = item.artist.substringBefore(',')
+                            if (!item.plain) Artwork(portrait(name), name.ifBlank { "?" }, Modifier.padding(end = 10.dp).size(40.dp), round = true, artist = true)
+                            Text(item.artist)
+                        }
                     }
                     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         val favorite = item.id in favorites
@@ -119,14 +166,6 @@ fun ClipPage(onAudio: (String) -> Unit) {
                             leadingIcon = { Icon(if (favorite) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder, null) })
                         if (!item.plain) AssistChip({ playlistDialog = true }, { Text("Playlist") }, leadingIcon = { Icon(Icons.Outlined.PlaylistAdd, null) })
                         item.trackId?.let { track -> AssistChip({ ClipSession.close(); onAudio(track) }, { Text("Audio") }, leadingIcon = { Icon(Icons.Outlined.MusicNote, null) }) }
-                        Box {
-                            AssistChip({ speedMenu = true }, { Text("Vitesse ${ClipSession.speed}×") }, leadingIcon = { Icon(Icons.Outlined.Speed, null) })
-                            DropdownMenu(speedMenu, { speedMenu = false }) {
-                                listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { value ->
-                                    DropdownMenuItem({ Text("$value×") }, { ClipSession.changeSpeed(value); speedMenu = false })
-                                }
-                            }
-                        }
                         if (!item.plain) AssistChip({ editing = true }, { Text("Corriger") }, leadingIcon = { Icon(Icons.Outlined.Edit, null) })
                         AssistChip({ share(context, item) }, { Text("Partager") }, leadingIcon = { Icon(Icons.Outlined.Share, null) })
                     }
@@ -158,6 +197,7 @@ fun ClipPage(onAudio: (String) -> Unit) {
             }
         }
     }
+    if (captions) CaptionsDialog { captions = false }
     if (playlistDialog) PlaylistDialog(store, listOf(item.id)) { playlistDialog = false }
     if (editing) ClipEditDialog(item.title, ClipInfo(item.artist, item.title.substringBefore(" ("), item.title.substringAfter(" (", "").removeSuffix(")")), { editing = false }) { info ->
         ClipNames(context.applicationContext).correct(item.id, info)
@@ -240,27 +280,50 @@ fun shareVideos(context: Context, ids: List<Long>) {
 }
 
 /** Tap: controls. Double tap: 10 s back or forward. Long press: fast. Swipes: brightness, volume, or minimise. */
+@kotlin.OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun VideoBox(fullscreen: Boolean, modifier: Modifier) {
+private fun VideoBox(
+    fullscreen: Boolean,
+    modifier: Modifier,
+    locked: Boolean,
+    onLock: (Boolean) -> Unit,
+    rotationLocked: Boolean,
+    onRotation: () -> Unit,
+    onFullscreen: () -> Unit,
+    onCaptions: () -> Unit,
+    onEdit: () -> Unit,
+) {
     val context = LocalContext.current
     val activity = context as? Activity
     var controls by remember { mutableStateOf(true) }
-    LaunchedEffect(controls, ClipSession.playing) {
-        if (controls && ClipSession.playing) { delay(3_000); controls = false }
+    var menu by remember { mutableStateOf(false) }
+    var speedOpen by remember { mutableStateOf(false) }
+    var queueOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(controls, ClipSession.playing, menu, speedOpen) {
+        if (controls && ClipSession.playing && !menu && !speedOpen) { delay(3_000); controls = false }
+    }
+    // Android brings its bars back after a rotation, a menu or a swipe: they are hidden again.
+    LaunchedEffect(fullscreen, controls, menu, speedOpen, queueOpen) {
+        val window = activity?.window ?: return@LaunchedEffect
+        if (fullscreen) {
+            delay(400)
+            WindowCompat.getInsetsController(window, window.decorView).hide(WindowInsetsCompat.Type.systemBars())
+        }
     }
     Box(modifier.background(Color.Black)) {
-        ClipSurface(ClipSession.player, Modifier.fillMaxSize())
+        ClipSurface(ClipSession.player, Modifier.fillMaxSize(), ClipSession.fill)
         Box(
             Modifier.fillMaxSize()
-                .pointerInput(Unit) {
+                .pointerInput(locked) {
                     detectTapGestures(
-                        onTap = { controls = !controls },
-                        onDoubleTap = { ClipSession.seekBy(if (it.x < size.width / 2) -10_000L else 10_000L) },
-                        onLongPress = { ClipSession.boost(true) },
+                        onTap = { controls = !controls; queueOpen = false },
+                        onDoubleTap = { if (!locked) ClipSession.seekBy(if (it.x < size.width / 2) -10_000L else 10_000L) },
+                        onLongPress = { if (!locked) ClipSession.boost(true) },
                         onPress = { tryAwaitRelease(); ClipSession.boost(false) },
                     )
                 }
-                .pointerInput(fullscreen) {
+                .pointerInput(fullscreen, locked) {
+                    if (locked) return@pointerInput
                     var side = 0
                     var travelled = 0f
                     detectVerticalDragGestures(
@@ -282,26 +345,93 @@ private fun VideoBox(fullscreen: Boolean, modifier: Modifier) {
                     }
                 },
         )
-        if (controls) {
-            Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
-                IconButton({ ClipSession.previous() }) { Icon(Icons.Outlined.SkipPrevious, "Précédent", tint = Color.White) }
-                IconButton({ ClipSession.togglePlay() }) { Icon(if (ClipSession.playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, "Lecture ou pause", tint = Color.White) }
-                IconButton({ ClipSession.next() }) { Icon(Icons.Outlined.SkipNext, "Suivant", tint = Color.White) }
+        if (locked) {
+            if (controls) IconButton({ onLock(false) }, Modifier.align(Alignment.CenterStart).padding(8.dp).background(Color.Black.copy(alpha = .5f), CircleShape)) {
+                Icon(Icons.Outlined.Lock, "Déverrouiller l’écran", tint = Color.White)
             }
-            if (!fullscreen) IconButton({ ClipSession.expanded = false }, Modifier.align(Alignment.TopStart)) { Icon(Icons.Outlined.ExpandMore, "Réduire", tint = Color.White) }
-            Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = .5f)).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("${durationLabel(ClipSession.position)} / ${durationLabel(ClipSession.duration)}", color = Color.White, style = MaterialTheme.typography.labelSmall)
-                Slider(
-                    value = ClipSession.position.toFloat().coerceIn(0f, ClipSession.duration.coerceAtLeast(1).toFloat()),
-                    onValueChange = { ClipSession.seekTo(it.toLong()) },
-                    valueRange = 0f..ClipSession.duration.coerceAtLeast(1).toFloat(),
-                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-                )
-                IconButton({
-                    activity?.requestedOrientation = if (fullscreen) ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                }) { Icon(if (fullscreen) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen, "Plein écran", tint = Color.White) }
+        } else if (controls) {
+            val item = ClipSession.current
+            Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().background(Color.Black.copy(alpha = .35f)), verticalAlignment = Alignment.CenterVertically) {
+                if (fullscreen) {
+                    Tool(Icons.Outlined.ArrowBack, "Quitter le plein écran", Color.White, onFullscreen)
+                    Text(item?.title.orEmpty(), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color.White)
+                    Tool(Icons.Outlined.ClosedCaption, "Sous-titres", Color.White, onCaptions)
+                    Tool(Icons.Outlined.QueueMusic, "Liste de lecture", Color.White) { queueOpen = !queueOpen }
+                } else {
+                    Tool(Icons.Outlined.ExpandMore, "Réduire", Color.White) { ClipSession.expanded = false }
+                    Spacer(Modifier.weight(1f))
+                }
+                Box {
+                    Tool(Icons.Outlined.MoreVert, "Plus d’options", Color.White) { menu = true }
+                    PlayerMenu(menu, { menu = false }, onEdit)
+                }
+            }
+            if (fullscreen) {
+                Column(Modifier.align(Alignment.CenterStart).padding(start = 8.dp).background(Color.Black.copy(alpha = .35f), RoundedCornerShape(12.dp))) {
+                    MuteTool(Color.White)
+                    Tool(Icons.Outlined.LockOpen, "Verrouiller l’écran", Color.White) { onLock(true) }
+                }
+                Column(Modifier.align(Alignment.CenterEnd).padding(end = 8.dp).background(Color.Black.copy(alpha = .35f), RoundedCornerShape(12.dp))) {
+                    CaptureTool(Color.White)
+                    RotationTool(rotationLocked, Color.White, onRotation)
+                }
+            } else Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+                Tool(Icons.Outlined.SkipPrevious, "Précédent", Color.White) { ClipSession.previous() }
+                Tool(if (ClipSession.playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, "Lecture ou pause", Color.White) { ClipSession.togglePlay() }
+                Tool(Icons.Outlined.SkipNext, "Suivant", Color.White) { ClipSession.next() }
+            }
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = .5f)).padding(horizontal = 12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val length = ClipSession.duration.coerceAtLeast(1).toFloat()
+                    Text(durationLabel(ClipSession.position), color = Color.White, style = MaterialTheme.typography.labelSmall)
+                    // A thin line and a small dot, not to hide the picture.
+                    Slider(
+                        value = ClipSession.position.toFloat().coerceIn(0f, length),
+                        onValueChange = { ClipSession.seekTo(it.toLong()) },
+                        valueRange = 0f..length,
+                        modifier = Modifier.weight(1f).height(32.dp).padding(horizontal = 8.dp),
+                        thumb = { Box(Modifier.size(12.dp).background(Color.White, CircleShape)) },
+                        track = {
+                            Box(Modifier.fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = .35f))) {
+                                Box(Modifier.fillMaxWidth((ClipSession.position / length).coerceIn(0f, 1f)).fillMaxHeight().background(MaterialTheme.colorScheme.primary))
+                            }
+                        },
+                    )
+                    Text(durationLabel(ClipSession.duration), color = Color.White, style = MaterialTheme.typography.labelSmall)
+                    if (!fullscreen) Tool(Icons.Outlined.Fullscreen, "Plein écran", Color.White, onFullscreen)
+                }
+                if (fullscreen) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Tool(if (ClipSession.playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, "Lecture ou pause", Color.White) { ClipSession.togglePlay() }
+                    Tool(Icons.Outlined.SkipPrevious, "Précédent", Color.White) { ClipSession.previous() }
+                    Tool(Icons.Outlined.SkipNext, "Suivant", Color.White) { ClipSession.next() }
+                    SpeedTool(Color.White) { speedOpen = it }
+                    FillTool(Color.White)
+                    FloatTool(Color.White)
+                    Tool(Icons.Outlined.FullscreenExit, "Quitter le plein écran", Color.White, onFullscreen)
+                }
             }
         }
+        if (queueOpen && fullscreen && !locked) LazyColumn(
+            Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(260.dp).background(Color.Black.copy(alpha = .9f)).padding(vertical = 8.dp),
+        ) {
+            itemsIndexed(ClipSession.queue) { index, entry ->
+                Text(entry.title, Modifier.fillMaxWidth().clickable { ClipSession.jumpTo(index); queueOpen = false }.padding(horizontal = 16.dp, vertical = 10.dp),
+                    color = if (index == ClipSession.index) MaterialTheme.colorScheme.primary else Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerMenu(open: Boolean, onDismiss: () -> Unit, onEdit: () -> Unit) {
+    val context = LocalContext.current
+    val item = ClipSession.current ?: return
+    DropdownMenu(open, onDismiss) {
+        @Composable
+        fun Entry(label: String, action: () -> Unit) = DropdownMenuItem({ Text(label) }, { onDismiss(); action() })
+        Entry("Partager") { share(context, item) }
+        if (!item.plain) Entry("Corriger", onEdit)
+        Entry(if (ClipSession.autoNext) "Arrêter la lecture automatique" else "Lecture automatique") { ClipSession.toggleAutoNext() }
     }
 }
 

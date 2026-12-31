@@ -51,8 +51,9 @@ android {
         // merge; and a mis-decoded title can be corrected in bulk.
         // 0.8.26 — home page: resume card, compact library line, configurable sections, room for DJ mixes.
         // 0.8.27 — GagTube: the Vidéo tab, and the videos permission asked from the app.
-        versionCode = 43
-        versionName = "0.8.27"
+        // 0.8.28 — GagTube: views of clips only, tab icons, artist separators, a fuller player.
+        versionCode = 44
+        versionName = "0.8.28"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
     }

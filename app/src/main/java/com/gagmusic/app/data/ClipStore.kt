@@ -90,17 +90,30 @@ class ClipNames(private val context: Context) {
         val done = HashMap<Long, ClipInfo>()
         videos.forEach { video -> (corrected(video.id) ?: cached(video))?.let { done[video.id] = it } }
         val missing = videos.filterNot { it.id in done }
-        if (missing.isEmpty()) return done
 
         val index = ArtistIndex()
         // The user's own writing comes first, then corrections, then the built-in list.
         tracks.forEach { index.add(it.artist) }
         videos.forEach { video -> corrected(video.id)?.let { index.add(it.artist) } }
+        // Names that stay whole although they hold a separator, and names that justify a cut.
+        val whole = ArtistCredits.protectedNames().mapTo(HashSet()) { ClipRules.normalize(it) }.apply { remove("") }
+        val known = HashSet<String>()
         runCatching {
             context.assets.open("artists.tsv").bufferedReader().useLines { lines ->
-                lines.forEach { line -> index.add(line.substringBefore('\t'), line.substringAfter('\t', "").split('|')) }
+                lines.forEach { line ->
+                    val name = line.substringBefore('\t')
+                    val aliases = line.substringAfter('\t', "").split('|')
+                    index.add(name, aliases)
+                    (aliases + name).forEach { known += ClipRules.normalize(it) }
+                    whole += ClipRules.normalize(name)
+                }
             }
         }
+        // A tag such as "A/B" in the music library is two artists, not one known name.
+        tracks.forEach { track -> ClipCredits.split(track.artist, whole) { false }.split(", ").forEach { known += ClipRules.normalize(it) } }
+        known.remove("")
+        fun cut(info: ClipInfo) = info.copy(artist = ClipCredits.split(info.artist, whole) { it in known })
+        if (missing.isEmpty()) return done.mapValues { cut(it.value) }
         checkActive()
         ClipParser.repeatedArtists(videos.map { it.name }, index).forEach { index.add(it) }
         val songs = tracks.map { it.artist to it.title }.groupBy { ClipRules.normalize(it.second) }
@@ -112,7 +125,7 @@ class ClipNames(private val context: Context) {
             editor.putString(video.id.toString(), listOf(video.name, info.artist, info.title, info.version, info.review.toString()).joinToString(SEPARATOR))
         }
         editor.apply()
-        return done
+        return done.mapValues { cut(it.value) }
     }
 
     private companion object {

@@ -52,8 +52,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.gagmusic.app.data.*
-import com.novastats.app.HostStats
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.gagmusic.app.ui.components.LocalStatsInsights
 import com.gagmusic.app.ui.components.EmptyState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -75,7 +75,10 @@ private fun isPartial(context: Context): Boolean =
 
 private const val RECENT_COUNT = 30
 
-private enum class TubeTab(val label: String) { HOME("Accueil"), CLIPS("Clips"), ARTISTS("Artistes"), VIDEO("Vidéo"), SETTINGS("Paramètres") }
+private enum class TubeTab(val label: String, val icon: ImageVector) {
+    HOME("Accueil", Icons.Outlined.Home), CLIPS("Clips", Icons.Outlined.MusicVideo), ARTISTS("Artistes", Icons.Outlined.PeopleOutline),
+    VIDEO("Vidéo", Icons.Outlined.VideoLibrary), SETTINGS("Paramètres", Icons.Outlined.Settings)
+}
 private enum class ClipSort(val label: String) { DATE("Date"), TITLE("Titre"), ARTIST("Artiste"), VIEWS("Vues") }
 private enum class Inbox(val label: String) { TO_FIX("À corriger"), TO_CHECK("À vérifier"), IGNORED("Ignorées") }
 
@@ -151,8 +154,11 @@ fun GagTubeScreen(
         return
     }
 
-    // "Vues" are the listens Stats counts for the same title and first artist.
-    val listening by remember { HostStats.observe(context.applicationContext) }.collectAsStateWithLifecycle(initialValue = null)
+    // "Vues" are the times the clip itself was watched.
+    val viewStore = remember { ClipViews(context.applicationContext) }
+    val viewLog = remember(ClipSession.viewRevision) { viewStore.all() }
+    val insights = LocalStatsInsights.current
+    fun photo(name: String) = insights?.photo(name) ?: portrait(name)
     val known = remember(tracks) { ClipRules.knownNames(tracks.map { it.artist }, tracks.map { it.title }) }
     val sorted by produceState<Map<ClipKind, List<Video>>?>(null, videos, known, choices) {
         val list = videos ?: return@produceState
@@ -173,9 +179,6 @@ fun GagTubeScreen(
         readSeconds = (SystemClock.elapsedRealtime() - started) / 1000
         reading = false
     }
-    val views = remember(listening) {
-        listening?.listens.orEmpty().groupingBy { ClipRules.normalize(it.title) to ClipRules.normalize(it.artists.firstOrNull().orEmpty()) }.eachCount()
-    }
     val read = infos
     val kinds = sorted
     if (videos == null || kinds == null) {
@@ -184,8 +187,7 @@ fun GagTubeScreen(
     }
     fun clip(video: Video): Clip {
         val info = read[video.id] ?: ClipInfo("", ClipRules.displayName(video.name), review = true)
-        val key = ClipRules.normalize(info.statsTitle) to ClipRules.normalize(info.artist.substringBefore(','))
-        return Clip(video, info, views[key] ?: 0, video.id in favorites)
+        return Clip(video, info, viewLog[video.id]?.size ?: 0, video.id in favorites)
     }
     LaunchedEffect(ClipSession.artistRequest) {
         ClipSession.artistRequest?.let { artistQuery = it; tab = TubeTab.CLIPS }
@@ -245,7 +247,7 @@ fun GagTubeScreen(
 
     Column(Modifier.fillMaxSize()) {
         ScrollableTabRow(selectedTabIndex = tab.ordinal, containerColor = androidx.compose.ui.graphics.Color.Transparent, edgePadding = 8.dp) {
-            TubeTab.entries.forEach { Tab(selected = tab == it, onClick = { tab = it }, text = { Text(it.label) }) }
+            TubeTab.entries.forEach { Tab(selected = tab == it, onClick = { tab = it }, text = { Text(it.label) }, icon = { Icon(it.icon, null) }) }
         }
         if (searching) OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
             label = { Text(if (tab == TubeTab.VIDEO) "Rechercher une vidéo" else "Rechercher un clip") }, singleLine = true, leadingIcon = { Icon(Icons.Outlined.Search, null) })
@@ -274,10 +276,10 @@ fun GagTubeScreen(
                     refreshes++
                     refreshing = false
                 }
-            }) { TubeHome(clips, actions, refreshes, preview, musicPlaying, portrait, onToggleMusic) }
+            }) { TubeHome(clips, actions, refreshes, preview, musicPlaying, ::photo, onToggleMusic) }
             TubeTab.CLIPS -> TubeClips(clips, actions, playlists, onFavorite = { favorite(it, true) }, onNotClips = { choose(it, false) })
             // Every clip, whatever the search above: the tab has its own.
-            TubeTab.ARTISTS -> TubeArtists(kinds[ClipKind.CLIP].orEmpty().map(::clip), listening, actions,
+            TubeTab.ARTISTS -> TubeArtists(kinds[ClipKind.CLIP].orEmpty().map(::clip), viewLog, actions,
                 opened = openedArtist, onOpen = { openedArtist = it }, portrait = portrait, biography = biography,
                 onPlayNext = ::playNext, onPlaylist = { listing = it.toList() }, onMerge = ::merge)
             TubeTab.VIDEO -> {
@@ -396,13 +398,8 @@ private fun TubeHome(
     onToggleMusic: () -> Unit,
 ) {
     var filter by rememberSaveable { mutableIntStateOf(0) }
-    var artist by rememberSaveable { mutableStateOf("") }
     val mixed = remember(clips, refreshes) { mix(clips, refreshes) }
-    val favoriteArtists = remember(clips) {
-        clips.filter { it.views > 0 || it.favorite }.groupBy { it.info.artist.substringBefore(',') }
-            .entries.sortedByDescending { entry -> entry.value.sumOf { it.views + if (it.favorite) 5 else 0 } }.map { it.key }.filter(String::isNotBlank).take(8)
-    }
-    val byKind = when (filter) {
+    val shown = when (filter) {
         1 -> mixed.filter { it.type == ClipType.MV }
         2 -> mixed.filter { it.type == ClipType.LIVE }
         3 -> mixed.filter { it.type == ClipType.DANCE }
@@ -410,7 +407,6 @@ private fun TubeHome(
         4 -> clips.take(RECENT_COUNT)
         else -> mixed
     }
-    val shown = if (artist.isEmpty()) byKind else byKind.filter { artist in it.info.artist }
     val state = rememberLazyGridState()
     val context = LocalContext.current
     var previewed by remember { mutableStateOf<Long?>(null) }
@@ -464,12 +460,13 @@ private fun TubeHome(
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             listOf("Tout", "MV", "Live", "Dance", "Récents").forEachIndexed { index, label ->
                 FilterChip(
-                    selected = index == filter, onClick = { filter = index }, modifier = Modifier.weight(1f),
-                    label = { Text(label, Modifier.fillMaxWidth(), textAlign = TextAlign.Center, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelMedium) },
+                    selected = index == filter, onClick = { filter = index },
+                    // The longer words get more room.
+                    modifier = Modifier.weight(label.length.coerceAtLeast(4).toFloat()),
+                    label = { Text(label, Modifier.fillMaxWidth(), textAlign = TextAlign.Center, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall) },
                 )
             }
         }
-        if (favoriteArtists.isNotEmpty()) ChipRow(favoriteArtists, favoriteArtists.indexOf(artist)) { artist = if (artist == favoriteArtists[it]) "" else favoriteArtists[it] }
         if (shown.isEmpty()) EmptyState("Rien ici", "Aucun clip à afficher.", Icons.Outlined.OndemandVideo)
         LazyVerticalGrid(GridCells.Fixed(1), Modifier.fillMaxSize(), state, contentPadding = PaddingValues(bottom = 24.dp)) {
             items(shown, key = { it.video.id }) { clip ->

@@ -415,6 +415,7 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
             LaunchedEffect(playback.playing) { if (playback.playing && !com.gagmusic.app.clips.ClipSession.playing) com.gagmusic.app.clips.ClipSession.close() }
             if (com.gagmusic.app.clips.ClipSession.inPictureInPicture) com.gagmusic.app.clips.ClipSurface(com.gagmusic.app.clips.ClipSession.player, Modifier.fillMaxSize())
             else if (com.gagmusic.app.clips.ClipSession.expanded) com.gagmusic.app.clips.ClipPage(
+                portrait = { name -> insights?.photo(name) ?: vm.artistNoteFor(com.gagmusic.app.data.ArtistCredit(name).id).portrait },
                 onAudio = { id -> library.tracks.firstOrNull { it.id == id }?.let { vm.play(listOf(it), it) } })
             // Drawn in the app's own window, above the player, so its bottom buttons stay on screen.
             if (syncing && current != null) com.gagmusic.app.ui.screens.SyncScreen(current, lyricsFor(current.id), automatic, vm) { syncing = false }

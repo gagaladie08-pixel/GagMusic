@@ -23,6 +23,11 @@ import com.gagmusic.app.playback.PassageCounter
 import com.gagmusic.app.playback.listenThresholdMs
 import com.novastats.app.HostPlay
 import com.novastats.app.HostRecorder
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
+import com.gagmusic.app.data.ClipViews
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.first
@@ -59,6 +64,13 @@ object ClipSession {
     var inPictureInPicture by mutableStateOf(false)
     /** Grows with each correction made while watching, so that the lists read the names again. */
     var revision by mutableIntStateOf(0); private set
+    /** Grows with each view counted. */
+    var viewRevision by mutableIntStateOf(0); private set
+    var muted by mutableStateOf(false); private set
+    /** The picture fills its frame, losing its edges. */
+    var fill by mutableStateOf(false)
+    /** Filmed upright. */
+    var tallVideo by mutableStateOf(false); private set
     /** An artist touched on the watching page, for the list to show. */
     var artistRequest by mutableStateOf<String?>(null)
     var player: ExoPlayer? by mutableStateOf(null); private set
@@ -114,6 +126,7 @@ object ClipSession {
         exo.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
         exo.setHandleAudioBecomingNoisy(true)
         exo.addListener(object : Player.Listener {
+            override fun onVideoSizeChanged(videoSize: VideoSize) { if (videoSize.height > 0) tallVideo = videoSize.height > videoSize.width }
             override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying; sample() }
             override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
                 // The player is already on the new item here, so the counter is fed directly.
@@ -155,6 +168,30 @@ object ClipSession {
     fun changeSpeed(value: Float) { speed = value; player?.setPlaybackSpeed(value) }
     /** For a long press: fast for a moment, then back to the chosen speed. */
     fun boost(on: Boolean) { player?.setPlaybackSpeed(if (on) 2f else speed) }
+    fun toggleMute() {
+        muted = !muted
+        player?.volume = if (muted) 0f else 1f
+    }
+
+    data class Subtitle(val group: Tracks.Group, val index: Int, val label: String, val chosen: Boolean)
+
+    fun subtitles(): List<Subtitle> = player?.currentTracks?.groups.orEmpty().filter { it.type == C.TRACK_TYPE_TEXT }.flatMap { group ->
+        (0 until group.length).filter { group.isTrackSupported(it) }.map { group to it }
+    }.mapIndexed { number, (group, index) ->
+        val format = group.getTrackFormat(index)
+        val language = format.language?.takeIf { it != "und" }?.let { Locale.forLanguageTag(it).getDisplayLanguage(Locale.FRENCH) }
+        Subtitle(group, index, format.label ?: language ?: "Piste ${number + 1}", group.isTrackSelected(index))
+    }
+
+    fun chooseSubtitle(subtitle: Subtitle?) {
+        val exo = player ?: return
+        val next = exo.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, subtitle == null)
+        if (subtitle != null) next.setOverrideForType(TrackSelectionOverride(subtitle.group.mediaTrackGroup, subtitle.index))
+        exo.trackSelectionParameters = next.build()
+    }
+
     fun toggleAutoNext() {
         autoNext = !autoNext
         player?.pauseAtEndOfMediaItems = !autoNext
@@ -174,6 +211,9 @@ object ClipSession {
         expanded = false
         playing = false
         speed = 1f
+        muted = false
+        fill = false
+        tallVideo = false
         inPictureInPicture = false
     }
 
@@ -215,8 +255,12 @@ object ClipSession {
     private fun validate() {
         val item = queue.getOrNull(passage) ?: return
         val application = app ?: return
-        if (item.statsArtist.isBlank() || item.statsTitle.isBlank()) return
         val now = System.currentTimeMillis()
+        if (!item.plain) {
+            ClipViews(application).add(item.id, now)
+            viewRevision++
+        }
+        if (item.statsArtist.isBlank() || item.statsTitle.isBlank()) return
         listen = application.statsRecorder.record(
             HostPlay(item.statsTitle, item.statsArtist, album = null,
                 durationMs = item.songDurationMs.takeIf { it > 0 } ?: passageDurationMs,

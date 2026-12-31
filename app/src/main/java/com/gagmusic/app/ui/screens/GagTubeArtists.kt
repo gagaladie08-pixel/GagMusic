@@ -39,7 +39,6 @@ import com.gagmusic.app.clips.ClipStill
 import com.gagmusic.app.data.*
 import com.gagmusic.app.ui.components.*
 import com.gagmusic.app.ui.theme.LocalUniverse
-import com.novastats.app.HostListening
 import com.novastats.app.domain.Dates
 
 /** The same orders as the music's Artists tab, counted in clips and views. */
@@ -73,7 +72,7 @@ private class ArtistViews(
 @Composable
 internal fun TubeArtists(
     clips: List<Clip>,
-    listening: HostListening?,
+    viewLog: Map<Long, List<Long>>,
     actions: ClipActions,
     opened: String?,
     onOpen: (String?) -> Unit,
@@ -86,10 +85,9 @@ internal fun TubeArtists(
     val byId = remember(clips) { clips.associateBy { it.video.id } }
     val named = remember(clips) { clips.filterNot { it.info.review } }
     val artists = remember(named) { clipArtists(named.map { ClipCredit(it.video.id, it.info.artist, it.info.statsTitle) }) }
-    val keys = remember(named) { named.associate { it.video.id to clipListenKey(it.info.statsTitle, it.info.artist) } }
-    val listens = remember(listening) {
-        listening?.listens.orEmpty().groupBy({ clipListenKey(it.title, it.artists.firstOrNull().orEmpty()) }, { it.at })
-    }
+    // Views belong to one video each: two videos of a song keep their own.
+    val keys = remember(named) { named.associate { it.video.id to (it.video.id.toString() to "") } }
+    val listens = remember(viewLog) { viewLog.mapKeys { it.key.toString() to "" } }
     val views = remember(keys, listens) { ArtistViews(keys, listens) }
     val insights = LocalStatsInsights.current
     fun photo(name: String) = insights?.photo(name) ?: portrait(name)
