@@ -102,7 +102,12 @@ fun GagTubeScreen(
     val names = remember { ClipNames(context.applicationContext) }
     val scope = rememberCoroutineScope()
     var allowed by remember { mutableStateOf(canReadVideos(context)) }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { allowed = canReadVideos(context) }
+    // Grows to read the videos again, after a permission answer or a deletion.
+    var reload by remember { mutableIntStateOf(0) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        allowed = canReadVideos(context)
+        reload++
+    }
     var videos by remember { mutableStateOf<List<Video>?>(null) }
     var partial by remember { mutableStateOf(isPartial(context)) }
     var failure by remember { mutableStateOf<String?>(null) }
@@ -114,6 +119,7 @@ fun GagTubeScreen(
     var playlists by remember { mutableStateOf(store.playlists()) }
     var listing by remember { mutableStateOf<List<Long>?>(null) }
     var openedArtist by rememberSaveable { mutableStateOf<String?>(null) }
+    var openedFolder by rememberSaveable { mutableStateOf<String?>(null) }
     val settings = remember { context.getSharedPreferences("gagtube_player", Context.MODE_PRIVATE) }
     var preview by remember { mutableStateOf(settings.getBoolean("preview", true)) }
     var refreshes by remember { mutableIntStateOf(0) }
@@ -122,7 +128,7 @@ fun GagTubeScreen(
     var artistQuery by rememberSaveable { mutableStateOf("") }
 
     // Also runs on coming back from Android's settings or after adding a video.
-    LifecycleResumeEffect(Unit) {
+    LifecycleResumeEffect(reload) {
         allowed = canReadVideos(context)
         // Checked again on every return, e.g. from Android's settings.
         partial = isPartial(context)
@@ -134,10 +140,13 @@ fun GagTubeScreen(
         onPauseOrDispose { job?.cancel() }
     }
 
+    val wantedPermissions = if (Build.VERSION.SDK_INT >= 34) arrayOf(videoPermission, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) else arrayOf(videoPermission)
+    // Android's settings show "allowed" for the whole "Photos and videos" group even when only the photos
+    // were granted (Stats asks for them), so the videos are asked for here; settings are the fallback.
+    var asked by rememberSaveable { mutableStateOf(false) }
     if (!allowed) {
-        val wanted = if (Build.VERSION.SDK_INT >= 34) arrayOf(videoPermission, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) else arrayOf(videoPermission)
         EmptyState("GagTube", "Autorisez l’accès aux vidéos pour retrouver vos clips. Tout reste sur le téléphone.", Icons.Outlined.OndemandVideo, Modifier.fillMaxSize(), action = {
-            Button(onClick = { ask.launch(wanted) }) { Text("Autoriser") }
+            Button(onClick = { ask.launch(wantedPermissions) }) { Text("Autoriser") }
         })
         return
     }
@@ -239,11 +248,11 @@ fun GagTubeScreen(
             TubeTab.entries.forEach { Tab(selected = tab == it, onClick = { tab = it }, text = { Text(it.label) }) }
         }
         if (searching) OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-            label = { Text("Rechercher un clip") }, singleLine = true, leadingIcon = { Icon(Icons.Outlined.Search, null) })
+            label = { Text(if (tab == TubeTab.VIDEO) "Rechercher une vidéo" else "Rechercher un clip") }, singleLine = true, leadingIcon = { Icon(Icons.Outlined.Search, null) })
         failure?.let { Text("Lecture des vidéos impossible : $it", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
         val total = videos.orEmpty().size
-        if (partial || total == 0) AccessNotice(partial, total)
-        else if (kinds[ClipKind.CLIP].isNullOrEmpty()) Text(
+        if (partial || total == 0) AccessNotice(partial, total, asked) { asked = true; ask.launch(wantedPermissions) }
+        else if (tab != TubeTab.VIDEO && kinds[ClipKind.CLIP].isNullOrEmpty()) Text(
             "$total vidéos trouvées, aucune reconnue comme clip. Voyez Paramètres → « À vérifier » et « Ignorées ».",
             Modifier.padding(16.dp),
         )
@@ -271,7 +280,15 @@ fun GagTubeScreen(
             TubeTab.ARTISTS -> TubeArtists(kinds[ClipKind.CLIP].orEmpty().map(::clip), listening, actions,
                 opened = openedArtist, onOpen = { openedArtist = it }, portrait = portrait, biography = biography,
                 onPlayNext = ::playNext, onPlaylist = { listing = it.toList() }, onMerge = ::merge)
-            TubeTab.VIDEO -> EmptyState("Vidéo", "Cet onglet sera développé en dernier.", Icons.Outlined.OndemandVideo, Modifier.fillMaxSize())
+            TubeTab.VIDEO -> {
+                // Everything that is not a clip, newest first as Android lists it.
+                val others = videos.orEmpty().let { all ->
+                    val clipIds = kinds[ClipKind.CLIP].orEmpty().mapTo(HashSet()) { it.id }
+                    all.filter { it.id !in clipIds && (!searching || wanted.isEmpty() || wanted in ClipRules.normalize("${it.name} ${it.folder}")) }
+                }
+                TubeVideos(others, opened = openedFolder, onOpen = { openedFolder = it }, onBeforePlay = onBeforePlay,
+                    onClips = { choose(it, true) }, onDeleted = { reload++ })
+            }
             TubeTab.SETTINGS -> TubeInbox(
                 preview = preview,
                 onPreview = { preview = it; settings.edit().putBoolean("preview", it).apply() },
@@ -296,16 +313,20 @@ fun GagTubeScreen(
 
 /** Says why the lists are empty or short, and leads to the fix. */
 @Composable
-private fun AccessNotice(partial: Boolean, total: Int) {
+private fun AccessNotice(partial: Boolean, total: Int, asked: Boolean, onAsk: () -> Unit) {
     val context = LocalContext.current
+    fun openSettings() = context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
     Column(Modifier.fillMaxWidth().padding(16.dp)) {
         Text(
-            if (partial) "Accès limité : Android ne transmet que les vidéos choisies ($total). Autorisez toutes les vidéos."
+            if (partial) "GagTube n’a pas accès à toutes vos vidéos ($total visibles)."
             else "Android ne transmet aucune vidéo à GagMusic. Vérifiez l’autorisation « Photos et vidéos ».",
         )
-        Button(onClick = {
-            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
-        }) { Text("Ouvrir les autorisations") }
+        if (partial) Button(onClick = onAsk) { Text("Autoriser les vidéos") } else Button(onClick = ::openSettings) { Text("Ouvrir les autorisations") }
+        if (partial && asked) {
+            Text("Toujours bloqué ? Dans les autorisations, choisissez « Ne pas autoriser », puis de nouveau « Toujours autoriser ».",
+                style = MaterialTheme.typography.bodySmall)
+            TextButton(onClick = ::openSettings) { Text("Ouvrir les autorisations") }
+        }
     }
 }
 

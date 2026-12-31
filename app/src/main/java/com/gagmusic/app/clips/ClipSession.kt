@@ -38,6 +38,8 @@ data class ClipItem(
     /** The same song in the music library, when there is one. */
     val trackId: String? = null,
     val songDurationMs: Long = 0L,
+    /** A video of the phone that is not a clip: [artist] is then its folder, and nothing clip-related is offered. */
+    val plain: Boolean = false,
 )
 
 /**

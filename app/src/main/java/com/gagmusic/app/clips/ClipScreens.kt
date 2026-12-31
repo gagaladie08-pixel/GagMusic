@@ -1,6 +1,7 @@
 package com.gagmusic.app.clips
 
 import android.app.Activity
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -10,6 +11,7 @@ import android.os.Build
 import android.util.Size
 import android.media.AudioManager
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.foundation.Image
@@ -109,13 +111,13 @@ fun ClipPage(onAudio: (String) -> Unit) {
                 item {
                     Column(Modifier.padding(16.dp)) {
                         Text(item.title, style = MaterialTheme.typography.titleLarge)
-                        Text(item.artist, Modifier.clickable { ClipSession.artistRequest = item.artist.substringBefore(','); ClipSession.expanded = false }.padding(vertical = 4.dp))
+                        Text(item.artist, Modifier.clickable(enabled = !item.plain) { ClipSession.artistRequest = item.artist.substringBefore(','); ClipSession.expanded = false }.padding(vertical = 4.dp))
                     }
                     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         val favorite = item.id in favorites
-                        AssistChip({ store.setFavorite(listOf(item.id), !favorite); favorites = store.favorites() }, { Text("Favori") },
+                        if (!item.plain) AssistChip({ store.setFavorite(listOf(item.id), !favorite); favorites = store.favorites() }, { Text("Favori") },
                             leadingIcon = { Icon(if (favorite) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder, null) })
-                        AssistChip({ playlistDialog = true }, { Text("Playlist") }, leadingIcon = { Icon(Icons.Outlined.PlaylistAdd, null) })
+                        if (!item.plain) AssistChip({ playlistDialog = true }, { Text("Playlist") }, leadingIcon = { Icon(Icons.Outlined.PlaylistAdd, null) })
                         item.trackId?.let { track -> AssistChip({ ClipSession.close(); onAudio(track) }, { Text("Audio") }, leadingIcon = { Icon(Icons.Outlined.MusicNote, null) }) }
                         Box {
                             AssistChip({ speedMenu = true }, { Text("Vitesse ${ClipSession.speed}×") }, leadingIcon = { Icon(Icons.Outlined.Speed, null) })
@@ -125,7 +127,7 @@ fun ClipPage(onAudio: (String) -> Unit) {
                                 }
                             }
                         }
-                        AssistChip({ editing = true }, { Text("Corriger") }, leadingIcon = { Icon(Icons.Outlined.Edit, null) })
+                        if (!item.plain) AssistChip({ editing = true }, { Text("Corriger") }, leadingIcon = { Icon(Icons.Outlined.Edit, null) })
                         AssistChip({ share(context, item) }, { Text("Partager") }, leadingIcon = { Icon(Icons.Outlined.Share, null) })
                     }
                     Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -222,10 +224,19 @@ fun ClipStill(id: Long, modifier: Modifier, large: Boolean = false) {
     }
 }
 
-private fun share(context: Context, item: ClipItem) {
-    val send = Intent(Intent.ACTION_SEND).setType("video/*").putExtra(Intent.EXTRA_STREAM, ClipStore.uri(item.id))
-        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    context.startActivity(Intent.createChooser(send, "Partager le clip"))
+private fun share(context: Context, item: ClipItem) = shareVideos(context, listOf(item.id))
+
+/** Hands one or several videos to another application. */
+fun shareVideos(context: Context, ids: List<Long>) {
+    if (ids.isEmpty()) return
+    val uris = ids.map(ClipStore::uri)
+    val send = if (uris.size == 1) Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0])
+    else Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+    // The clip data carries the read permission to every file.
+    send.clipData = ClipData.newRawUri(null, uris[0]).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
+    send.setType("video/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    runCatching { context.startActivity(Intent.createChooser(send, "Partager")) }
+        .onFailure { Toast.makeText(context, "Partage impossible.", Toast.LENGTH_SHORT).show() }
 }
 
 /** Tap: controls. Double tap: 10 s back or forward. Long press: fast. Swipes: brightness, volume, or minimise. */

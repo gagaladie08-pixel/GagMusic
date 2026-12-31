@@ -5,6 +5,20 @@ import java.text.Normalizer
 /** A video of the phone, as Android describes it. */
 data class Video(val id: Long, val name: String, val folder: String, val durationMs: Long)
 
+/** The videos of one folder, in the order given. */
+data class VideoFolder(val path: String, val name: String, val videos: List<Video>)
+
+/** Folders in the order of their first video: with a newest-first list, the latest used comes first. */
+fun videoFolders(videos: List<Video>): List<VideoFolder> = videos.groupBy { it.folder }.map { (path, list) ->
+    val last = path.trimEnd('/').substringAfterLast('/')
+    val name = when {
+        last.isEmpty() -> "Stockage interne"
+        last.equals("camera", ignoreCase = true) -> "Caméra"
+        else -> last
+    }
+    VideoFolder(path, name, list)
+}
+
 enum class ClipKind { CLIP, TO_CHECK, IGNORED }
 
 /** Decides, from its folder, length and name, whether a video looks like a music video. */

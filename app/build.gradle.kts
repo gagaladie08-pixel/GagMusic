@@ -50,8 +50,9 @@ android {
         // participation rule asks who is the main artist; same title and same main artist now
         // merge; and a mis-decoded title can be corrected in bulk.
         // 0.8.26 — home page: resume card, compact library line, configurable sections, room for DJ mixes.
-        versionCode = 42
-        versionName = "0.8.26"
+        // 0.8.27 — GagTube: the Vidéo tab, and the videos permission asked from the app.
+        versionCode = 43
+        versionName = "0.8.27"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
     }
