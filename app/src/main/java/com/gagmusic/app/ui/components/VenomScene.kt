@@ -114,6 +114,7 @@ private class VenomPainter(
     val w: Float, val h: Float, val time: Float, val energy: Float,
 ) {
     val u = w / 360f
+    val pen by lazy { VenomType(canvas, face, art.papers, art.scales, w, u) }
     private val k = max(w / 810f, h / 1440f)
     private val ox = (w - 810f * k) / 2f
     private val oy = (h - 1440f * k) / 2f
@@ -234,6 +235,26 @@ private class VenomPainter(
 
     fun tipToFill() = h + dripHeight + 4f * u
 
+    /** Half of the screen, left or right of a torn line running down at [x]. */
+    fun jagged(x: Float, leftSide: Boolean): Path = Path().apply {
+        val far = if (leftSide) -w else w * 2f
+        moveTo(far, -h * .1f)
+        lineTo(x, -h * .1f)
+        var y = 0f
+        var side = 1f
+        while (y < h * 1.1f) { lineTo(x + 7f * u * side, y); y += 30f * u; side = -side }
+        lineTo(x, h * 1.1f)
+        lineTo(far, h * 1.1f)
+        close()
+    }
+
+    fun seam(x: Float) = tear(x)
+
+    /** A torn paper edge running across the screen. */
+    fun band(y: Float) = image(art.papers[0], RectF(-.08f * w, y - 14f * u, 1.08f * w, y + 14f * u))
+
+    fun brush(y: Float) = sprite(art.brush, w / 2, y - 36f * u, w * .95f)
+
     /** A split in the paper: pale torn lips, a dark gap and a thread of venom. */
     fun crack(points: List<PointF>) {
         val lips = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -265,40 +286,6 @@ private class VenomPainter(
         reset().apply { typeface = face; textSize = size; textAlign = Paint.Align.CENTER }
         val wide = paint.measureText(text)
         return if (wide > limit) size * limit / wide else size
-    }
-
-    /** A strip of torn paper carrying one row of words; only the [visible] characters are inked yet. */
-    fun strip(text: String, visible: Int, y: Float, style: Int, age: Float) {
-        if (age < 0f) return
-        val zoom = 1f + .45f * (1f - venomEase(age / .2f))
-        canvas.save()
-        canvas.rotate(floatArrayOf(2.5f, -2f, 1.5f)[style], w / 2, y)
-        canvas.scale(zoom, zoom, w / 2, y)
-        val fade = (age / .1f).coerceIn(0f, 1f)
-        image(art.papers[style], RectF(w / 2 - 165f * u, y - 33f * u, w / 2 + 165f * u, y + 33f * u), fade)
-        val size = lettering(text, 36f * u, 285f * u)
-        paint.apply { textSize = size; textAlign = Paint.Align.LEFT }
-        val x = w / 2 - paint.measureText(text) / 2
-        paint.color = if (style == 0) 0xFF0A0808.toInt() else Paints.WHITE
-        paint.alpha = (fade * 255).toInt()
-        canvas.drawText(text, 0, visible.coerceIn(0, text.length), x, y + size * .36f, paint)
-        canvas.restore()
-    }
-
-    /** Large outlined words that hit the screen. */
-    fun shout(text: String, visible: Int, y: Float, size: Float, color: Int, age: Float) {
-        if (age < 0f || visible <= 0) return
-        val fitted = lettering(text, size * u, 320f * u)
-        val zoom = 1f + .7f * (1f - venomEase(age / .2f)) + energy * .03f
-        canvas.save()
-        canvas.scale(zoom, zoom, w / 2, y)
-        paint.apply { textSize = fitted; textAlign = Paint.Align.LEFT }
-        val x = w / 2 - paint.measureText(text) / 2
-        paint.style = Paint.Style.STROKE; paint.strokeWidth = 8f * u; paint.strokeJoin = Paint.Join.ROUND; paint.color = 0xFF1E0010.toInt()
-        canvas.drawText(text, 0, visible.coerceAtMost(text.length), x, y + fitted * .36f, paint)
-        paint.style = Paint.Style.FILL; paint.color = color
-        canvas.drawText(text, 0, visible.coerceAtMost(text.length), x, y + fitted * .36f, paint)
-        canvas.restore()
     }
 
     /** Drops fall and gather into the letters of the row. */
@@ -381,37 +368,6 @@ private class VenomPainter(
     }
 }
 
-/** One row of a sung line: its text, how many characters are already sung and when it appeared. */
-private class VenomRow(val text: String, val visible: Int, val age: Float)
-
-private fun rowsOf(lines: List<LyricLine>, index: Int, now: Long, effects: Boolean, limit: Int = 17): List<VenomRow> {
-    val line = lines.getOrNull(index) ?: return emptyList()
-    val text = line.text.trim()
-    val words = Regex("\\S+").findAll(text).toList()
-    if (words.isEmpty()) return emptyList()
-    val next = lines.getOrNull(index + 1)?.timeMs ?: line.endMs ?: (line.timeMs + 4000L)
-    val span = ((next - line.timeMs) * .7f).coerceIn(300f, 4000f)
-    val offset = line.text.indexOf(text)
-    val starts = words.map { word ->
-        line.words.firstOrNull { word.range.first + offset < it.endChar && word.range.last + offset >= it.startChar }?.startMs
-            ?: (line.timeMs + (span * word.range.first / text.length).toLong())
-    }
-    val rows = mutableListOf<MutableList<Int>>()
-    var used = 0
-    words.indices.forEach { i ->
-        val length = words[i].value.length
-        if (rows.isEmpty() || used + length > limit) { rows.add(mutableListOf()); used = 0 }
-        rows.last().add(i)
-        used += length + 1
-    }
-    return rows.map { row ->
-        val sung = row.count { !effects || now >= starts[it] }
-        VenomRow(row.joinToString(" ") { words[it].value }.uppercase(),
-            row.take(sung).joinToString(" ") { words[it].value }.uppercase().length,
-            if (effects) (now - starts[row.first()]) / 1000f else 9f)
-    }
-}
-
 /** Verses stay nearly black and white, so that each chorus brings the colour back with a bang. */
 private fun saturation(kind: VenomKind, progress: Float) = when (kind) {
     VenomKind.INTRO -> 0f
@@ -445,7 +401,7 @@ internal fun VenomScene(artwork: String, title: String, artist: String, lines: L
             val images = art ?: return@Canvas
             drawIntoCanvas { drawing ->
                 val painter = VenomPainter(drawing.nativeCanvas, images, cover, face, size.width, size.height, time, energy)
-                painter.venomFrame(plan, lines, active, now, duration, effects)
+                painter.play(plan, lines, active, now, duration, effects)
             }
         }
         Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 24.dp, end = 24.dp, bottom = 24.dp)
@@ -457,8 +413,118 @@ internal fun VenomScene(artwork: String, title: String, artist: String, lines: L
     }
 }
 
-private fun VenomPainter.venomFrame(plan: List<VenomPart>, lines: List<LyricLine>, active: Int, now: Long, duration: Long, effects: Boolean) {
+/** How the song goes from one part to the next. */
+private enum class VenomPassage { NONE, DRAIN, TEAR, SLIDE, LIFT, SHATTER, SKIN, PASTE, DIVE }
+
+private fun passage(from: VenomKind, to: VenomKind) = when {
+    from == VenomKind.CHORUS1 -> VenomPassage.DRAIN
+    to == VenomKind.CHORUS1 || from == VenomKind.INTRO -> VenomPassage.NONE
+    from == VenomKind.PRE2 && to == VenomKind.CHORUS2 -> VenomPassage.SHATTER
+    to == VenomKind.CHORUS2 -> VenomPassage.SKIN
+    to == VenomKind.PRE1 || to == VenomKind.PRE2 -> VenomPassage.TEAR
+    to == VenomKind.VERSE2 -> VenomPassage.SLIDE
+    to == VenomKind.INTERLUDE -> VenomPassage.LIFT
+    to == VenomKind.BRIDGE -> VenomPassage.DIVE
+    to == VenomKind.OUTRO -> VenomPassage.SHATTER
+    else -> VenomPassage.PASTE
+}
+
+/** The current scene, with the end of the previous one torn, poured or peeled off it. */
+private fun VenomPainter.play(plan: List<VenomPart>, lines: List<LyricLine>, active: Int, now: Long, duration: Long, effects: Boolean) {
     val index = plan.indexOfLast { now >= it.from }.coerceAtLeast(0)
+    val part = plan[index]
+    val move = if (!effects || index == 0) VenomPassage.NONE else passage(plan[index - 1].kind, part.kind)
+    val length = if (move == VenomPassage.SHATTER || move == VenomPassage.DIVE) 1f else .85f
+    val t = (now - part.from) / 1000f / length
+    if (move == VenomPassage.NONE || t >= 1f) {
+        venomFrame(plan, index, lines, active, now, duration, effects)
+        return
+    }
+    // The last picture of the part that just ended, frozen.
+    val then = part.from - 1L
+    var spoken = -1
+    for (i in lines.indices) if (lines[i].timeMs <= then) spoken = i
+    fun old() = venomFrame(plan, index - 1, lines, spoken, then, duration, true)
+    val go = t * t
+    venomFrame(plan, index, lines, active, now, duration, effects) {
+    when (move) {
+        VenomPassage.DRAIN -> drain(t.pow(1.5f))
+        VenomPassage.TEAR -> for (half in 0..1) {
+            val side = if (half == 0) -1f else 1f
+            canvas.save()
+            canvas.translate(side * go * w * .62f, 0f)
+            canvas.rotate(side * go * 7f, w / 2, h)
+            canvas.clipPath(jagged(w / 2, half == 0))
+            old()
+            canvas.restore()
+            seam(w / 2 + side * go * w * .62f)
+        }
+        VenomPassage.SLIDE -> {
+            val edge = w * (1f - venomEase(t))
+            canvas.save()
+            canvas.translate(edge - w, 0f)
+            canvas.clipPath(jagged(w, true))
+            old()
+            canvas.restore()
+            seam(edge)
+        }
+        VenomPassage.LIFT -> {
+            val edge = h * (1f - venomEase(t))
+            canvas.save()
+            canvas.clipRect(0f, 0f, w, edge)
+            canvas.translate(0f, edge - h)
+            old()
+            canvas.restore()
+            band(edge)
+        }
+        VenomPassage.SHATTER -> for (q in 0 until 4) {
+            val toX = if (q % 2 == 0) -1f else 1f
+            val toY = if (q < 2) -.6f else 1f
+            canvas.save()
+            canvas.translate(toX * go * w * 1.05f, toY * go * h * .8f)
+            canvas.rotate(18f * go * toX * toY, w * (.25f + .5f * (q % 2)), h * (.25f + .5f * (q / 2)))
+            canvas.clipRect(w / 2 * (q % 2), h / 2 * (q / 2), w / 2 * (q % 2 + 1), h / 2 * (q / 2 + 1))
+            old()
+            canvas.restore()
+        }
+        VenomPassage.SKIN -> {
+            // The old wall vanishes hollow by hollow.
+            canvas.save()
+            val s = max(w / 600f, h / 1300f)
+            val holes = Path()
+            for (n in VenomDelays.indices) {
+                val grow = ((t * 3f - VenomDelays[n]) / .5f).coerceIn(0f, 1f)
+                if (grow > 0f) holes.addCircle((w - 600f * s) / 2 + VenomCells[n * 2] * s, (h - 1300f * s) / 2 + VenomCells[n * 2 + 1] * s,
+                    34f * s * grow, Path.Direction.CW)
+            }
+            canvas.clipOutPath(holes)
+            old()
+            canvas.restore()
+        }
+        VenomPassage.PASTE -> {
+            // The brush pastes the new wall over the old one.
+            val edge = h * 1.08f * t * t * (3f - 2f * t)
+            canvas.save()
+            canvas.clipRect(0f, edge, w, h)
+            old()
+            canvas.restore()
+            brush(edge)
+        }
+        VenomPassage.DIVE -> {
+            val alpha = ((1f - t) * 1.6f).coerceIn(0f, 1f)
+            canvas.saveLayerAlpha(0f, 0f, w, h, (alpha * 255).toInt())
+            val zoom = 1f + 6f * go
+            canvas.scale(zoom, zoom, poster.left + 70f * u, poster.top + 8f * u)
+            old()
+            canvas.restore()
+        }
+        VenomPassage.NONE -> Unit
+    }
+    }
+}
+
+private fun VenomPainter.venomFrame(plan: List<VenomPart>, index: Int, lines: List<LyricLine>, active: Int, now: Long, duration: Long, effects: Boolean,
+                                    passing: () -> Unit = {}) {
     val part = plan[index]
     val since = if (effects) (now - part.from) / 1000f else 9f
     val left = if (effects && part.to != Long.MAX_VALUE) (part.to - now) / 1000f else 99f
@@ -468,7 +534,7 @@ private fun VenomPainter.venomFrame(plan: List<VenomPart>, lines: List<LyricLine
     // Position of the current line inside the part, and its rows while it is being sung.
     val place = part.lines.indexOf(active)
     val step = if (place >= 0) place else part.lines.count { lines[it].timeMs <= now } - 1
-    val rows = if (place >= 0) rowsOf(lines, active, now, effects) else emptyList()
+    val rows = if (place >= 0) venomRows(lines, active, now, effects) else emptyList()
     val line = lines.getOrNull(active)
     val lineAge = if (effects && line != null) (now - line.timeMs) / 1000f else 9f
     val stepped = if (step < 0) 0f else step + venomEase(lineAge / .7f)
@@ -479,7 +545,6 @@ private fun VenomPainter.venomFrame(plan: List<VenomPart>, lines: List<LyricLine
         part.kind == VenomKind.CHORUS1 || part.kind == VenomKind.CHORUS2 -> (1f - since / .5f).coerceIn(0f, 1f)
         else -> 0f
     }
-    val before = plan.getOrNull(index - 1)?.kind
     // Lyrics are drawn last, over the venom.
     var words: () -> Unit = {}
 
@@ -489,21 +554,13 @@ private fun VenomPainter.venomFrame(plan: List<VenomPart>, lines: List<LyricLine
     val cy = poster.centerY()
     val side = poster.width()
 
-    fun paperRows(first: Int) {
-        // The line before stays above the current one.
-        if (step > 0 && place >= 0) {
-            val earlier = rowsOf(lines, part.lines[step - 1], now, false, 24)
-            earlier.lastOrNull()?.let { strip(it.text, it.text.length, h * .69f, (first + step - 1) % 2, 9f) }
+    /** Writes the sung line by hand, while the one before falls away. */
+    fun sing(hand: VenomHand, top: Float, bottom: Float, whiteFrom: Float = Float.MAX_VALUE) {
+        if (effects && place > 0 && lineAge < .4f) {
+            val gone = venomRows(lines, part.lines[place - 1], now, false)
+            pen.write(gone, hand, top, bottom, (lineAge / .4f).coerceAtLeast(.001f), whiteFrom)
         }
-        rows.takeLast(2).forEachIndexed { r, row ->
-            strip(row.text, row.visible, h * (.775f + r * .072f) - if (rows.size > 1) h * .03f else 0f, (first + step + r) % 3, row.age)
-        }
-    }
-
-    fun shouts(tip: Float) = rows.take(3).forEachIndexed { r, row ->
-        val y = h * (.72f + r * .065f)
-        // Pink words would vanish once the venom has reached them.
-        shout(row.text, row.visible, y, if (r == 1) 54f else 46f, if (r == 1 && tip < y - 30f * u) PINK else Paints.WHITE, row.age)
+        pen.write(rows, hand, top, bottom, 0f, whiteFrom)
     }
 
     when (part.kind) {
@@ -570,7 +627,7 @@ private fun VenomPainter.venomFrame(plan: List<VenomPart>, lines: List<LyricLine
                 if (bites && left < .2f) closed = .74f + .26f * (1f - left / .2f)
                 jaws(closed, if (left < 1.2f) sin(now * .047f) * 2f * u else 0f)
             }
-            words = { paperRows(0) }
+            words = { sing(if (pre) VenomHand.CLAW else VenomHand.COLLAGE, h * .69f, h * .86f) }
         }
         VenomKind.CHORUS1 -> {
             wall(true, .82f)
@@ -589,7 +646,7 @@ private fun VenomPainter.venomFrame(plan: List<VenomPart>, lines: List<LyricLine
                 else -> h * .75f + (tipToFill() - h * .75f) * (1f - left / rush).coerceIn(0f, 1f).pow(2)
             }
             curtain(tip)
-            words = { shouts(tip) }
+            words = { sing(VenomHand.VENOM, h * .68f, h * .86f, tip) }
         }
         VenomKind.INTERLUDE -> {
             wall(false, .75f)
@@ -606,14 +663,6 @@ private fun VenomPainter.venomFrame(plan: List<VenomPart>, lines: List<LyricLine
             canvas.restore()
             val drip = since % .8f / .55f
             if (drip < 1f) sprite(art.drop, floatArrayOf(60f, 300f, 110f, 250f, 40f, 320f)[(since / .8f).toInt() % 6] * u, h * drip * drip, 18f * u)
-            if (left < .9f) {
-                val x = w * (1f - venomEase((.9f - left) / .9f))
-                canvas.save()
-                canvas.clipRect(x, 0f, w, h)
-                wall(false, .75f)
-                canvas.restore()
-                tear(x)
-            }
         }
         VenomKind.VERSE2 -> {
             wall(false, .75f)
@@ -627,7 +676,7 @@ private fun VenomPainter.venomFrame(plan: List<VenomPart>, lines: List<LyricLine
                 veins(px, py, size, .2f + .6f * caught, caught)
                 small(px, py, size, colour * caught, angle * (1f - gather) + (i * 3 - 4) * gather)
             }
-            words = { paperRows(0) }
+            words = { sing(VenomHand.COLLAGE, h * .66f, h * .86f) }
         }
         VenomKind.PRE2 -> {
             wall(false, .65f)
@@ -648,7 +697,7 @@ private fun VenomPainter.venomFrame(plan: List<VenomPart>, lines: List<LyricLine
             }
             val closed = if (bites && left < .2f) .8f + .2f * (1f - left / .2f) else .55f + .25f * venomEase(progress)
             jaws(closed, if (effects) sin(now * .049f) * (2f + 2f * progress) * u else 0f)
-            words = { paperRows(1) }
+            words = { sing(VenomHand.CLAW, h * .69f, h * .86f) }
         }
         VenomKind.CHORUS2 -> {
             val again = plan.take(index + 1).count { it.kind == VenomKind.CHORUS2 } > 1
@@ -661,57 +710,24 @@ private fun VenomPainter.venomFrame(plan: List<VenomPart>, lines: List<LyricLine
                 canvas.restore()
                 jaws(.46f + .1f * beat)
             } else scales(since)
-            // The wall of the pre-chorus gives way.
-            if (effects && before == VenomKind.PRE2 && since < .9f) {
-                val fall = (since / .9f).pow(2)
-                for (q in 0 until 4) {
-                    val toX = if (q % 2 == 0) -1f else 1f
-                    val toY = if (q < 2) -.6f else 1f
-                    canvas.save()
-                    canvas.translate(toX * fall * w * .9f, toY * fall * h * .7f)
-                    canvas.rotate(16f * fall * toX * toY, w * (.25f + .5f * (q % 2)), h * (.25f + .5f * (q / 2)))
-                    canvas.clipRect(w / 2 * (q % 2), h / 2 * (q / 2), w / 2 * (q % 2 + 1), h / 2 * (q / 2 + 1))
-                    wall(false, .65f)
-                    pasted(false, .3f)
-                    canvas.restore()
-                }
-            }
             words = {
-                if (rows.isNotEmpty()) shade(h * .495f, h * .17f)
-                rows.take(3).forEachIndexed { r, row ->
-                    shout(row.text, row.visible, h * (.45f + r * .08f), if (r == 1) 66f else 56f, if (r == 1) PINK else Paints.WHITE, row.age)
-                }
+                if (rows.isNotEmpty()) shade(h * .49f, h * .2f)
+                sing(VenomHand.SCALES, h * .34f, h * .66f)
             }
-            fill(Paints.BLACK, .45f * (1f - left / .8f))
         }
         VenomKind.VERSE3 -> {
             wall(false, .42f)
             veins(cx, cy, side, .78f, .8f)
             pasted(false, colour, .42f + .08f * sin(time * 1.9f))
             fill(0xFF280046.toInt(), .42f)
-            rows.take(2).forEachIndexed { r, row -> gather(row.text, h * (.76f + r * .075f), row.age) }
-            fill(Paints.BLACK, .9f * (1f - left / .9f))
+            words = {
+                val high = min(h * .17f / rows.size.coerceAtLeast(1), h * .065f)
+                rows.forEachIndexed { r, row -> gather(row.joinToString(" ") { it.text }, h * .73f + r * high, row.first().age) }
+            }
         }
         VenomKind.BRIDGE -> {
-            if (since < .45f) {
-                // Push into the puncture.
-                val zoom = 1f + 5f * (since / .9f).pow(2)
-                canvas.save()
-                canvas.scale(zoom, zoom, poster.left + 70f * u, poster.top + 8f * u)
-                wall(false, .6f)
-                pasted(false, colour)
-                sprite(art.splash, poster.left + 70f * u, poster.top + 3f * u, 34f * u, squash = .6f)
-                canvas.restore()
-            } else {
-                tunnel(since, beat, colour)
-                if (since < 1.1f) {
-                    val veil = 1f - (since - .45f) / .65f
-                    fill(0xFF3C001C.toInt(), veil * .8f)
-                }
-                rows.take(2).forEachIndexed { r, row ->
-                    shout(row.text, row.visible, h * if (r == 0) .17f else .78f, 58f, if (r == 0) Paints.WHITE else 0xFFFFBEDC.toInt(), row.age)
-                }
-            }
+            tunnel(since, beat, colour)
+            words = { sing(VenomHand.VEINS, h * .68f, h * .86f) }
             if (left < .3f) fill(PINK, .6f * (1f - left / .3f))
         }
         VenomKind.OUTRO -> {
@@ -740,11 +756,10 @@ private fun VenomPainter.venomFrame(plan: List<VenomPart>, lines: List<LyricLine
             } else small(cx, cy, side, 1f, 0f)
         }
     }
-    if (effects && before == VenomKind.CHORUS1 && since < .9f) drain((since / .9f).pow(1.5f))
+    // The end of the previous part goes under the new words.
+    passing()
     words()
     canvas.restore()
-    // Pink flash of the bite and of the bridge's way out.
-    if (effects && (part.kind == VenomKind.CHORUS1 || part.kind == VenomKind.CHORUS2 || part.kind == VenomKind.OUTRO) && since < .45f &&
-        before != VenomKind.CHORUS1)
-        fill(PINK, .55f * (1f - since / .45f))
+    // Pink flash of the bite.
+    if (effects && part.kind == VenomKind.CHORUS1 && since < .45f) fill(PINK, .55f * (1f - since / .45f))
 }
