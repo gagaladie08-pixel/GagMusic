@@ -63,7 +63,7 @@ import kotlinx.coroutines.withContext
 internal val playerVisible = mutableStateOf(false)
 
 private data class MainTab(val name: String, val icon: ImageVector)
-private val mainTabs = listOf(MainTab("Accueil", Icons.Outlined.Home), MainTab("Bibliothèque", Icons.Outlined.LibraryMusic), MainTab("Artistes", Icons.Outlined.PeopleOutline), MainTab("Albums", Icons.Outlined.Album), MainTab("Playlists", Icons.Outlined.QueueMusic), MainTab("Listening Party", Icons.Outlined.Groups), MainTab("YouTube", Icons.Outlined.OndemandVideo), MainTab("Stats", Icons.Outlined.BarChart))
+private val mainTabs = listOf(MainTab("Accueil", Icons.Outlined.Home), MainTab("Bibliothèque", Icons.Outlined.LibraryMusic), MainTab("Artistes", Icons.Outlined.PeopleOutline), MainTab("Albums", Icons.Outlined.Album), MainTab("Playlists", Icons.Outlined.QueueMusic), MainTab("Listening Party", Icons.Outlined.Groups), MainTab("GagTube", Icons.Outlined.OndemandVideo), MainTab("Stats", Icons.Outlined.BarChart))
 
 @Composable
 fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications: () -> Unit, onSystemSettings: () -> Unit, onDeleteFiles: (List<Track>) -> Unit, onChooseImage: (String, String) -> Unit) {
@@ -229,6 +229,7 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
     }
     val insights by (LocalContext.current.applicationContext as com.gagmusic.app.GagApplication).insights.collectAsStateWithLifecycle()
     GagTheme(settings.universe, settings.effects) {
+        var tubeSearch by rememberSaveable { mutableStateOf(false) }
         val badges by androidx.compose.runtime.produceState(emptyMap<String, Boolean>(), library.tracks, data.lyrics, data.automaticLyrics) {
             value = withContext(Dispatchers.Default) { com.gagmusic.app.ui.components.lyricBadges(library.tracks, data) }
         }
@@ -239,14 +240,21 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
             Scaffold(modifier = if (partyFull || (playerOpen && current != null)) Modifier.clearAndSetSemantics {} else Modifier,
                 containerColor = Color.Transparent, snackbarHost = { SnackbarHost(snackbar) }, topBar = {
                 // On the Stats tab its own header (GagStats) is the only one.
-                if (!(tab == mainTabs.lastIndex && route.isEmpty())) com.novastats.app.ui.navigation.BrandBar(title = "GAGMUSIC") {
-                    IconButton({ routeParent = ""; route = "themes" }) { GagIcon(Icons.Outlined.Palette, "Choisir le thème", tint = LocalUniverse.current.accent) }
-                    IconButton({ routeParent = ""; route = "settings" }) { GagIcon(Icons.Outlined.Settings, "Réglages", tint = LocalUniverse.current.accent) }
+                if (!(tab == mainTabs.lastIndex && route.isEmpty())) com.novastats.app.ui.navigation.BrandBar(title = if (tab == 6 && route.isEmpty()) "GAGTUBE" else "GAGMUSIC") {
+                    // On GagTube its own header: only the search.
+                    if (tab == 6 && route.isEmpty()) {
+                        IconButton({ tubeSearch = !tubeSearch }) { GagIcon(Icons.Outlined.Search, "Rechercher un clip", tint = LocalUniverse.current.accent) }
+                    } else {
+                        IconButton({ routeParent = ""; route = "themes" }) { GagIcon(Icons.Outlined.Palette, "Choisir le thème", tint = LocalUniverse.current.accent) }
+                        IconButton({ routeParent = ""; route = "settings" }) { GagIcon(Icons.Outlined.Settings, "Réglages", tint = LocalUniverse.current.accent) }
+                    }
                 }
             }, bottomBar = {
                 Column(Modifier.background(Nova.theme.surface).navigationBarsPadding()) {
                     val current = playable.firstOrNull { it.id == playback.currentId }
-                    if (current != null && !playerOpen) MiniPlayer(
+                    // While a clip is open, its mini player takes the place of the music one.
+                    if (com.gagmusic.app.clips.ClipSession.current != null) com.gagmusic.app.clips.ClipMiniPlayer()
+                    else if (current != null && !playerOpen) MiniPlayer(
                         track = current, vm = vm,
                         onOpen = { presentation = presentation.openManually() },
                         onQueue = { miniQueue = true },
@@ -381,7 +389,12 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                                         else if (!partyFull) partyScreen(Modifier.weight(1f))
                                     }
                                     7 -> NovaStatsTheme(theme = if (settings.selected == "custom") com.gagmusic.app.ui.theme.ThemeLink.novaTheme(settings.universe) else NovaThemes.byId(statsThemeId)) { NovaApp() }
-                                    else -> EmptyState("YouTube", "Cet onglet reste à concevoir ensemble. Aucun service YouTube ni téléchargement n’est activé dans cette version.", Icons.Outlined.OndemandVideo, Modifier.fillMaxSize())
+                                    else -> com.gagmusic.app.ui.screens.GagTubeScreen(library.tracks, tubeSearch, playback.playing,
+                                        portrait = { name -> vm.artistNoteFor(com.gagmusic.app.data.ArtistCredit(name).id).portrait },
+                                        biography = { name -> vm.artistNoteFor(com.gagmusic.app.data.ArtistCredit(name).id).biography },
+                                        onToggleMusic = { vm.toggle() },
+                                        onAudio = { id -> library.tracks.firstOrNull { it.id == id }?.let { vm.play(listOf(it), it) } },
+                                        onBeforePlay = { if (playback.playing) vm.toggle() })
                                 }
                                 }
                             }
@@ -398,6 +411,12 @@ fun GagApp(vm: MainViewModel, onRequestAudio: () -> Unit, onRequestNotifications
                 onTranslateLyrics = { enrichment = EnrichmentRequest(EnrichmentMode.TRANSLATE, current) }, onAdd = { addTracks = listOf(current) },
                 onEditLyrics = { editingLyrics = current }, onLyricsInfo = { lyricsInfo = current },
                 blocked = playerMenu || equalizing || syncing || menuTrack != null || addTracks != null || editingLyrics != null || infoTrack != null || lyricsInfo != null || deleteTracks != null || enrichment != null) }
+            // Music started again while the clip was stopped: the clip gives way.
+            LaunchedEffect(playback.playing) { if (playback.playing && !com.gagmusic.app.clips.ClipSession.playing) com.gagmusic.app.clips.ClipSession.close() }
+            if (com.gagmusic.app.clips.ClipSession.inPictureInPicture) com.gagmusic.app.clips.ClipSurface(com.gagmusic.app.clips.ClipSession.player, Modifier.fillMaxSize())
+            else if (com.gagmusic.app.clips.ClipSession.expanded) com.gagmusic.app.clips.ClipPage(
+                portrait = { name -> insights?.photo(name) ?: vm.artistNoteFor(com.gagmusic.app.data.ArtistCredit(name).id).portrait },
+                onAudio = { id -> library.tracks.firstOrNull { it.id == id }?.let { vm.play(listOf(it), it) } })
             // Drawn in the app's own window, above the player, so its bottom buttons stay on screen.
             if (syncing && current != null) com.gagmusic.app.ui.screens.SyncScreen(current, lyricsFor(current.id), automatic, vm) { syncing = false }
             editingLyrics?.let { track -> LyricsEditor(track, lyricsFor(track.id), vm, onDismiss = { editingLyrics = null }, onSearch = { editingLyrics = null; enrichment = EnrichmentRequest(EnrichmentMode.LYRICS, track) }, onTranslate = { editingLyrics = null; enrichment = EnrichmentRequest(EnrichmentMode.TRANSLATE, track) }, onSync = { editingLyrics = null; syncing = true }) }
