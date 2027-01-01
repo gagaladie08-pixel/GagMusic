@@ -33,9 +33,11 @@ Le code est dans `app/src/main/java/com/gagmusic/app/ui/components/`.
 | Velvet Stage | `VelvetScene.kt` | « Le soir de la première » : un projecteur suit la pochette ; loge au miroir, coulisses, enseigne à paillettes, lune et poussière d’étoiles, fosse, hall-pochette, chevalet, bougie ; changements par la machinerie du théâtre ; public au final, lampe à éteindre |
 | Pink Y2K | `PinkScene.kt`, `PinkPlan.kt`, `PinkExtras.kt` | « Allô, bubblegum » : un message devient jeton, boule de gomme, CD puis « Bisous » ; clapet à breloques, machine à chewing-gums, baladeur CD ; trois refrains différents ; bulles à éclater pendant les silences ; rythme calé sur les battements |
 | Bad Angel | `SignatureScenes.kt`, `AngelArt.kt`, `AngelFinale.kt` | Cathédrale sous l’orage : portes, confessionnal, nef aux cierges ; la fissure ouvre l’écran avant le refrain ; pochette sur la toile du parapluie au refrain |
+| Pink Venom | `VenomScene.kt`, `VenomPlan.kt`, `VenomLyrics.kt`, `VenomArt.kt` | « La contamination » : la pochette est une affiche collée dans un mur, mordue puis recolorée par le venin ; morsure avant le refrain ; venin qui remplit l’écran au rythme du premier refrain ; mosaïque dans les écailles ; tunnel de veines au pont ; une écriture animée par partie (collage, griffe, venin, écailles, veines) ; affiches déchirées, brossées ou effondrées entre les parties |
 
 ## Refus notés
 
 - Villain Era : le serpent animé sur le téléphone n’a pas convaincu ; il a été remplacé par le mur qui se fissure.
 - Pink Y2K : polices et animations d’écriture génériques, transitions faibles, tremblement des lettres T9.
 - Bad Angel : les ailes, au rendu non réussi.
+- Pink Venom : pochette posée comme un autocollant (cadre blanc et ombre) ; paroles coupées sur les lignes longues.
