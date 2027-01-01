@@ -42,7 +42,7 @@ private val Ink = Color(0xFF0A0A0A)
 /** Villain Era immersive mode: the current line as cut-out magazine words slamming onto the cover. */
 @Composable
 internal fun ImmersiveLyrics(title: String, artist: String, lines: List<LyricLine>, active: Int,
-                              position: Long, playing: Boolean, artwork: String = "", onReveal: () -> Unit) {
+                              position: Long, playing: Boolean, artwork: String = "", duration: Long = 0L, onReveal: () -> Unit) {
     // The player only reports twice a second: fill the gap frame by frame.
     var now by remember { mutableLongStateOf(position) }
     LaunchedEffect(position, playing) {
@@ -57,8 +57,12 @@ internal fun ImmersiveLyrics(title: String, artist: String, lines: List<LyricLin
     val spec = LocalUniverse.current
     val accent = if (spec.id == "villain") Blood else spec.primary
     val line = lines.getOrNull(active)
-    if (spec.id == "velvet" || spec.id == "angel") {
-        SignatureScene(spec.id == "velvet", title, artist, lines, active, now, onReveal)
+    if (spec.id == "velvet") {
+        VelvetScene(artwork, title, artist, lines, active, now, onReveal)
+        return
+    }
+    if (spec.id == "angel") {
+        SignatureScene(false, title, artist, lines, active, now, onReveal, artwork)
         return
     }
     if (spec.id == "solara") {
@@ -66,19 +70,19 @@ internal fun ImmersiveLyrics(title: String, artist: String, lines: List<LyricLin
         return
     }
     if (spec.id == "chaos") {
-        ChaosScene(title, artist, lines, active, now, onReveal)
+        ChaosScene(artwork, title, artist, lines, active, now, onReveal)
         return
     }
     if (spec.id == "survivor") {
-        SurvivorScene(title, artist, lines, active, now, onReveal)
+        SurvivorScene(artwork, title, artist, lines, active, now, onReveal)
         return
     }
     if (spec.id == "cyber") {
-        CyberScene(title, artist, lines, active, now, onReveal)
+        CyberScene(artwork, title, artist, lines, active, now, onReveal)
         return
     }
     if (spec.id == "cloud") {
-        CloudScene(title, artist, lines, active, now, onReveal)
+        CloudScene(artwork, title, artist, lines, active, now, onReveal)
         return
     }
     if (spec.id == "african") {
@@ -86,11 +90,27 @@ internal fun ImmersiveLyrics(title: String, artist: String, lines: List<LyricLin
         return
     }
     if (spec.id == "venom") {
-        VenomScene(artwork, title, artist, lines, active, now, onReveal)
+        VenomScene(artwork, title, artist, lines, active, now, duration, onReveal)
+        return
+    }
+    if (spec.id == "villain") {
+        VillainScene(artwork, title, artist, lines, active, now, onReveal)
+        return
+    }
+    if (spec.id == "rainbow") {
+        RainbowScene(artwork, title, artist, lines, active, now, onReveal)
+        return
+    }
+    if (spec.id == "disco") {
+        DiscoScene(artwork, title, artist, lines, active, now, onReveal)
         return
     }
     if (spec.id == "y2k") {
         PinkScene(artwork, title, artist, lines, active, now, onReveal)
+        return
+    }
+    if (spec.id == "revolution") {
+        PopScene(artwork, title, artist, lines, active, now, onReveal)
         return
     }
     if (spec.id == "queen") {

@@ -59,6 +59,22 @@ private fun rows(words: List<MatchResult>): List<List<MatchResult>> {
     }
 }
 
+private val fillers = setOf("the", "this", "that", "and", "but", "you", "your", "are", "with", "for", "what", "how",
+    "whoa", "yeah", "les", "des", "une", "est", "que", "qui", "pas", "sur", "dans", "pour", "avec", "mais", "moi", "toi")
+
+private fun bare(word: String) = word.lowercase().filter { it.isLetterOrDigit() }
+
+/** The word to celebrate: one from the title, else one repeated in the line, else the longest meaningful one. */
+internal fun star(words: List<MatchResult>, title: String): MatchResult {
+    val named = Regex("\\S+").findAll(title).map { bare(it.value) }.filter { it.length >= 3 && it !in fillers }.toSet()
+    val counts = words.groupingBy { bare(it.value) }.eachCount()
+    val useful = words.filter { bare(it.value).length >= 3 && bare(it.value) !in fillers }
+    return useful.firstOrNull { bare(it.value) in named }
+        ?: useful.filter { counts.getValue(bare(it.value)) > 1 }.maxByOrNull { it.value.length }
+        ?: useful.maxByOrNull { it.value.length }
+        ?: words.maxBy { it.value.length }
+}
+
 /** Solara: huge golden-hour words, a sun that swallows the screen between verses, a name necklace for the chorus. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
@@ -87,16 +103,22 @@ internal fun SolaraScene(title: String, artist: String, lines: List<LyricLine>, 
             val radius = hypot(w / 2, h * 1.05f) * eased
             drawCircle(tone.back, radius, origin)
             if (arrival < 1f) drawCircle(Gold.copy(alpha = 1f - arrival), radius, origin, style = Stroke(10.dp.toPx()))
-            // Low sun breathing with the music.
-            val sun = Offset(w / 2, h * .88f)
-            val glow = w * (.62f + .05f * sin(time * 1.6f) + .12f * energy)
-            drawCircle(Brush.radialGradient(listOf(Gold.copy(alpha = .35f), Color.Transparent), sun, glow), glow, sun)
+            // A real sun disc that climbs as the track goes on.
+            val journey = if (effects) (now.toFloat() / (lines.lastOrNull()?.timeMs ?: 1L).coerceAtLeast(1L)).coerceIn(0f, 1f) else .5f
+            val sun = Offset(w / 2, h * (1.02f - .2f * journey))
+            val disc = w * (.2f + .008f * sin(time * 1.6f) + .03f * energy)
+            val heart = if (tone.back == Orange) Cream else Gold
+            drawCircle(Brush.radialGradient(listOf(heart.copy(alpha = .4f), Color.Transparent), sun, disc * 2.2f), disc * 2.2f, sun)
+            repeat(16) { i ->
+                val angle = i * PI.toFloat() / 8 + time * .12f
+                val ray = Offset(cos(angle), sin(angle))
+                drawLine(heart.copy(alpha = .55f), sun + ray * (disc * 1.15f), sun + ray * (disc * (1.4f + .25f * energy)),
+                    4.dp.toPx(), StrokeCap.Round)
+            }
+            drawCircle(Brush.verticalGradient(listOf(heart, Orange), sun.y - disc, sun.y + disc), disc, sun)
 
             val words = line?.text?.let { Regex("\\S+").findAll(it).toList() }.orEmpty()
-            if (line == null || words.isEmpty()) {
-                drawCircle(Brush.verticalGradient(listOf(Gold, Orange), sun.y - w * .3f, sun.y + w * .3f), w * .22f, sun)
-                return@Canvas
-            }
+            if (line == null || words.isEmpty()) return@Canvas
             val next = lines.getOrNull(active + 1)?.timeMs ?: line.endMs ?: (line.timeMs + 4_000L)
             val span = ((next - line.timeMs) * .7f).coerceIn(300f, 4_000f)
             fun appeared(word: MatchResult): Float {
@@ -105,7 +127,7 @@ internal fun SolaraScene(title: String, artist: String, lines: List<LyricLine>, 
                 val start = real?.startMs ?: (line.timeMs + (span * word.range.first / line.text.length).toLong())
                 return ((now - start) / 260f).coerceIn(0f, 1f)
             }
-            val strong = words.maxBy { it.value.length }
+            val strong = star(words, title)
 
             fun style(px: Float, color: Color) = TextStyle(fontFamily = family, fontSize = (px / density / fontScale).sp, color = color)
             /** A size at which the text is exactly this wide, within the height limit. */
@@ -115,42 +137,56 @@ internal fun SolaraScene(title: String, artist: String, lines: List<LyricLine>, 
             }
 
             if (chorus) {
-                // The strongest word hangs from the chain like a name necklace.
-                val name = strong.value.trim(',', '.', '!', '?').lowercase().replaceFirstChar { it.uppercase() }
-                val px = fit(name, w * .76f, h * .17f)
+                // Heat wave: the star word in liquid gold, rippling like a mirage above its reflection.
+                val text = strong.value.trim(',', '.', '!', '?').uppercase()
+                val drift = (time * .45f) % 2f
                 val gold = Brush.linearGradient(listOf(DeepGold, Gold, Cream, Gold, DeepGold),
-                    Offset(w * ((time * .45f) % 2f - .5f), 0f), Offset(w * ((time * .45f) % 2f + .2f), h * .2f), TileMode.Mirror)
-                val look = measurer.measure(name, style(px, Gold).copy(fontStyle = FontStyle.Italic), maxLines = 1, softWrap = false)
+                    Offset(w * (drift - .5f), 0f), Offset(w * (drift + .2f), h * .2f), TileMode.Mirror)
+                val look = measurer.measure(text, style(fit(text, w * .92f, h * .26f), Gold), maxLines = 1, softWrap = false)
+                val tall = look.size.height.toFloat()
+                val rise = (1f - appeared(strong)).pow(3)
                 val left = (w - look.size.width) / 2
-                val top = h * .48f - look.size.height / 2
+                val top = h * .46f - tall / 2 + rise * h * .2f
                 val rest = words.filter { it !== strong }.joinToString(" ") { it.value }
                 if (rest.isNotEmpty()) {
-                    val small = measurer.measure(rest, style(w * .07f, Cream).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
-                        constraints = androidx.compose.ui.unit.Constraints.fixedWidth((w * .84f).toInt()))
-                    drawText(small, topLeft = Offset(w * .08f, top + look.size.height + h * .04f))
+                    val small = measurer.measure(rest, style(w * .075f, Cream).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+                        constraints = androidx.compose.ui.unit.Constraints.fixedWidth((w * .86f).toInt()))
+                    drawText(small, topLeft = Offset(w * .07f, h * .46f - tall / 2 - small.size.height - h * .02f))
                 }
-                rotate(sin(time * 2.2f) * 2.5f, Offset(w / 2, 0f)) {
-                    val hang = top + look.size.height * .5f
-                    listOf(-.05f * w to left, 1.05f * w to left + look.size.width).forEach { (from, to) ->
-                        repeat(25) { i ->
-                            val t = i / 24f
-                            val x = from + (to - from) * t
-                            val y = h * .14f + (hang - h * .14f) * t * t
-                            drawCircle(Gold, 5.dp.toPx(), Offset(x, y), style = Stroke(2.dp.toPx()))
+                // The word is cut into thin bands, each shifted along a travelling wave.
+                fun ripple(strength: Float, alpha: Float) {
+                    val bands = 36
+                    val band = tall / bands
+                    repeat(bands) { i ->
+                        val shift = if (effects) sin(time * 4f + i * .38f) * strength else 0f
+                        clipRect(0f, top + i * band, w, top + (i + 1) * band + 1f) {
+                            drawText(look, brush = gold, topLeft = Offset(left + shift, top), alpha = alpha)
                         }
                     }
-                    val pop = 1f + .35f * (1f - appeared(strong)) + .04f * energy
-                    scale(pop, pop, Offset(w / 2, hang)) {
-                        drawText(look, topLeft = Offset(left + 3.dp.toPx(), top + 4.dp.toPx()), color = Color.Black.copy(alpha = .5f))
-                        drawText(look, brush = gold, topLeft = Offset(left, top))
-                    }
+                }
+                val heave = w * (.008f + .018f * energy)
+                ripple(heave, 1f)
+                scale(1f, -.8f, Offset(w / 2, top + tall * .94f)) { ripple(heave * 2.5f, .22f) }
+            } else if (words.size <= 6 && active % 3 == 2) {
+                // One word at a time, bursting past the edges before it settles.
+                val word = words.lastOrNull { appeared(it) > 0f } ?: words.first()
+                val t = appeared(word)
+                val text = word.value.uppercase()
+                val look = measurer.measure(text, style(fit(text, w * .94f, h * .3f), if (word === strong) tone.strong else tone.ink),
+                    maxLines = 1, softWrap = false)
+                val zoom = 1f + 1.2f * (1f - t).pow(3)
+                scale(zoom, zoom, Offset(w / 2, h * .46f)) {
+                    drawText(look, topLeft = Offset((w - look.size.width) / 2, h * .46f - look.size.height / 2))
                 }
             } else {
+                val flush = active % 3 == 1
                 val lined = rows(words)
                 val texts = lined.map { row -> row.joinToString(" ") { it.value }.uppercase() }
-                val sizes = texts.map { fit(it, w * .88f, h * .15f) }
+                val sizes = texts.map { fit(it, w * .88f, if (flush) h * .2f else h * .15f) }
                 val shrink = (h * .6f / sizes.sumOf { (it * 1.2f).toDouble() }.toFloat()).coerceAtMost(1f)
-                var y = h * .5f - sizes.sum() * 1.2f * shrink / 2
+                // Centre what is already visible, so the block glides up as words arrive.
+                val shown = lined.indices.sumOf { (sizes[it] * shrink * 1.2f * appeared(lined[it].first())).toDouble() }.toFloat()
+                var y = h * .45f - shown / 2
                 lined.forEachIndexed { index, row ->
                     val px = sizes[index] * shrink
                     val t = appeared(row.first())
@@ -163,7 +199,7 @@ internal fun SolaraScene(title: String, artist: String, lines: List<LyricLine>, 
                         }
                     }
                     val look = measurer.measure(coloured, style(px, tone.ink), maxLines = 1, softWrap = false)
-                    val x = (w - look.size.width) / 2
+                    val x = if (flush) w * .06f else (w - look.size.width) / 2
                     val centre = Offset(w / 2, y + look.size.height / 2)
                     // First row bursts in huge, the others glide in from alternating sides.
                     val zoom = if (index == 0) 1f + left * 2.2f else 1f

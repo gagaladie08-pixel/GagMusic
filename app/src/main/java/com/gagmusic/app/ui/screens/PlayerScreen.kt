@@ -355,7 +355,7 @@ internal fun PlayerStage(
                     favorite, actions = coverActions, onReveal = { controls = true; lastTouch = System.currentTimeMillis() },
                     onFavorite = onFavorite, onAdd = onAdd, onLyrics = { lyricsPage = true }, onEditLyrics = onEditLyrics)
             }
-            if (immersive) ImmersiveLyrics(track.title, track.artist, timed, active, lyricPosition, playback.playing, track.artwork) {
+            if (immersive) ImmersiveLyrics(track.title, track.artist, timed, active, lyricPosition, playback.playing, track.artwork, playback.duration) {
                 controls = true; lastTouch = System.currentTimeMillis()
             }
         }
