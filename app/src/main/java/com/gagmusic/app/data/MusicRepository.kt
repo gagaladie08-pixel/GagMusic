@@ -101,7 +101,8 @@ class MusicRepository(private val context: Context, private val scope: Coroutine
     }
     private fun decorate(tracks: List<Track>): List<Track> {
         var named = FileNameParser.withKnownArtists(
-            FileNameParser.withoutCopies(FileNameParser.withoutVoiceNotes(tracks)).map(FileNameParser::apply))
+            FileNameParser.withReversedFixed(
+                FileNameParser.withoutCopies(FileNameParser.withoutVoiceNotes(tracks)).map(FileNameParser::apply)))
         // Only once favourites and playlists are loaded, so none of their files gets hidden.
         if (localDataReady.value) {
             val data = _data.value

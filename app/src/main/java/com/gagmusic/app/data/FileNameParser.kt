@@ -27,6 +27,14 @@ object FileNameParser {
     )
     private val versionGroup = Regex("""[(\[][^()\[\]]*[)\]]""")
     private val liveClip = Regex("""\blive\s+clip\b""", i)
+    /** "(0)(2)": numbers added by the phone each time the same file is saved again. */
+    private val copyNumbers = Regex("""(?:\s*\(\d{1,2}\))+\s*$""")
+    /** "(Audio)", "(Audio / HD)", also once downloaded as "__Audio___HD_". */
+    private val audioTag = Regex("""(?:__|\s*[(\[])\s*(?:official[ _])?audio(?:[ _/|]+h[dq])?\s*(?:[)\]]|_*$)""", i)
+    private val colorCoded = Regex("""\bcolou?r\s+coded\b""", i)
+    private val lyricsTail = Regex("""\b(lyrics|colou?r\s+coded)\b.*?(?=\s-\s|$)""", i)
+    /** Titles that many artists share: never read as a reversed artist name. */
+    private val commonTitles = setOf("intro", "outro", "interlude", "maman", "love", "amour", "freestyle", "remix", "mama", "papa")
     private val trailingPromo = Regex(
         """\s*[-|–]\s*official\s+((music|lyrics?)\s+)?(video|audio|mv|visuali[sz]er)\s*$""",
         i,
@@ -139,6 +147,31 @@ object FileNameParser {
         return handleAliases[bare.lowercase()] ?: bare
     }
 
+    /**
+     * "Needed Me - Rihanna": the same right-hand side on three or more files, each with a different
+     * left-hand side seen at most twice, is the artist. Only file names written with " - " qualify.
+     * Safe to run more than once.
+     */
+    fun withReversedFixed(tracks: List<Track>): List<Track> {
+        val split = tracks.filter { it.artist != UNKNOWN && " - " in it.fileName.replace('_', ' ') }
+        val uses = tracks.groupingBy { it.artist.substringBefore(", ").artistNameKey() }.eachCount()
+        val swapped = split.groupBy { copyNumbers.replace(it.title, "").artistNameKey() }
+            .filter { (key, same) ->
+                key !in commonTitles && same.size >= 3 &&
+                    same.map { it.artist.artistNameKey() }.distinct().size == same.size &&
+                    same.all { (uses[it.artist.substringBefore(", ").artistNameKey()] ?: 0) <= 2 }
+            }
+            .values.flatten().mapTo(HashSet()) { it.id }
+        return tracks.map { track ->
+            if (track.id !in swapped) return@map track
+            val artist = copyNumbers.replace(track.title, "")
+            // "Work feat. Drake - Rihanna" was read as the artists "Work" and "Drake".
+            val left = track.artist.split(", ")
+            val names = listOf(artist) + left.drop(1)
+            track.copy(title = left.first(), artist = names.joinToString(", "), credits = names.map { ArtistCredit(it, "") })
+        }
+    }
+
     /** Drops ".vm.au" copies without a duration or sitting next to their original file. */
     fun withoutCopies(tracks: List<Track>): List<Track> {
         val names = tracks.mapTo(HashSet()) { it.fileName }
@@ -177,6 +210,8 @@ object FileNameParser {
         var name = decodePercent(raw).trim()
         name = wrapperQuotes.replace(name, "")
         name = copyPrefix.replace(name, "")
+        name = copyNumbers.replace(doubleExt.replace(name, ""), "")
+        name = audioTag.replace(name, " ")
         name = name.replace("___", " $MARK ").replace('_', ' ')
         name = dashChars.replace(name, "-")
         name = trailingCopyTag.replace(name, "")
@@ -196,6 +231,9 @@ object FileNameParser {
         name = trailingPromo.replace(name, "")
         name = nonLatinAfterLatin.replace(name, "")
         kept.forEachIndexed { n, group -> name = name.replace("\u0002$n\u0002", group) }
+        // Lyric videos: everything from "Lyrics" or "Color Coded" on describes the video.
+        if (colorCoded.containsMatchIn(name)) name = lyricsTail.replace(name, "").ifBlank { name }
+        name = name.trim().trimEnd(' ', '-', '\u0001')
         if ('_' in raw) {
             name = apostrophe.replace(name) { m -> "${m.groupValues[1]}'${m.groupValues[2]}" }
         }

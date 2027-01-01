@@ -94,4 +94,35 @@ class FileNameParserTest {
         ).forEach { check("Art_-_$it.mp3", it, "Art") }
         check("Art_-_Song_Live_Clip.mp3", "Song Live", "Art")
     }
+
+    private fun library(vararg names: String) = FileNameParser.withKnownArtists(
+        FileNameParser.withReversedFixed(names.map { FileNameParser.apply(track(it).copy(id = it)) }),
+    )
+
+    @Test fun reversedNamesAreSwapped() {
+        val found = library(
+            "Needed_Me_-_Rihanna(0)(2).mp3", "Woo__-_Rihanna(0)(2).mp3",
+            "Work__feat._Drake__-_Rihanna(0)(2).mp3", "Desperado__-_Rihanna(0)(2).mp3",
+        )
+        assertEquals(listOf("Needed Me", "Woo", "Work", "Desperado"), found.map { it.title })
+        assertEquals(listOf("Rihanna", "Rihanna", "Rihanna, Drake", "Rihanna"), found.map { it.artist })
+        assertEquals(found, FileNameParser.withReversedFixed(found))
+    }
+
+    @Test fun sharedTitlesAreNotSwapped() {
+        val found = library("A_-_Intro.mp3", "B_-_Intro.mp3", "C_-_Intro.mp3")
+        assertEquals(listOf("A", "B", "C"), found.map { it.artist })
+    }
+
+    @Test fun lyricVideosAndAudioTags() {
+        check("Lady_Gaga_-_Judas__Audio___HD_(0).mp3", "Judas", "Lady Gaga")
+        check("Lady_Gaga_-_Born_This_Way__Audio_(0).mp3", "Born This Way", "Lady Gaga")
+        check("Higher(0)(2).mp3", "Higher", "Artiste inconnu")
+        val found = library(
+            "BLACKPINK_Lovesick_Girls_-_Intro.mp3", "BLACKPINK_-_Pretty_Savage.mp3",
+            "BLACKPINK__How_You_Like_That___Color_Coded_Lyrics_Eng_Rom_Han_(0).mp3",
+        )
+        assertEquals("BLACKPINK", found[2].artist)
+        assertEquals("How You Like That", found[2].title)
+    }
 }
