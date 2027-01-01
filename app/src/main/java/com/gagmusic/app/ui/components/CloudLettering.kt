@@ -91,7 +91,7 @@ internal fun CloudBalloonWords(words: List<String>, timing: List<Pair<Long, Floa
             val at = Offset(centre.x - box.width / 2, centre.y - box.height / 2)
             drawRoundRect(Color.White.copy(alpha = .28f * (1f - leave)), at, box, corner)
             drawRoundRect(Brush.sweepGradient(listOf(Color(0xFFB8F1FF), Color(0xFFFFC2E8), Color(0xFFFFF3B0), Color(0xFFB8F1FF)), centre),
-                at, box, corner, Stroke(w * .007f), 1f - leave)
+                at, box, corner, 1f - leave, Stroke(w * .007f))
             drawCircle(Color.White.copy(alpha = .9f * (1f - leave)), type * .09f, at + Offset(box.height * .45f, box.height * .25f))
             // The bubble sheds sparks as it lands.
             if (age < 1f) repeat(8) {
