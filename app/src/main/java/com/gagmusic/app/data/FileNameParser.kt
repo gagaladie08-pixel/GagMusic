@@ -33,6 +33,10 @@ object FileNameParser {
     private val audioTag = Regex("""(?:__|\s*[(\[])\s*(?:official[ _])?audio(?:[ _/|]+h[dq])?\s*(?:[)\]]|_*$)""", i)
     /** "Jisoo__X_ZAYN": what follows is another artist, not the title. */
     private val joined = Regex("""^[x×&]\s""", i)
+    /** "Dadju - Www.Prozik.net", "mp3evo.com": the download site, not a singer. */
+    private val site = Regex("""(?:\s*-\s*)?\b(?:www\b.*|\S+\.(?:com|net|org|info)\b.*)$""", i)
+    /** "GazoVEVO", "Himra officiel", "Kalash Criminel - Topic": the name of a channel. */
+    private val channel = Regex("""(?:\s*-\s*topic|\s*(?:officiel(?:le)?|official)?vevo|\s+(?:officiel(?:le)?|official))\s*$""", i)
     private val colorCoded = Regex("""\bcolou?r\s+coded\b""", i)
     private val lyricsTail = Regex("""\b(lyrics|colou?r\s+coded)\b.*?(?=\s-\s|$)""", i)
     /** Titles that many artists share: never read as a reversed artist name. */
@@ -249,9 +253,43 @@ object FileNameParser {
         return names
     }
 
+    /**
+     * Artist tags that name a website or a channel. Also drops the artist repeated at the start of the
+     * title ("Gazo - O.G" by Gazo). Safe to run more than once.
+     */
+    fun withoutChannelTags(tracks: List<Track>, catalog: Map<String, String> = emptyMap()): List<Track> {
+        val compact = catalog.entries.associate { it.key.replace(" ", "") to it.value }
+        return tracks.map { track ->
+            if (track.artist == UNKNOWN) return@map track
+            var artist = channel.replace(site.replace(track.artist, ""), "").trim()
+            var title = track.title
+            if (artist != track.artist) {
+                if (artist.equals("Various Artists", true)) artist = ""
+                artist = compact[artist.artistNameKey().replace(" ", "")]
+                    ?: artist.replace(Regex("""(?<=\p{Ll})(?=\p{Lu}\p{Ll})"""), " ")
+            }
+            if (artist.isEmpty()) {
+                val parts = title.split(" - ", limit = 2)
+                artist = if (parts.size == 2) parts[0].trim() else UNKNOWN
+                if (parts.size == 2) title = parts[1].trim()
+            }
+            val head = title.substringBefore(" - ", "")
+            // The channel was the uploader's, not the singer's: the title names a listed artist.
+            val named = catalog[head.artistNameKey()]
+            if (artist != track.artist && named != null && artist.artistNameKey() !in catalog) artist = named
+            if (head.isNotEmpty() && head.artistNameKey().replace(" ", "") == artist.artistNameKey().replace(" ", "")) {
+                title = title.substringAfter(" - ").trim().ifEmpty { title }
+            }
+            if (artist == track.artist && title == track.title) return@map track
+            val credits = if (artist == track.artist) track.credits
+            else if (artist == UNKNOWN) emptyList() else listOf(ArtistCredit(artist, ""))
+            track.copy(title = title, artist = artist, credits = credits)
+        }
+    }
+
     /** Library-wide pass, after apply(): what one file name cannot tell on its own. */
     fun organize(tracks: List<Track>, catalog: Map<String, String> = emptyMap()): List<Track> {
-        val known = withKnownArtists(withReversedFixed(tracks, catalog))
+        val known = withKnownArtists(withReversedFixed(withoutChannelTags(tracks, catalog), catalog))
         return withOneSpelling(withoutAlbumPrefix(withCatalogArtists(known, catalog)), catalog)
     }
 

@@ -143,4 +143,19 @@ class FileNameParserTest {
         assertEquals(listOf("Just Dance", "Poker Face", "Telephone"), found.map { it.title })
         assertEquals(listOf("Lady Gaga", "Lady Gaga", "Lady Gaga"), found.map { it.artist })
     }
+
+    @Test fun websitesAndChannelsAreNotArtists() {
+        fun tagged(artist: String, title: String = "Song") =
+            FileNameParser.withoutChannelTags(
+                listOf(track("x.mp3").copy(artist = artist, title = title)),
+                FileNameParser.catalog(sequenceOf("Maître Gims\t", "Gazo\t")),
+            ).single().let { it.artist to it.title }
+        assertEquals("Dadju" to "Song", tagged("Dadju - Www.Prozik.net"))
+        assertEquals("Maître Gims" to "Song", tagged("MaitreGimsVEVO"))
+        assertEquals("Himra" to "Banger", tagged("Himra officiel", "HIMRA - Banger"))
+        assertEquals("Gazo" to "O.G", tagged("mp3evo.com", "Gazo - O.G"))
+        assertEquals("Gazo" to "Rappel", tagged("Abel Regis Officiel", "GAZO - Rappel"))
+        assertEquals("Artiste inconnu" to "Song", tagged("Various Artists - Topic"))
+        assertEquals("Official HIGE DANdism" to "Song", tagged("Official HIGE DANdism"))
+    }
 }
