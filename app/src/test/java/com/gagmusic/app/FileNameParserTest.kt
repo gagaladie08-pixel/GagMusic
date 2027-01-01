@@ -86,4 +86,12 @@ class FileNameParserTest {
         assertEquals(true, FileNameParser.isVoiceNote("x.opus", "/s/WhatsApp/Media/WhatsApp Voice Notes/202624/x.opus"))
         assertEquals(false, FileNameParser.isVoiceNote("AUD-20260614-WA0000.mp3", "/s/Xender/audio/AUD-20260614-WA0000.mp3"))
     }
+
+    @Test fun versionsAreNeverErased() {
+        listOf(
+            "Song (Radio Edit)", "Song (Album Version)", "Song (Live from Paris)", "Song (Official Audio Sped Up)",
+            "Song (Instrumental officiel)", "Song (Clip officiel version longue)", "Song (Live Clip)", "Song (Clip officiel Remix)",
+        ).forEach { check("Art_-_$it.mp3", it, "Art") }
+        check("Art_-_Song_Live_Clip.mp3", "Song Live", "Art")
+    }
 }

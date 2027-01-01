@@ -21,7 +21,12 @@ object FileNameParser {
     private const val COPY = ".vm.au"
 
     private val i = RegexOption.IGNORE_CASE
-    private val version = Regex("""\b(live|remix|acoustic|version|edit|mix)\b""", i)
+    private val version = Regex(
+        """\b(live|remix|acoustic|acoustique|version|edit|mix|instrumental|sped|slowed|reverb|remaster(ed)?|karaoke|cover)\b""",
+        i,
+    )
+    private val versionGroup = Regex("""[(\[][^()\[\]]*[)\]]""")
+    private val liveClip = Regex("""\blive\s+clip\b""", i)
     private val trailingPromo = Regex(
         """\s*[-|–]\s*official\s+((music|lyrics?)\s+)?(video|audio|mv|visuali[sz]er)\s*$""",
         i,
@@ -33,14 +38,14 @@ object FileNameParser {
         i,
     )
     private val promo = Regex(
-        """\bofficial\s+((music|lyrics?)\s+)?(video|audio|song|mv|visuali[sz]er)\b|\b(music|lyrics?)\s+video\b|\blive\s+clip\b|\b(clip|son|audio)\s*(officiel(?:le)?|vid[ée]o)\b|\bvisuali[sz]er(?=[\s.]*$)""",
+        """\bofficial\s+((music|lyrics?)\s+)?(video|audio|song|mv|visuali[sz]er)\b|\b(music|lyrics?)\s+video\b|\b(clip|son|audio)\s*(officiel(?:le)?|vid[ée]o)\b|\bvisuali[sz]er(?=[\s.]*$)""",
         i,
     )
     private val doubleExt = Regex("""(?:\.(?:m4a|mp3|mp4|aac|opus|wav|flac|ogg|vm|au))+$""", i)
     private val leadingTrackNumber = Regex("""^\s*\d{1,2}\s*[.)_-]\s+""")
     private val dashChars = Regex("""[\u2010-\u2015\u2212]""")
     // Safe separator only: requires whitespace on at least one side (never splits "Ko-C", "Anne-Marie", "x-men").
-    private val artistTitleSep = Regex("""\s+-\s+|\s+-(?=\S{2,})|(?<=\S{2,})-\s+""")
+    private val artistTitleSep = Regex("""\s+-\s+|\s+-(?=\S{2,})|(?<=\S{2})-\s+""")
     // English contractions & common possessives ("This One's For You"), without breaking "Black M" or "Je m'appelle".
     private val apostrophe = Regex(
         """\b(it|that|what|who|there|here|let|she|he|one|someone|everyone|anyone|noone|everybody|somebody|don|can|won|isn|aren|wasn|weren|didn|doesn|haven|hasn|hadn|wouldn|couldn|shouldn|i|you|we|they|akon) (s|re|ve|ll|m|t)\b""",
@@ -179,9 +184,18 @@ object FileNameParser {
         name = bitrate.replace(name, " ")
         name = resolution.replace(name, " ")
         name = withoutPromoGroups(name)
+        // A bracket that names a version is kept word for word: the promo cleanup must not empty it.
+        val kept = ArrayList<String>()
+        name = versionGroup.replace(name) { m ->
+            if (!version.containsMatchIn(m.value)) return@replace m.value
+            kept += m.value
+            "\u0002${kept.size - 1}\u0002"
+        }
+        name = liveClip.replace(name, "Live")
         name = promo.replace(name, " ")
         name = trailingPromo.replace(name, "")
         name = nonLatinAfterLatin.replace(name, "")
+        kept.forEachIndexed { n, group -> name = name.replace("\u0002$n\u0002", group) }
         if ('_' in raw) {
             name = apostrophe.replace(name) { m -> "${m.groupValues[1]}'${m.groupValues[2]}" }
         }
