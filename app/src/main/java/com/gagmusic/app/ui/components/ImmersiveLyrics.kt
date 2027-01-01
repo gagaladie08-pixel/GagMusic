@@ -66,7 +66,7 @@ internal fun ImmersiveLyrics(title: String, artist: String, lines: List<LyricLin
         return
     }
     if (spec.id == "solara") {
-        SolaraScene(title, artist, lines, active, now, onReveal)
+        SolaraScene(artwork, title, artist, lines, active, now, duration, onReveal)
         return
     }
     if (spec.id == "chaos") {

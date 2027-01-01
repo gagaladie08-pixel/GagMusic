@@ -1,8 +1,12 @@
 package com.gagmusic.app.ui.components
 
+import android.graphics.*
+import android.graphics.Canvas as Board
+import android.graphics.drawable.BitmapDrawable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -11,212 +15,327 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.*
-import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.*
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.core.content.res.ResourcesCompat
+import coil.imageLoader
+import coil.request.ImageRequest
+import coil.request.SuccessResult
+import com.gagmusic.app.R
 import com.gagmusic.app.data.LyricLine
 import com.gagmusic.app.playback.AudioTap
 import com.gagmusic.app.ui.theme.LocalEffects
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.*
+import androidx.compose.ui.graphics.Color as Tone
 
-private val Night = Color(0xFF1A0A00)
-private val Terracotta = Color(0xFFC4622D)
-private val Orange = Color(0xFFFF6B35)
-private val Cream = Color(0xFFFFF3E0)
-private val Gold = Color(0xFFFFD700)
-private val DeepGold = Color(0xFF7A4A00)
+private const val CROSS_MS = 900L
+private const val COVER_SIDE = 512
 
-/** Background, plain word colour, strong word colour. */
-private data class Tone(val back: Color, val ink: Color, val strong: Color)
+/** Where the lens sits inside the magnifier picture, as fractions of its width and height. */
+private const val LENS_X = .499f
+private const val LENS_Y = .237f
 
-private val tones = listOf(
-    Tone(Night, Cream, Gold),
-    Tone(Terracotta, Cream, Night),
-    Tone(Cream, Night, Terracotta),
-    Tone(Orange, Night, Cream),
-)
+private class SolaraFaces(val bold: Typeface, val script: Typeface)
 
-/** The chorus always stays on the dark background so the gold necklace shines. */
-private fun toneAt(lines: List<LyricLine>, index: Int): Tone =
-    if (isChorus(lines, index)) tones[0] else tones[(index.coerceAtLeast(0) / 3) % tones.size]
-
-/** Short rows of words, as in kinetic typography; long lines get wider rows. */
-private fun rows(words: List<MatchResult>): List<List<MatchResult>> {
-    var limit = 8
-    while (true) {
-        val result = mutableListOf<MutableList<MatchResult>>()
-        words.forEach { word ->
-            val row = result.lastOrNull()
-            if (row != null && row.sumOf { it.value.length + 1 } + word.value.length <= limit) row.add(word)
-            else result.add(mutableListOf(word))
-        }
-        if (result.size <= 5 || limit >= 40) return result
-        limit += 3
-    }
-}
-
-private val fillers = setOf("the", "this", "that", "and", "but", "you", "your", "are", "with", "for", "what", "how",
-    "whoa", "yeah", "les", "des", "une", "est", "que", "qui", "pas", "sur", "dans", "pour", "avec", "mais", "moi", "toi")
-
-private fun bare(word: String) = word.lowercase().filter { it.isLetterOrDigit() }
-
-/** The word to celebrate: one from the title, else one repeated in the line, else the longest meaningful one. */
-internal fun star(words: List<MatchResult>, title: String): MatchResult {
-    val named = Regex("\\S+").findAll(title).map { bare(it.value) }.filter { it.length >= 3 && it !in fillers }.toSet()
-    val counts = words.groupingBy { bare(it.value) }.eachCount()
-    val useful = words.filter { bare(it.value).length >= 3 && bare(it.value) !in fillers }
-    return useful.firstOrNull { bare(it.value) in named }
-        ?: useful.filter { counts.getValue(bare(it.value)) > 1 }.maxByOrNull { it.value.length }
-        ?: useful.maxByOrNull { it.value.length }
-        ?: words.maxBy { it.value.length }
-}
-
-/** Solara: huge golden-hour words, a sun that swallows the screen between verses, a name necklace for the chorus. */
+/** Solara, « Un seul jour d'été » : the cover is the sun, and the sun writes the lyrics. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-internal fun SolaraScene(title: String, artist: String, lines: List<LyricLine>, active: Int, now: Long, onReveal: () -> Unit) {
+internal fun SolaraScene(artwork: String, title: String, artist: String, lines: List<LyricLine>, active: Int, now: Long,
+                         duration: Long, onReveal: () -> Unit) {
     DisposableEffect(Unit) { angelImmersive = true; onDispose { angelImmersive = false } }
     val effects = LocalEffects.current
-    val line = lines.getOrNull(active)
-    val chorus = isChorus(lines, active)
-    val tone = toneAt(lines, active)
-    var first = active.coerceAtLeast(0)
-    while (first > 0 && toneAt(lines, first - 1) == tone) first--
-    val before = if (first > 0) toneAt(lines, first - 1) else tones[0]
-    val arrival = if (effects) ((now - (lines.getOrNull(first)?.timeMs ?: 0L)) / 650f).coerceIn(0f, 1f) else 1f
-    val time = if (effects) now / 1000f else 0f
-    val energy = if (effects) AudioTap.energy else 0f
-    val measurer = rememberTextMeasurer()
-    val family = MaterialTheme.typography.titleLarge.fontFamily
-    Box(Modifier.fillMaxSize().testTag("immersive_lyrics").clickable(onClick = onReveal)) {
+    val context = LocalContext.current
+    val images by produceState<SolaraImages?>(null) { value = withContext(Dispatchers.Default) { solaraImages(context.resources) } }
+    val sun = solaraCover(artwork)
+    val faces = remember {
+        SolaraFaces(ResourcesCompat.getFont(context, R.font.righteous) ?: Typeface.DEFAULT_BOLD,
+            ResourcesCompat.getFont(context, R.font.pacifico) ?: Typeface.DEFAULT)
+    }
+    val plan = remember(lines, title) { solaraPlan(lines, title) }
+    var drag by remember(artwork) { mutableStateOf(Offset.Zero) }
+    val part = plan[plan.indexOfLast { now >= it.from }.coerceAtLeast(0)]
+    val free = part.kind == SolaraKind.SILENCE || part.kind == SolaraKind.INTRO
+    // The finger moves the sun, never the song; the sun goes home when the singing returns.
+    LaunchedEffect(free) { if (!free) drag = Offset.Zero }
+    val touch = if (!free) Modifier else Modifier.pointerInput(Unit) {
+        detectDragGestures { change, amount -> change.consume(); drag += amount }
+    }
+    Box(Modifier.fillMaxSize().background(Tone(0xFF1A0A00)).testTag("immersive_lyrics").clickable(onClick = onReveal).then(touch)) {
         Canvas(Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            // The next background rises like a sun.
-            drawRect(before.back)
-            val eased = 1f - (1f - arrival).pow(3)
-            val origin = Offset(w / 2, h * 1.05f)
-            val radius = hypot(w / 2, h * 1.05f) * eased
-            drawCircle(tone.back, radius, origin)
-            if (arrival < 1f) drawCircle(Gold.copy(alpha = 1f - arrival), radius, origin, style = Stroke(10.dp.toPx()))
-            // A real sun disc that climbs as the track goes on.
-            val journey = if (effects) (now.toFloat() / (lines.lastOrNull()?.timeMs ?: 1L).coerceAtLeast(1L)).coerceIn(0f, 1f) else .5f
-            val sun = Offset(w / 2, h * (1.02f - .2f * journey))
-            val disc = w * (.2f + .008f * sin(time * 1.6f) + .03f * energy)
-            val heart = if (tone.back == Orange) Cream else Gold
-            drawCircle(Brush.radialGradient(listOf(heart.copy(alpha = .4f), Color.Transparent), sun, disc * 2.2f), disc * 2.2f, sun)
-            repeat(16) { i ->
-                val angle = i * PI.toFloat() / 8 + time * .12f
-                val ray = Offset(cos(angle), sin(angle))
-                drawLine(heart.copy(alpha = .55f), sun + ray * (disc * 1.15f), sun + ray * (disc * (1.4f + .25f * energy)),
-                    4.dp.toPx(), StrokeCap.Round)
-            }
-            drawCircle(Brush.verticalGradient(listOf(heart, Orange), sun.y - disc, sun.y + disc), disc, sun)
-
-            val words = line?.text?.let { Regex("\\S+").findAll(it).toList() }.orEmpty()
-            if (line == null || words.isEmpty()) return@Canvas
-            val next = lines.getOrNull(active + 1)?.timeMs ?: line.endMs ?: (line.timeMs + 4_000L)
-            val span = ((next - line.timeMs) * .7f).coerceIn(300f, 4_000f)
-            fun appeared(word: MatchResult): Float {
-                if (!effects) return 1f
-                val real = line.words.firstOrNull { word.range.first < it.endChar && word.range.last >= it.startChar }
-                val start = real?.startMs ?: (line.timeMs + (span * word.range.first / line.text.length).toLong())
-                return ((now - start) / 260f).coerceIn(0f, 1f)
-            }
-            val strong = star(words, title)
-
-            fun style(px: Float, color: Color) = TextStyle(fontFamily = family, fontSize = (px / density / fontScale).sp, color = color)
-            /** A size at which the text is exactly this wide, within the height limit. */
-            fun fit(text: String, width: Float, tallest: Float): Float {
-                val measured = measurer.measure(text, style(100f, tone.ink), maxLines = 1, softWrap = false).size.width
-                return (100f * width / measured.coerceAtLeast(1)).coerceAtMost(tallest)
-            }
-
-            if (chorus) {
-                // Heat wave: the star word in liquid gold, rippling like a mirage above its reflection.
-                val text = strong.value.trim(',', '.', '!', '?').uppercase()
-                val drift = (time * .45f) % 2f
-                val gold = Brush.linearGradient(listOf(DeepGold, Gold, Cream, Gold, DeepGold),
-                    Offset(w * (drift - .5f), 0f), Offset(w * (drift + .2f), h * .2f), TileMode.Mirror)
-                val look = measurer.measure(text, style(fit(text, w * .92f, h * .26f), Gold), maxLines = 1, softWrap = false)
-                val tall = look.size.height.toFloat()
-                val rise = (1f - appeared(strong)).pow(3)
-                val left = (w - look.size.width) / 2
-                val top = h * .46f - tall / 2 + rise * h * .2f
-                val rest = words.filter { it !== strong }.joinToString(" ") { it.value }
-                if (rest.isNotEmpty()) {
-                    val small = measurer.measure(rest, style(w * .075f, Cream).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
-                        constraints = androidx.compose.ui.unit.Constraints.fixedWidth((w * .86f).toInt()))
-                    drawText(small, topLeft = Offset(w * .07f, h * .46f - tall / 2 - small.size.height - h * .02f))
-                }
-                // The word is cut into thin bands, each shifted along a travelling wave.
-                fun ripple(strength: Float, alpha: Float) {
-                    val bands = 36
-                    val band = tall / bands
-                    repeat(bands) { i ->
-                        val shift = if (effects) sin(time * 4f + i * .38f) * strength else 0f
-                        clipRect(0f, top + i * band, w, top + (i + 1) * band + 1f) {
-                            drawText(look, brush = gold, topLeft = Offset(left + shift, top), alpha = alpha)
-                        }
-                    }
-                }
-                val heave = w * (.008f + .018f * energy)
-                ripple(heave, 1f)
-                scale(1f, -.8f, Offset(w / 2, top + tall * .94f)) { ripple(heave * 2.5f, .22f) }
-            } else if (words.size <= 6 && active % 3 == 2) {
-                // One word at a time, bursting past the edges before it settles.
-                val word = words.lastOrNull { appeared(it) > 0f } ?: words.first()
-                val t = appeared(word)
-                val text = word.value.uppercase()
-                val look = measurer.measure(text, style(fit(text, w * .94f, h * .3f), if (word === strong) tone.strong else tone.ink),
-                    maxLines = 1, softWrap = false)
-                val zoom = 1f + 1.2f * (1f - t).pow(3)
-                scale(zoom, zoom, Offset(w / 2, h * .46f)) {
-                    drawText(look, topLeft = Offset((w - look.size.width) / 2, h * .46f - look.size.height / 2))
-                }
-            } else {
-                val flush = active % 3 == 1
-                val lined = rows(words)
-                val texts = lined.map { row -> row.joinToString(" ") { it.value }.uppercase() }
-                val sizes = texts.map { fit(it, w * .88f, if (flush) h * .2f else h * .15f) }
-                val shrink = (h * .6f / sizes.sumOf { (it * 1.2f).toDouble() }.toFloat()).coerceAtMost(1f)
-                // Centre what is already visible, so the block glides up as words arrive.
-                val shown = lined.indices.sumOf { (sizes[it] * shrink * 1.2f * appeared(lined[it].first())).toDouble() }.toFloat()
-                var y = h * .45f - shown / 2
-                lined.forEachIndexed { index, row ->
-                    val px = sizes[index] * shrink
-                    val t = appeared(row.first())
-                    val left = 1f - (1f - (1f - t).pow(3))
-                    val coloured = buildAnnotatedString {
-                        row.forEachIndexed { i, word ->
-                            if (i > 0) append(" ")
-                            val color = if (word === strong) tone.strong else tone.ink
-                            withStyle(SpanStyle(color = color.copy(alpha = appeared(word)))) { append(word.value.uppercase()) }
-                        }
-                    }
-                    val look = measurer.measure(coloured, style(px, tone.ink), maxLines = 1, softWrap = false)
-                    val x = if (flush) w * .06f else (w - look.size.width) / 2
-                    val centre = Offset(w / 2, y + look.size.height / 2)
-                    // First row bursts in huge, the others glide in from alternating sides.
-                    val zoom = if (index == 0) 1f + left * 2.2f else 1f
-                    val slide = if (index == 0) 0f else left * w * (if (index % 2 == 0) -1f else 1f)
-                    if (t > 0f) translate(left = slide) {
-                        scale(zoom, zoom, centre) { drawText(look, topLeft = Offset(x, y)) }
-                    }
-                    y += px * 1.2f
-                }
+            val energy = if (effects) AudioTap.energy else 0f
+            val art = images ?: return@Canvas
+            val cover = sun ?: return@Canvas
+            drawIntoCanvas { drawing ->
+                val stage = SolaraStage(drawing.nativeCanvas, art, cover, faces, plan, lines, duration, effects, energy,
+                    PointF(drag.x, drag.y))
+                stage.play(active, now)
             }
         }
         Column(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp, start = 16.dp, end = 16.dp)
-            .background(Night.copy(alpha = .85f), RoundedCornerShape(50)).padding(horizontal = 22.dp, vertical = 6.dp),
+            .background(Tone(0xD91A0A00), RoundedCornerShape(50)).padding(horizontal = 22.dp, vertical = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = Cream, maxLines = 1,
+            Text(title, style = MaterialTheme.typography.titleMedium, color = Tone(0xFFFFF3E0), maxLines = 1,
                 modifier = Modifier.titleMarquee().testTag("immersive_title"))
-            Text(artist, style = MaterialTheme.typography.bodySmall, color = Gold, maxLines = 1)
+            Text(artist, style = MaterialTheme.typography.bodySmall, color = Tone(0xFFFFD700), maxLines = 1)
         }
+    }
+}
+
+@Composable
+private fun solaraCover(artwork: String): SolaraSun? {
+    val context = LocalContext.current
+    val sun by produceState<SolaraSun?>(null, artwork) {
+        val request = ImageRequest.Builder(context).data(artwork).size(COVER_SIDE).allowHardware(false).build()
+        val drawable = if (artwork.isEmpty()) null else (context.imageLoader.execute(request) as? SuccessResult)?.drawable
+        value = withContext(Dispatchers.Default) { solaraSun((drawable as? BitmapDrawable)?.bitmap) }
+    }
+    return sun
+}
+
+/** Everything drawn on one frame. [u] is one 360th of the screen width. */
+private class SolaraStage(
+    val canvas: Board, val art: SolaraImages, val sun: SolaraSun, val faces: SolaraFaces,
+    val plan: List<SolaraPart>, val lines: List<LyricLine>, val duration: Long, val effects: Boolean,
+    val energy: Float, val drag: PointF,
+) {
+    val w = canvas.width.toFloat()
+    val h = canvas.height.toFloat()
+    val u = w / 360f
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val cover = max(w / 810f, h / 1440f)
+
+    private fun reset(alpha: Float = 1f): Paint = paint.apply {
+        shader = null; xfermode = null; style = Paint.Style.FILL; clearShadowLayer(); textAlign = Paint.Align.LEFT
+        color = Color.WHITE; this.alpha = (alpha.coerceIn(0f, 1f) * 255).toInt()
+    }
+
+    /** Screen height of a point given as a fraction of a background picture. */
+    private fun level(fraction: Float) = (h - 1440f * cover) / 2f + 1440f * cover * fraction
+
+    private fun back(image: Bitmap, alpha: Float = 1f) {
+        val left = (w - 810f * cover) / 2f
+        canvas.drawBitmap(image, null, RectF(left, level(0f), left + 810f * cover, level(1f)), reset(alpha))
+    }
+
+    private fun lengthOf(part: SolaraPart): Long {
+        val end = if (part.to != Long.MAX_VALUE) part.to else max(duration, part.from + 12_000L)
+        return (end - part.from).coerceAtLeast(1L)
+    }
+
+    private fun progress(part: SolaraPart, now: Long) =
+        if (effects) ((now - part.from).toFloat() / lengthOf(part)).coerceIn(0f, 1f) else .5f
+
+    /** The sun's journey across the day. */
+    private fun home(part: SolaraPart, p: Float): PointF = when (part.kind) {
+        SolaraKind.INTRO -> PointF(w / 2, level(.62f) - venomEase(p * 1.25f) * h * .25f)
+        SolaraKind.VERSE1 -> PointF(w * (.22f + .2f * p), h * .2f)
+        SolaraKind.PRE1 -> PointF(w * (.75f - .25f * p), h * .18f)
+        SolaraKind.CHORUS1 -> PointF(w / 2, h * (.24f - .04f * p))
+        SolaraKind.VERSE2 -> PointF(w * (.5f + .25f * p), h * .21f)
+        SolaraKind.PRE2 -> PointF(w * (.75f - .25f * p), h * .22f)
+        SolaraKind.CHORUS2 -> PointF(w / 2, h * (.28f + .06f * p))
+        SolaraKind.BRIDGE -> PointF(w / 2, h * .3f)
+        SolaraKind.VERSE3 -> PointF(w * (.3f + .2f * p), h * .24f)
+        SolaraKind.CHORUS3 -> PointF(w / 2, h * .31f)
+        SolaraKind.SILENCE -> PointF(w * (.5f + .18f * sin(p * 2f * PI.toFloat())), h * .34f)
+        SolaraKind.OUTRO -> PointF(w / 2, h * .36f + venomEase(p) * (level(.5625f) - h * .36f + w * .25f))
+    }
+
+    private fun radius(kind: SolaraKind) = w * when (kind) {
+        SolaraKind.CHORUS3 -> .43f
+        SolaraKind.INTRO, SolaraKind.SILENCE, SolaraKind.OUTRO, SolaraKind.BRIDGE -> .24f
+        SolaraKind.CHORUS1, SolaraKind.CHORUS2 -> .22f
+        else -> .15f
+    }
+
+    private fun spot(index: Int, now: Long): PointF {
+        val part = plan[index]
+        val target = home(part, progress(part, now))
+        if (!effects || index == 0) return PointF(target.x + drag.x, target.y + drag.y)
+        val before = home(plan[index - 1], 1f)
+        val t = venomEase((now - part.from) / CROSS_MS.toFloat())
+        return PointF(before.x + (target.x - before.x) * t + drag.x, before.y + (target.y - before.y) * t + drag.y)
+    }
+
+    private fun drawSun(at: PointF, r: Float, now: Long, alpha: Float = 1f) {
+        val beat = if (effects) 1f + .06f * energy + .012f * sin(now / 600f) else 1f
+        val size = r * beat
+        reset().shader = RadialGradient(at.x, at.y, size * 2.1f, intArrayOf(0xB0FFD070.toInt(), 0x40FF8A30, 0),
+            floatArrayOf(.3f, .6f, 1f), Shader.TileMode.CLAMP)
+        paint.alpha = (alpha * 255).toInt()
+        canvas.drawCircle(at.x, at.y, size * 2.1f, paint)
+        canvas.drawBitmap(sun.disc, null, RectF(at.x - size, at.y - size, at.x + size, at.y + size), reset(alpha))
+    }
+
+    fun play(active: Int, now: Long) {
+        val index = plan.indexOfLast { now >= it.from }.coerceAtLeast(0)
+        val part = plan[index]
+        val t = (now - part.from) / CROSS_MS.toFloat()
+        if (!effects || index == 0 || t >= 1f) return scene(index, active, now)
+        val then = part.from - 1L
+        val spoken = lines.indexOfLast { it.timeMs <= then }
+        solaraCross(canvas, solaraPassage(plan[index - 1].kind, part.kind), t.coerceAtLeast(0f), spot(index, now), art.wave,
+            { scene(index - 1, spoken, then) }, { scene(index, active, now) })
+    }
+
+    private fun scene(index: Int, active: Int, now: Long) {
+        val part = plan[index]
+        val at = spot(index, now)
+        when (part.kind) {
+            SolaraKind.INTRO -> seaside(at, part.kind, now)
+            SolaraKind.OUTRO -> outro(at, part, now)
+            SolaraKind.VERSE1, SolaraKind.PRE1 -> ground(art.sand, at, part.kind, now)
+            SolaraKind.VERSE2, SolaraKind.PRE2, SolaraKind.VERSE3 -> ground(art.terrace, at, part.kind, now)
+            SolaraKind.CHORUS1 -> { back(art.noon); drawSun(at, radius(part.kind), now) }
+            SolaraKind.CHORUS2 -> { back(art.palms); drawSun(at, radius(part.kind), now) }
+            SolaraKind.CHORUS3 -> finale(at, now)
+            SolaraKind.BRIDGE -> eclipse(at, progress(part, now), now)
+            SolaraKind.SILENCE -> silence(at, part, now)
+        }
+        val line = lines.getOrNull(active)
+        if (line != null && active in part.lines) write(part, line, active, now, at)
+    }
+
+    private fun ground(image: Bitmap, at: PointF, kind: SolaraKind, now: Long) {
+        back(image)
+        drawSun(at, radius(kind), now)
+    }
+
+    /** Dawn and dusk: the sun only exists above the sea, its reflection below. */
+    private fun seaside(at: PointF, kind: SolaraKind, now: Long) {
+        back(art.dusk)
+        val horizon = level(.5625f)
+        val r = radius(kind)
+        canvas.save(); canvas.clipRect(0f, 0f, w, horizon); drawSun(at, r, now); canvas.restore()
+        val high = (horizon - at.y).coerceAtLeast(-r)
+        val strip = r / 7f
+        repeat(14) { i ->
+            val top = horizon + i * strip
+            val shift = if (effects) sin(now / 260f + i) * (2f + i) * u else 0f
+            canvas.save()
+            canvas.clipRect(0f, top, w, top + strip * .65f)
+            val mirrored = horizon + high * .7f
+            canvas.drawBitmap(sun.disc, null, RectF(at.x - r + shift, mirrored - r, at.x + r + shift, mirrored + r), reset(.42f - i * .025f))
+            canvas.restore()
+        }
+    }
+
+    private fun outro(at: PointF, part: SolaraPart, now: Long) {
+        seaside(at, part.kind, now)
+        // The green ray, just as the sun goes under.
+        val p = progress(part, now)
+        val flash = if (effects) (1f - abs(p - .88f) / .07f).coerceIn(0f, 1f) else 0f
+        if (flash <= 0f) return
+        val y = level(.5625f)
+        reset(flash).shader = RadialGradient(w / 2, y, w * .5f, 0xFF60FF90.toInt(), 0x0060FF90, Shader.TileMode.CLAMP)
+        canvas.drawOval(w * .05f, y - 24f * u, w * .95f, y + 6f * u, paint)
+    }
+
+    private fun eclipse(at: PointF, p: Float, now: Long) {
+        canvas.drawColor(0xFF07030A.toInt())
+        val r = radius(SolaraKind.BRIDGE)
+        val swell = r * (1.75f + .25f * energy)
+        reset().shader = RadialGradient(at.x, at.y, swell, intArrayOf(0, 0xFFFFF0C0.toInt(), 0x60FF8020, 0),
+            floatArrayOf(.52f, .58f, .75f, 1f), Shader.TileMode.CLAMP)
+        canvas.drawCircle(at.x, at.y, swell, paint)
+        drawSun(at, r, now, .9f)
+        // The moon covers the cover, then lets a crescent of it come back.
+        val moon = abs(p - .5f) * 2f
+        reset().color = 0xFF07030A.toInt()
+        canvas.drawCircle(at.x + r * 1.1f * moon * moon, at.y - r * .35f * moon * moon, r * .93f, paint)
+    }
+
+    private fun finale(at: PointF, now: Long) {
+        back(art.palms)
+        val r = radius(SolaraKind.CHORUS3)
+        drawSun(at, r, now)
+        val pen = SolaraPen(canvas, paint, now / 1000f, u)
+        pen.chain(-10f * u, at.y - r * .9f, w + 10f * u, at.y - r * .9f, 1f, r * 1.95f)
+    }
+
+    /** Heat trembles; in a loud solo, glitter redraws the cover. */
+    private fun silence(at: PointF, part: SolaraPart, now: Long) {
+        back(art.noon)
+        val r = radius(part.kind)
+        val solo = if (effects) ((energy - .12f) / .1f).coerceIn(0f, 1f) else 0f
+        drawSun(at, r, now, 1f - solo * .7f)
+        if (effects) repeat(18) { i ->
+            val y = level(.578f) + i * 7f * u
+            reset(.18f - i * .008f)
+            canvas.drawRect(w * .1f + sin(now / 210f + i * 1.7f) * 24f * u, y, w * .9f + sin(now / 260f + i) * 24f * u, y + 2f * u, paint)
+        }
+        if (solo <= 0f) return
+        val drawn = (progress(part, now) * 2.5f).coerceAtMost(1f)
+        val big = r * 1.7f
+        sun.grains.take((sun.grains.size * drawn).toInt()).forEachIndexed { i, grain ->
+            reset(solo * (.65f + .35f * sin(now / 120f + i))).color = grain.color
+            paint.alpha = (solo * 235).toInt()
+            canvas.drawCircle(at.x + grain.x * big, at.y + grain.y * big, (2.4f + sin(now / 150f + i * 2.1f)) * u, paint)
+        }
+    }
+
+    private fun words(line: LyricLine, index: Int, now: Long, script: Boolean, centre: Float): List<SolaraWord> {
+        val until = lines.getOrNull(index + 1)?.timeMs ?: line.endMs ?: (line.timeMs + 4_000L)
+        reset().typeface = if (script) faces.script else faces.bold
+        return solaraLayout(line, now, until, effects, paint, w * .9f, centre, (if (script) 44f else 48f) * u)
+            .map { SolaraWord(it.text, it.x + w * .05f, it.y, it.size, it.width, it.born) }
+    }
+
+    private fun write(part: SolaraPart, line: LyricLine, active: Int, now: Long, at: PointF) {
+        val script = part.kind == SolaraKind.CHORUS2
+        val centre = h * when (part.kind) {
+            SolaraKind.VERSE3 -> .77f
+            SolaraKind.CHORUS3 -> .7f
+            SolaraKind.VERSE1, SolaraKind.PRE1, SolaraKind.VERSE2, SolaraKind.PRE2 -> .52f
+            else -> .66f
+        }
+        val words = words(line, active, now, script, centre)
+        val pen = SolaraPen(canvas, paint, now / 1000f, u)
+        reset().typeface = if (script) faces.script else faces.bold
+        when (part.kind) {
+            SolaraKind.VERSE1 -> pen.sand(words)
+            SolaraKind.PRE1 -> { pen.burn(words); loupe(words, at, false) }
+            SolaraKind.CHORUS1, SolaraKind.CHORUS3, SolaraKind.OUTRO -> pen.mirage(words, effects)
+            SolaraKind.VERSE2 -> { steam(part, active, now, pen, centre); pen.water(words) }
+            SolaraKind.PRE2 -> { pen.thread(words); loupe(words, at, true) }
+            SolaraKind.CHORUS2 -> pen.necklace(words, w)
+            SolaraKind.BRIDGE -> pen.corona(words)
+            SolaraKind.VERSE3 -> pen.flight(words, effects)
+            SolaraKind.INTRO, SolaraKind.SILENCE -> Unit
+        }
+    }
+
+    /** The previous water line evaporates while the new one lands. */
+    private fun steam(part: SolaraPart, active: Int, now: Long, pen: SolaraPen, centre: Float) {
+        if (!effects || active - 1 !in part.lines) return
+        val gone = (now - lines[active].timeMs) / 900f
+        if (gone >= 1f) return
+        pen.water(words(lines[active - 1], active - 1, now, false, centre - h * .14f), gone.coerceAtLeast(0f))
+    }
+
+    /** The magnifier follows the word being sung; for the second pre-chorus it drips a gold thread. */
+    private fun loupe(words: List<SolaraWord>, at: PointF, golden: Boolean) {
+        val word = words.lastOrNull { it.born > 0f } ?: words.firstOrNull() ?: return
+        val x = word.x + word.width * (if (effects) word.born else .5f)
+        val y = word.y - word.size * .35f
+        if (golden) {
+            val thread = Path().apply { moveTo(at.x, at.y); quadTo((at.x + x) / 2 + 40f * u, (at.y + y) / 2, x, y) }
+            reset().apply { style = Paint.Style.STROKE; strokeWidth = 2.5f * u; color = 0xFFFFD45A.toInt(); setShadowLayer(8f * u, 0f, 0f, 0xFFFFA020.toInt()) }
+            canvas.drawPath(thread, paint)
+        }
+        val wide = w * .34f
+        val tall = wide * art.loupe.height / art.loupe.width
+        canvas.save()
+        canvas.rotate(-34f, x, y)
+        val left = x - wide * LENS_X
+        val top = y - tall * LENS_Y
+        canvas.drawBitmap(art.loupe, null, RectF(left, top, left + wide, top + tall), reset(.96f))
+        canvas.restore()
     }
 }
