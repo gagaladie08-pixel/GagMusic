@@ -125,4 +125,22 @@ class FileNameParserTest {
         assertEquals("BLACKPINK", found[2].artist)
         assertEquals("How You Like That", found[2].title)
     }
+
+    private val listed = FileNameParser.catalog(sequenceOf("Rihanna\t", "Rosé\t", "Lady Gaga\t", "Jisoo\t"))
+
+    private fun organized(vararg names: String) =
+        FileNameParser.organize(names.map { FileNameParser.apply(track(it).copy(id = it)) }, listed)
+
+    @Test fun listedArtistsHelpSmallGroups() {
+        assertEquals(listOf("Rihanna", "Rihanna"), organized("Woo_-_Rihanna.mp3", "Needed_Me_-_Rihanna.mp3").map { it.artist })
+        val rose = organized("ROSÉ__On_The_Ground.mp3").single()
+        assertEquals("Rosé" to "On The Ground", rose.artist to rose.title)
+        assertEquals("Artiste inconnu", organized("Jisoo__X_ZAYN.mp3").single().artist)
+    }
+
+    @Test fun albumHeadsAndSpellings() {
+        val found = organized("Lady_Gaga_-_The Fame - Just Dance.mp3", "Lady_GaGa_-_The Fame - Poker Face.mp3", "Lady_Gaga_-_The Fame - Telephone.mp3")
+        assertEquals(listOf("Just Dance", "Poker Face", "Telephone"), found.map { it.title })
+        assertEquals(listOf("Lady Gaga", "Lady Gaga", "Lady Gaga"), found.map { it.artist })
+    }
 }

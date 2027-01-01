@@ -31,6 +31,8 @@ object FileNameParser {
     private val copyNumbers = Regex("""(?:\s*\(\d{1,2}\))+\s*$""")
     /** "(Audio)", "(Audio / HD)", also once downloaded as "__Audio___HD_". */
     private val audioTag = Regex("""(?:__|\s*[(\[])\s*(?:official[ _])?audio(?:[ _/|]+h[dq])?\s*(?:[)\]]|_*$)""", i)
+    /** "Jisoo__X_ZAYN": what follows is another artist, not the title. */
+    private val joined = Regex("""^[x×&]\s""", i)
     private val colorCoded = Regex("""\bcolou?r\s+coded\b""", i)
     private val lyricsTail = Regex("""\b(lyrics|colou?r\s+coded)\b.*?(?=\s-\s|$)""", i)
     /** Titles that many artists share: never read as a reversed artist name. */
@@ -152,7 +154,7 @@ object FileNameParser {
      * left-hand side seen at most twice, is the artist. Only file names written with " - " qualify.
      * Safe to run more than once.
      */
-    fun withReversedFixed(tracks: List<Track>): List<Track> {
+    fun withReversedFixed(tracks: List<Track>, catalog: Map<String, String> = emptyMap()): List<Track> {
         val split = tracks.filter { it.artist != UNKNOWN && " - " in it.fileName.replace('_', ' ') }
         val uses = tracks.groupingBy { it.artist.substringBefore(", ").artistNameKey() }.eachCount()
         val swapped = split.groupBy { copyNumbers.replace(it.title, "").artistNameKey() }
@@ -162,6 +164,16 @@ object FileNameParser {
                     same.all { (uses[it.artist.substringBefore(", ").artistNameKey()] ?: 0) <= 2 }
             }
             .values.flatten().mapTo(HashSet()) { it.id }
+        // Fewer than three files: the bundled artist list decides, only when it knows the right-hand
+        // side and not the left-hand one, and the library shows the same right-hand side twice.
+        split.groupBy { copyNumbers.replace(it.title, "").artistNameKey() }
+            .filter { (key, same) ->
+                key !in commonTitles && key in catalog && same.size >= 2 && same.all {
+                    val left = it.artist.substringBefore(", ").artistNameKey()
+                    left !in catalog && (uses[left] ?: 0) <= 1
+                }
+            }
+            .values.flatten().forEach { swapped += it.id }
         return tracks.map { track ->
             if (track.id !in swapped) return@map track
             val artist = copyNumbers.replace(track.title, "")
@@ -170,6 +182,77 @@ object FileNameParser {
             val names = listOf(artist) + left.drop(1)
             track.copy(title = left.first(), artist = names.joinToString(", "), credits = names.map { ArtistCredit(it, "") })
         }
+    }
+
+    /**
+     * Unknown artists whose file name separates a listed artist from the rest ("ROSÉ__On_The_Ground"):
+     * the bundled list is only trusted where the downloader left such a break.
+     */
+    fun withCatalogArtists(tracks: List<Track>, catalog: Map<String, String>): List<Track> = tracks.map { track ->
+        if (track.artist != UNKNOWN || "__" !in track.fileName) return@map track
+        val head = track.fileName.substringBefore("__").replace('_', ' ').trim()
+        val artist = catalog[head.artistNameKey()] ?: return@map track
+        val title = track.title
+        // A nickname is not enough, and "Song__feat._X" starts with the song, not the artist.
+        if (!artist.equals(head, ignoreCase = true) || !title.startsWith(head, ignoreCase = true)) return@map track
+        val rest = title.substring(head.length).trim(' ', '-', '|', ':')
+        if (rest.none { it.isLetterOrDigit() } || featSplit.find(rest)?.range?.first == 0 || joined.containsMatchIn(rest)) return@map track
+        track.copy(title = rest, artist = artist, credits = track.credits.ifEmpty { listOf(ArtistCredit(artist, "")) })
+    }
+
+    /** "The Fame - Just Dance" on three or more titles of one artist: the shared head is an album. */
+    fun withoutAlbumPrefix(tracks: List<Track>): List<Track> {
+        val albums = tracks.filter { it.artist != UNKNOWN && " - " in it.title }
+            .groupBy { it.artist.artistNameKey() to it.title.substringBefore(" - ").artistNameKey() }
+            .values.filter { it.size >= 3 }.flatten().mapTo(HashSet()) { it.id }
+        return tracks.map { track ->
+            val rest = track.title.substringAfter(" - ").trim()
+            if (track.id !in albums || rest.none { it.isLetter() } || version.matches(rest)) track
+            else track.copy(title = rest)
+        }
+    }
+
+    /** "Lady Gaga" and "Lady GaGa" become one spelling: the listed one, else the most frequent. */
+    fun withOneSpelling(tracks: List<Track>, catalog: Map<String, String> = emptyMap()): List<Track> {
+        // Listed spelling first; then mixed case over "GAZO" or "gazo"; then the most frequent.
+        val best = tracks.flatMap { it.artist.split(", ") }.groupBy { it.artistNameKey() }
+            .mapValues { (key, seen) ->
+                catalog[key]?.takeIf { listed -> seen.any { it.equals(listed, ignoreCase = true) } }
+                    ?: seen.groupingBy { it }.eachCount().entries.maxWith(
+                        compareBy<Map.Entry<String, Int>> { capitals(it.key) }.thenBy { it.value },
+                    ).key
+            }
+        fun spelled(name: String) = best[name.artistNameKey()] ?: name
+        return tracks.map { track ->
+            if (track.artist == UNKNOWN) return@map track
+            val artist = track.artist.split(", ").joinToString(", ", transform = ::spelled)
+            if (artist == track.artist) track
+            else track.copy(artist = artist, credits = track.credits.map { ArtistCredit(spelled(it.name), it.mbid) })
+        }
+    }
+
+    private fun capitals(name: String): Int {
+        val words = name.split(' ').filter { word -> word.firstOrNull()?.isLetter() == true }
+        val mixed = name.any { it.isLowerCase() } && name.any { it.isUpperCase() }
+        val accents = name.count { it.code > 127 && it.isLetter() }
+        return (if (mixed) 100 else 0) + words.count { it.first().isUpperCase() } + accents
+    }
+
+    /** artists.tsv: name, TAB, other names separated by "|". */
+    fun catalog(lines: Sequence<String>): Map<String, String> {
+        val names = HashMap<String, String>()
+        lines.forEach { line ->
+            val name = line.substringBefore('\t')
+            (listOf(name) + line.substringAfter('\t', "").split('|')).filter { it.length >= 3 }
+                .forEach { names.putIfAbsent(it.artistNameKey(), name) }
+        }
+        return names
+    }
+
+    /** Library-wide pass, after apply(): what one file name cannot tell on its own. */
+    fun organize(tracks: List<Track>, catalog: Map<String, String> = emptyMap()): List<Track> {
+        val known = withKnownArtists(withReversedFixed(tracks, catalog))
+        return withOneSpelling(withoutAlbumPrefix(withCatalogArtists(known, catalog)), catalog)
     }
 
     /** Drops ".vm.au" copies without a duration or sitting next to their original file. */

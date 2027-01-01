@@ -25,6 +25,10 @@ import kotlinx.coroutines.withContext
 
 class MusicRepository(private val context: Context, private val scope: CoroutineScope) {
     private val database = GagDatabase(context)
+    private val artistCatalog by lazy {
+        runCatching { context.assets.open("artists.tsv").bufferedReader().useLines(FileNameParser::catalog) }
+            .getOrDefault(emptyMap())
+    }
     private val _library = MutableStateFlow(LibraryState())
     val library = _library.asStateFlow()
     private val _data = MutableStateFlow(LocalData())
@@ -100,9 +104,8 @@ class MusicRepository(private val context: Context, private val scope: Coroutine
         _library.value = _library.value.copy(tracks = decorate(_library.value.tracks))
     }
     private fun decorate(tracks: List<Track>): List<Track> {
-        var named = FileNameParser.withKnownArtists(
-            FileNameParser.withReversedFixed(
-                FileNameParser.withoutCopies(FileNameParser.withoutVoiceNotes(tracks)).map(FileNameParser::apply)))
+        var named = FileNameParser.organize(
+            FileNameParser.withoutCopies(FileNameParser.withoutVoiceNotes(tracks)).map(FileNameParser::apply), artistCatalog)
         // Only once favourites and playlists are loaded, so none of their files gets hidden.
         if (localDataReady.value) {
             val data = _data.value
