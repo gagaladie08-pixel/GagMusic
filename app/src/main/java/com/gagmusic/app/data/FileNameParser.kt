@@ -1,34 +1,148 @@
 package com.gagmusic.app.data
 
+import java.net.URLDecoder
+import java.nio.charset.StandardCharsets
+
 /**
- * Display names for downloads: "Artist_-_Title__Official_Audio_(256k)".
- * Files are never renamed. A tagged title (not the file name) only loses its promo mentions.
- * [apply] is safe to run more than once.
+ * GagMusic FileNameParser V1.2
+ * Fixes all issues raised in review of V1.1:
+ *  - No blind split on glued hyphens ("Ko-C", "Anne-Marie", "x-men", "AUD-2026...-WA..." stay intact).
+ *  - When artist is already known (artist != UNKNOWN), title is never truncated at an internal hyphen.
+ *  - Integrated voice-note / WhatsApp filtering (isVoiceNote / withoutVoiceNotes) + guard in apply().
+ *  - Protected band names (e.g. "Earth, Wind & Fire") are never split into separate artists.
+ *  - Restored "one's" (and similar possessives) in apostrophe regex while keeping "Black M" intact.
+ *  - Retains all V1.1 wins: double extensions, Official MV/Live Clip/parole, non-Latin cleanup,
+ *    spaced " x "/" × "/" & " collaboration splitting, "@" handle aliases, reversed gospel swap,
+ *    isUnsearchableId(), and primaryArtistSegment() (ft/feat guard).
  */
 object FileNameParser {
     private const val UNKNOWN = "Artiste inconnu"
-    private const val MARK = "\u0001" // "___" in a downloaded name, usually an "&" between artists
+    private const val MARK = "\u0001" // "___" in downloaded names
     private const val COPY = ".vm.au"
-    private val version = Regex("""\b(live|remix|acoustic|version|edit|mix)\b""", RegexOption.IGNORE_CASE)
-    private val trailingPromo = Regex(
-        """\s*[-|–]\s*official\s+((music|lyrics?)\s+)?(video|audio|visuali[sz]er)\s*$""", RegexOption.IGNORE_CASE)
-    private val i = RegexOption.IGNORE_CASE
-    private val bitrate = Regex("""\(\s*\d{2,3}\s*k(bps)?\s*\)""", i)
-    private val promoGroup = Regex("""[(\[][^()\[\]]*\b(official|lyrics?|visuali[sz]er|music video)\b[^()\[\]]*[)\]]""", i)
-    private val promo = Regex("""\bofficial\s+((music|lyrics?)\s+)?(video|audio|song|visuali[sz]er)\b|\b(music|lyrics?)\s+video\b""", i)
-    private val apostrophe = Regex("""(\p{L}) (s|re|ve|ll|m)\b|(n) (t)\b""", i)
-    private val guests = Regex("""\s*(,|$MARK|\b(ft|feat)\b\.?)\s*""", i)
 
-    /** Drops the ".vm.au" copies: those without a duration, or next to their original file. */
-    fun withoutCopies(tracks: List<Track>): List<Track> {
-        val names = tracks.mapTo(HashSet()) { it.fileName }
-        return tracks.filterNot { it.fileName.endsWith(COPY, true) && (it.pending || it.fileName.dropLast(COPY.length) in names) }
-    }
+    private val i = RegexOption.IGNORE_CASE
+    private val version = Regex("""\b(live|remix|acoustic|version|edit|mix)\b""", i)
+    private val trailingPromo = Regex(
+        """\s*[-|–]\s*official\s+((music|lyrics?)\s+)?(video|audio|mv|visuali[sz]er)\s*$""",
+        i,
+    )
+    private val bitrate = Regex("""\(\s*((m4a|mp3)\s*)?\d{2,3}\s*k(bps)?\s*\)""", i)
+    private val resolution = Regex("""\(\s*\d{3,4}p\s*\)([ _]+20\d{6}[ _]\d{6})?""", i)
+    private val promoGroup = Regex(
+        """[(\[][^()\[\]]*\b(official|clip\s*officiel|officiel(?:le)?|clip|lyrics?|paroles?|visuali[sz]er|music video|son officiel|audio officiel|mv|live clip)\b[^()\[\]]*[)\]]""",
+        i,
+    )
+    private val promo = Regex(
+        """\bofficial\s+((music|lyrics?)\s+)?(video|audio|song|mv|visuali[sz]er)\b|\b(music|lyrics?)\s+video\b|\blive\s+clip\b|\b(clip|son|audio)\s*(officiel(?:le)?|vid[ée]o)\b|\bvisuali[sz]er(?=[\s.]*$)""",
+        i,
+    )
+    private val doubleExt = Regex("""(?:\.(?:m4a|mp3|mp4|aac|opus|wav|flac|ogg|vm|au))+$""", i)
+    private val leadingTrackNumber = Regex("""^\s*\d{1,2}\s*[.)_-]\s+""")
+    private val dashChars = Regex("""[\u2010-\u2015\u2212]""")
+    // Safe separator only: requires whitespace on at least one side (never splits "Ko-C", "Anne-Marie", "x-men").
+    private val artistTitleSep = Regex("""\s+-\s+|\s+-(?=\S{2,})|(?<=\S{2,})-\s+""")
+    // English contractions & common possessives ("This One's For You"), without breaking "Black M" or "Je m'appelle".
+    private val apostrophe = Regex(
+        """\b(it|that|what|who|there|here|let|she|he|one|someone|everyone|anyone|noone|everybody|somebody|don|can|won|isn|aren|wasn|weren|didn|doesn|haven|hasn|hadn|wouldn|couldn|shouldn|i|you|we|they|akon) (s|re|ve|ll|m|t)\b""",
+        i,
+    )
+    // Spaced collaboration separators: " x ", " × ", " & " (keeps "Lil Nas X" intact).
+    private val guestsStrict = Regex("""\s*(?:,|$MARK|\b(?:ft|feat|featuring)\b\.?)\s*|\s+[x×&]\s+""", i)
+    private val percentEncoded = Regex("""%[0-9A-Fa-f]{2}""")
+    private val wrapperQuotes = Regex("""^['"«»]+|['"«»]+$""")
+    private val copyPrefix = Regex("""^(?:Dup\(\d+\)|Copie de\s+)""", i)
+    private val trailingCopyTag = Regex("""(?:-mc(?:\s*\(\d+\))?|-1|\(\d+\))\s*$""", i)
+    private val featSplit = Regex("""\b(?:ft|feat|featuring)\.?\b""", i)
+    private val pureId = Regex("""^(?:\d+|[a-f0-9]{16,})$""", i)
+    private val nonLatinAfterLatin = Regex("""(?<=[A-Za-z0-9])\s+[\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]+(?:\s+[\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]+)*""")
+    private val artistRolePrefix = Regex(
+        """^\s*(?:chantre|pasteur|proph[èe]te|évang[ée]liste|ap[ôo]tre|fr[èe]re|s[œo]e?ur|abb[ée]|bishop|apostle|dj|dr\.?)\b""",
+        i,
+    )
+
+    // Voice notes only: "AUD-...-WA..." files are often real songs received on WhatsApp.
+    private val voiceName = Regex("""PTT-\d{8}-WA\d+(-\d+)?\.opus""", i)
+    private val voiceFolder = Regex("""/WhatsApp( Business)? Voice Notes/""", i)
+    private val whatsappFileName = Regex("""^(AUD|PTT)-\d{8}-WA\d+""", i)
+
+    // Known YouTube handle aliases (lowercase key without "@") -> canonical artist display name.
+    private val handleAliases = mapOf(
+        "larvfleuze" to "La Rvfleuze",
+        "gazo" to "Gazo",
+        "ayanakamura" to "Aya Nakamura",
+    )
+
+    // Band names containing "," or "&" that must stay as a single artist.
+    private val protectedGroups = listOf(
+        "Earth, Wind & Fire",
+        "Crosby, Stills & Nash",
+        "Simon & Garfunkel",
+        "Hall & Oates",
+        "Brooks & Dunn",
+        "Kool & The Gang",
+        "Mumford & Sons",
+        "Macklemore & Ryan Lewis",
+    )
+
+    /** True for WhatsApp voice notes (PTT-...opus or the "WhatsApp Voice Notes" folder). */
+    fun isVoiceNote(fileName: String, path: String = ""): Boolean =
+        voiceName.matches(fileName) || voiceFolder.containsMatchIn(path)
+
+    fun withoutVoiceNotes(tracks: List<Track>): List<Track> = tracks.filterNot { isVoiceNote(it.fileName) }
 
     /**
-     * Hides a second file of the same song: same title and artist, durations within 2 s.
-     * The biggest file stays. A file in [keep] (favourite, playlist, queue) is never hidden.
+     * Last resort for unknown artists: the title starts with an artist the library already knows.
+     * The longest known name wins. Safe to run more than once.
      */
+    fun withKnownArtists(tracks: List<Track>): List<Track> {
+        val known = HashMap<String, String>()
+        tracks.filter { it.artist != UNKNOWN }.forEach { track ->
+            (track.credits.map { it.name } + track.artist).forEach { name ->
+                if (name.length >= 3) known.putIfAbsent(name.artistNameKey(), name)
+            }
+        }
+        return tracks.map { track ->
+            if (track.artist != UNKNOWN) return@map track
+            val title = track.title
+            val end = (title.length - 1 downTo 3).firstOrNull {
+                !title[it].isLetterOrDigit() && title.substring(0, it).trim().artistNameKey() in known
+            } ?: return@map track
+            val rest = title.substring(end).trim(' ', '-', '–', '—', '•', '|', '_', ':', '.', ',')
+            if (rest.none { it.isLetterOrDigit() }) return@map track
+            val artist = known.getValue(title.substring(0, end).trim().artistNameKey())
+            track.copy(title = rest, artist = artist, credits = track.credits.ifEmpty { listOf(ArtistCredit(artist, "")) })
+        }
+    }
+
+    /** True when the cleaned text is purely numeric (e.g. "19666", "1718920238697") or a hex hash. */
+    fun isUnsearchableId(value: String): Boolean {
+        val compact = value.replace(Regex("""\s+"""), "")
+        return compact.isEmpty() || pureId.matches(compact)
+    }
+
+    /** Returns only the substring BEFORE ft/feat/featuring so guests never hijack primary artist lookup. */
+    fun primaryArtistSegment(value: String): String {
+        val m = featSplit.find(value)
+        return if (m != null) value.substring(0, m.range.first).trim(' ', '-', '(') else value
+    }
+
+    /** Strips leading "@" and resolves known YouTube handle aliases. */
+    fun normalizeArtistName(raw: String): String {
+        val trimmed = raw.trim()
+        if (!trimmed.startsWith("@")) return trimmed
+        val bare = trimmed.removePrefix("@").trim()
+        return handleAliases[bare.lowercase()] ?: bare
+    }
+
+    /** Drops ".vm.au" copies without a duration or sitting next to their original file. */
+    fun withoutCopies(tracks: List<Track>): List<Track> {
+        val names = tracks.mapTo(HashSet()) { it.fileName }
+        return tracks.filterNot {
+            it.fileName.endsWith(COPY, true) && (it.pending || it.fileName.dropLast(COPY.length) in names)
+        }
+    }
+
+    /** Hides duplicate songs (same title+artist, durations within 2 s), keeping the largest file. */
     fun withoutDoubles(tracks: List<Track>, keep: Set<String>): List<Track> {
         val dropped = HashSet<String>()
         tracks.filter { it.durationMs > 0 }
@@ -44,38 +158,124 @@ object FileNameParser {
         return tracks.filterNot { it.id in dropped }
     }
 
-    /** Removes "(Official Video)" and the like, but keeps "(Official Remix)" or "(Live ...)". */
     private fun withoutPromoGroups(value: String) =
         value.replace(promoGroup) { if (version.containsMatchIn(it.value)) it.value else " " }
 
+    private fun decodePercent(value: String): String {
+        if (!percentEncoded.containsMatchIn(value)) return value
+        return runCatching {
+            URLDecoder.decode(value.replace("+", "%2B"), StandardCharsets.UTF_8.name())
+        }.getOrDefault(value)
+    }
+
+    private fun normalizeRaw(raw: String): String {
+        var name = decodePercent(raw).trim()
+        name = wrapperQuotes.replace(name, "")
+        name = copyPrefix.replace(name, "")
+        name = name.replace("___", " $MARK ").replace('_', ' ')
+        name = dashChars.replace(name, "-")
+        name = trailingCopyTag.replace(name, "")
+        name = doubleExt.replace(name, "")
+        name = bitrate.replace(name, " ")
+        name = resolution.replace(name, " ")
+        name = withoutPromoGroups(name)
+        name = promo.replace(name, " ")
+        name = trailingPromo.replace(name, "")
+        name = nonLatinAfterLatin.replace(name, "")
+        if ('_' in raw) {
+            name = apostrophe.replace(name) { m -> "${m.groupValues[1]}'${m.groupValues[2]}" }
+        }
+        return name
+    }
+
+    private fun splitArtistsSafely(rawLeft: String): List<String> {
+        var working = rawLeft
+        val restored = LinkedHashMap<String, String>()
+        protectedGroups.forEachIndexed { idx, group ->
+            val rx = Regex(Regex.escape(group), i)
+            if (rx.containsMatchIn(working)) {
+                val token = "__GRP_${idx}__"
+                restored[token] = group
+                working = rx.replace(working, token)
+            }
+        }
+        return working.split(guestsStrict)
+            .map { part ->
+                var clean = part.replace(MARK, " ").replace(Regex("""\s+"""), " ").trim(' ', '-')
+                restored.forEach { (token, orig) -> clean = clean.replace(token, orig) }
+                normalizeArtistName(clean)
+            }
+            .filter { it.isNotEmpty() }
+    }
+
     private fun cleanTag(track: Track): Track {
-        val stripped = withoutPromoGroups(track.title.replace(bitrate, " ")).replace(trailingPromo, "")
-        if (stripped == track.title) return track
+        val stripped = withoutPromoGroups(
+            resolution.replace(bitrate.replace(track.title, " "), " "),
+        ).let { trailingPromo.replace(it, "") }
         val title = stripped.replace(Regex("""\s+"""), " ").trim()
-        return if (title.isEmpty()) track else track.copy(title = title)
+        return if (title.isEmpty() || title == track.title) track else track.copy(title = title)
     }
 
     fun apply(track: Track): Track {
-        if (track.title != track.fileName.substringBeforeLast('.')) return cleanTag(track)
-        var name = track.title.replace("___", " $MARK ").replace('_', ' ')
-        name = withoutPromoGroups(name.replace(bitrate, " ")).replace(promo, " ")
-        if ('_' in track.title) name = name.replace(apostrophe) { m ->
-            val g = m.groupValues
-            if (g[1].isNotEmpty()) "${g[1]}'${g[2]}" else "${g[3]}'${g[4]}"
+        // Never parse WhatsApp voice notes ("AUD-2026...-WA...") as an artist named "AUD".
+        if (whatsappFileName.containsMatchIn(track.fileName)) return track
+
+        val stem = track.fileName.substringBeforeLast('.')
+        val isFromFileName = track.title == stem
+        if (!isFromFileName && track.artist != UNKNOWN) return cleanTag(track)
+
+        val source = if (track.title.isNotBlank()) track.title else stem
+        val name = normalizeRaw(source)
+
+        fun tidy(value: String) =
+            value.replace(MARK, " ").replace(Regex("""\s+"""), " ").trim(' ', '-')
+
+        // When artist is already known, keep the full cleaned title without splitting internal hyphens (e.g. "x-men").
+        if (track.artist != UNKNOWN) {
+            val whole = tidy(doubleExt.replace(name, "")).ifBlank { return track }
+            return if (!isFromFileName) cleanTag(track) else track.copy(title = whole)
         }
+
         // Winx downloads are never named "Artist - Title".
-        if (track.artist == UNKNOWN && name.contains("winx", ignoreCase = true)) {
-            val whole = name.replace(MARK, " ").replace(Regex("""\s+"""), " ").trim(' ', '-')
-            return track.copy(title = whole, artist = "Winx Club",
-                credits = track.credits.ifEmpty { listOf(ArtistCredit("Winx Club", "")) })
+        if (name.contains("winx", ignoreCase = true)) {
+            val whole = tidy(name)
+            return track.copy(
+                title = whole,
+                artist = "Winx Club",
+                credits = track.credits.ifEmpty { listOf(ArtistCredit("Winx Club", "")) },
+            )
         }
-        val parts = name.split(" - ", limit = 2)
-        fun tidy(value: String) = value.replace(MARK, " ").replace(Regex("""\s+"""), " ").trim(' ', '-')
-        val title = tidy(parts.last()).ifBlank { return track }
-        if (track.artist != UNKNOWN || parts.size < 2) return track.copy(title = title)
-        val artists = parts[0].split(guests).map(::tidy).filter { it.isNotEmpty() }
+
+        // Split on explicit " - " first, then safe whitespace-bounded dash, then MARK ("___") if no dash.
+        val explicitParts = name.split(" - ", limit = 2)
+        val parts = when {
+            explicitParts.size == 2 -> explicitParts
+            artistTitleSep.containsMatchIn(name) -> name.split(artistTitleSep, limit = 2)
+            MARK in name -> name.split(MARK, limit = 2)
+            else -> listOf(name)
+        }
+
+        if (parts.size < 2) {
+            val title = tidy(doubleExt.replace(parts[0], "")).ifBlank { return track }
+            return track.copy(title = title)
+        }
+
+        var leftRaw = leadingTrackNumber.replace(parts[0], "").trim()
+        var rightRaw = doubleExt.replace(parts[1], "").trim()
+
+        // Swap reversed "Title - Artist" when the right side carries an explicit artist role prefix.
+        if (artistRolePrefix.containsMatchIn(tidy(rightRaw)) && !artistRolePrefix.containsMatchIn(tidy(leftRaw))) {
+            val tmp = leftRaw; leftRaw = rightRaw; rightRaw = tmp
+        }
+
+        val title = tidy(rightRaw).ifBlank { return track }
+        val artists = splitArtistsSafely(leftRaw)
         if (artists.isEmpty()) return track.copy(title = title)
-        return track.copy(title = title, artist = artists.joinToString(", "),
-            credits = track.credits.ifEmpty { artists.map { ArtistCredit(it, "") } })
+
+        return track.copy(
+            title = title,
+            artist = artists.joinToString(", "),
+            credits = track.credits.ifEmpty { artists.map { ArtistCredit(it, "") } },
+        )
     }
 }

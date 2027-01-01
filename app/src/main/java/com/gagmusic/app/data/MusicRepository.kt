@@ -100,7 +100,8 @@ class MusicRepository(private val context: Context, private val scope: Coroutine
         _library.value = _library.value.copy(tracks = decorate(_library.value.tracks))
     }
     private fun decorate(tracks: List<Track>): List<Track> {
-        var named = FileNameParser.withoutCopies(tracks).map(FileNameParser::apply)
+        var named = FileNameParser.withKnownArtists(
+            FileNameParser.withoutCopies(FileNameParser.withoutVoiceNotes(tracks)).map(FileNameParser::apply))
         // Only once favourites and playlists are loaded, so none of their files gets hidden.
         if (localDataReady.value) {
             val data = _data.value
@@ -162,7 +163,7 @@ class MusicRepository(private val context: Context, private val scope: Coroutine
     }
     private fun scan(): Pair<List<Track>, Map<String, String>> {
         val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-        val columns = arrayOf("_id", "title", "artist", "album", "album_id", if (Build.VERSION.SDK_INT >= 30) "album_artist" else "artist", "duration", "date_added", "year", "track", "_display_name", "_size", "mime_type", "date_modified")
+        val columns = arrayOf("_id", "title", "artist", "album", "album_id", if (Build.VERSION.SDK_INT >= 30) "album_artist" else "artist", "duration", "date_added", "year", "track", "_display_name", "_size", "mime_type", "date_modified", "_data")
         val result = ArrayList<Track>()
         val revisions = LinkedHashMap<String, String>()
         context.contentResolver.query(collection, columns, "is_music != 0", null, "date_added DESC, _id DESC")?.use { c ->
@@ -171,6 +172,7 @@ class MusicRepository(private val context: Context, private val scope: Coroutine
                 fun known(value: String, fallback: String) = if (value.isBlank() || value == "<unknown>") fallback else value
                 val duration = c.getLong(6)
                 if (duration in 1 until MIN_TRACK_DURATION_MS) continue
+                if (FileNameParser.isVoiceNote(text(10), text(14))) continue
                 val uri = ContentUris.withAppendedId(collection, c.getLong(0))
                 val id = uri.toString()
                 val revision = "${c.getLong(11)}:${c.getLong(13)}"

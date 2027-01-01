@@ -60,4 +60,30 @@ class FileNameParserTest {
         val files = listOf("a.mp3", "a.mp3.vm.au", "b.mp3.vm.au").map(::track)
         assertEquals(listOf("a.mp3", "b.mp3.vm.au"), FileNameParser.withoutCopies(files).map { it.fileName })
     }
+
+    @Test fun downloadLeftovers() {
+        check("1da_Banton_-_No_Wahala_(Official_Video).M4A.m4a", "No Wahala", "1da Banton")
+        check("La_Fouine_–_Automne__Visualizer_(128k).m4a", "Automne", "La Fouine")
+        check("AYANNE_-AROUKOUTOU_(Clip_Officiel).M4A.m4a", "AROUKOUTOU", "AYANNE")
+        check("Prince_de_la_ville_clip_officiel(M4A 128K).m4a", "Prince de la ville", "Artiste inconnu")
+        check("Là-bas.M4A.m4a", "Là-bas", "Artiste inconnu")
+        check("AD_MONTANA-ATTAQUE_[clipOfficiel](720p)_20250914_165708.mp3", "AD MONTANA-ATTAQUE", "Artiste inconnu")
+        check("Malakey_-_Seh__Son_Officiel_(480p).mp3", "Seh", "Malakey")
+        check("Clip_de_fin.mp3", "Clip de fin", "Artiste inconnu")
+    }
+
+    @Test fun knownArtistAtTheStart() {
+        val tracks = listOf("Himra_-_Intro.mp3", "himra-cadeau.mp3", "Himrane.mp3").map { track(it).copy(id = it) }
+            .map(FileNameParser::apply)
+        val found = FileNameParser.withKnownArtists(tracks)
+        assertEquals(listOf("Himra", "Himra", "Artiste inconnu"), found.map { it.artist })
+        assertEquals(listOf("Intro", "cadeau", "Himrane"), found.map { it.title })
+        assertEquals(found, FileNameParser.withKnownArtists(found))
+    }
+
+    @Test fun voiceNotes() {
+        assertEquals(true, FileNameParser.isVoiceNote("PTT-20260614-WA0001.opus"))
+        assertEquals(true, FileNameParser.isVoiceNote("x.opus", "/s/WhatsApp/Media/WhatsApp Voice Notes/202624/x.opus"))
+        assertEquals(false, FileNameParser.isVoiceNote("AUD-20260614-WA0000.mp3", "/s/Xender/audio/AUD-20260614-WA0000.mp3"))
+    }
 }
