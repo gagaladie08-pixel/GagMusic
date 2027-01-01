@@ -16,4 +16,4 @@ ailes froissées qui se déplient puis envol ; 2e couplet sans couleurs, gouttes
   goutte qui retourne l'écran dans le reflet ; verrière brisée dont les éclats deviennent des papillons ; spirale vers la couronne.
 
 ## Manque
-Aile complètement ouverte dans le style de aile-mi-depliee.
+Rien : aile-ouverte.webp a été ajoutée. Prochaine étape : accord sur les écritures et transitions, puis aperçus GIF avant de coder.
