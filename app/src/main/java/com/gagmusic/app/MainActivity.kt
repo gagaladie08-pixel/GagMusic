@@ -19,6 +19,7 @@ import com.gagmusic.app.ui.playerVisible
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import android.app.RecoverableSecurityException
+import com.gagmusic.app.clips.ClipSession
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -123,7 +124,9 @@ class MainActivity : ComponentActivity() {
             // track there is nothing to follow, so the app stays usable to pick one.
             val hasTrack by remember { vm.playback.map { it.currentId != null }.distinctUntilChanged() }
                 .collectAsStateWithLifecycle(initialValue = false)
-            val small = inPip.value || (inSmallScreen.value && hasTrack && PlayerPrefs(this).floatingLyrics)
+            // A clip has its own floating window, drawn by GagApp: the lyrics one stays out of its way.
+            val small = !ClipSession.inPictureInPicture &&
+                (inPip.value || (inSmallScreen.value && ClipSession.current == null && hasTrack && PlayerPrefs(this).floatingLyrics))
             if (small) FloatingPlayer(vm, showControls = !inPip.value)
             else com.gagmusic.app.ui.onboarding.OnboardingGate(vm, { audioPermission.launch(vm.repository.audioPermission()) }) { screens.SaveableStateProvider("app") { GagApp(vm, { audioPermission.launch(vm.repository.audioPermission()) }, ::requestNotifications,
                 { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }, ::requestDeletion,
@@ -138,7 +141,13 @@ class MainActivity : ComponentActivity() {
         super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
         inSmallScreen.value = isInMultiWindowMode
     }
+    override fun onStop() {
+        // A clip is for watching: it stops once nothing shows it.
+        if (!isChangingConfigurations) ClipSession.pause()
+        super.onStop()
+    }
     override fun onDestroy() {
+        if (isFinishing) ClipSession.close()
         unregisterReceiver(pipControls)
         super.onDestroy()
     }
@@ -160,11 +169,20 @@ class MainActivity : ComponentActivity() {
     private fun updatePip() { runCatching { setPictureInPictureParams(pipParams()) } }
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (Build.VERSION.SDK_INT < 31 && pipWanted()) runCatching { enterPictureInPictureMode(pipParams()) }
+        // Leaving the app while a clip plays keeps it in a small floating window.
+        if (Build.VERSION.SDK_INT >= 26 && ClipSession.playing) {
+            ClipSession.inPictureInPicture = true
+            val entered = runCatching {
+                enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build())
+            }.getOrDefault(false)
+            if (!entered) ClipSession.inPictureInPicture = false
+        } else if (Build.VERSION.SDK_INT < 31 && pipWanted()) runCatching { enterPictureInPictureMode(pipParams()) }
     }
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
-        inPip.value = isInPictureInPictureMode
+        val clip = ClipSession.inPictureInPicture
+        ClipSession.inPictureInPicture = clip && isInPictureInPictureMode
+        inPip.value = !clip && isInPictureInPictureMode
     }
     private fun handleInvite(intent: Intent?) {
         val code = com.gagmusic.app.data.PartyInvite.codeIn(intent?.dataString ?: return) ?: return

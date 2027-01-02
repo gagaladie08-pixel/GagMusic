@@ -50,7 +50,9 @@ android {
         // participation rule asks who is the main artist; same title and same main artist now
         // merge; and a mis-decoded title can be corrected in bulk.
         // 0.8.26 — home page: resume card, compact library line, configurable sections, room for DJ mixes.
-        versionCode = 42
+        // The name stays 0.8.26 (owner's choice) with the GagTube changes; only the code grows,
+        // so that the APK installs over the earlier builds.
+        versionCode = 48
         versionName = "0.8.26"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
