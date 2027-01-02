@@ -2,6 +2,9 @@ package com.gagmusic.app.ui.components
 
 import android.graphics.Bitmap
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.unit.IntOffset
@@ -44,10 +47,6 @@ internal fun smooth(from: Float, to: Float, t: Float): Float {
     return u * u * (3 - 2 * u)
 }
 
-/** The butterfly (silver, cover across both wings, cover mirrored on each wing) and the crown. */
-internal class ChaosSkins(val silver: ImageBitmap, val spread: ImageBitmap, val mirrored: ImageBitmap,
-                          val crown: ImageBitmap, val crownColor: ImageBitmap)
-
 private fun luminance(pixels: IntArray) = FloatArray(pixels.size) {
     val p = pixels[it]
     ((p shr 16 and 255) + (p shr 8 and 255) + (p and 255)) / 765f
@@ -76,20 +75,6 @@ private fun paint(chrome: Int, cover: Int, gain: Float, add: Float, shine: Float
         return (tinted * (1 - shine) + (chrome shr shift and 255) * shine).toInt().coerceIn(0, 255)
     }
     return (chrome and (0xFF shl 24)) or (channel(16) shl 16) or (channel(8) shl 8) or channel(0)
-}
-
-private fun butterfly(wing: Bitmap): Bitmap {
-    val wide = 480
-    val tall = wide * wing.height / wing.width
-    val left = Bitmap.createScaledBitmap(wing, wide, tall, true)
-    val out = Bitmap.createBitmap(wide * 2 - 32, tall, Bitmap.Config.ARGB_8888)
-    val canvas = android.graphics.Canvas(out)
-    canvas.drawBitmap(left, 0f, 0f, null)
-    canvas.save()
-    canvas.scale(-1f, 1f, out.width / 2f, 0f)
-    canvas.drawBitmap(left, 0f, 0f, null)
-    canvas.restore()
-    return out
 }
 
 private fun coloredWings(base: Bitmap, cover: Bitmap, mirrored: Boolean): Bitmap {
@@ -142,14 +127,75 @@ private fun coloredCrown(crown: Bitmap, cover: Bitmap): Bitmap {
     return Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888)
 }
 
+/** Three unfolding stages of one left wing (silver and covered), the body, a ready-made small butterfly and the crown. */
+internal class ChaosSkins(val silver: List<ImageBitmap>, val covered: ImageBitmap, val body: ImageBitmap,
+                          val mini: ImageBitmap, val crown: ImageBitmap, val crownColor: ImageBitmap,
+                          val crownShape: List<Offset>, val cover: Bitmap?)
+
 /** Heavy pixel work: call it off the main thread. Without a cover everything stays silver. */
-internal fun chaosSkins(cover: Bitmap?, wing: Bitmap, crown: Bitmap): ChaosSkins {
-    val silver = butterfly(wing)
-    val spread = cover?.let { coloredWings(silver, it, false) } ?: silver
-    val mirrored = cover?.let { coloredWings(silver, it, true) } ?: silver
+internal fun chaosSkins(cover: Bitmap?, wings: List<Bitmap>, body: Bitmap, crown: Bitmap): ChaosSkins {
+    val covered = cover?.let { coloredWings(wings[2], it, false) } ?: wings[2]
     val colored = cover?.let { coloredCrown(crown, it) } ?: crown
-    return ChaosSkins(silver.asImageBitmap(), spread.asImageBitmap(), mirrored.asImageBitmap(),
-        crown.asImageBitmap(), colored.asImageBitmap())
+    return ChaosSkins(wings.map { it.asImageBitmap() }, covered.asImageBitmap(), body.asImageBitmap(),
+        miniButterfly(wings[2], body), crown.asImageBitmap(), colored.asImageBitmap(), outline(crown), cover)
+}
+
+private fun miniButterfly(wing: Bitmap, body: Bitmap): ImageBitmap {
+    val image = ImageBitmap(96, 72)
+    CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(image), Size(96f, 72f)) {
+        butterfly(wing.asImageBitmap(), body.asImageBitmap(), Offset(48f, 36f), 46f, 1f)
+    }
+    return image
+}
+
+/**
+ * A butterfly whose wings turn and beat around the hinge on the thorax; the tips rise when they close.
+ * [width] is the width of one wing.
+ */
+internal fun DrawScope.butterfly(wing: ImageBitmap, body: ImageBitmap, at: Offset, width: Float, flap: Float,
+                                 alpha: Float = 1f) {
+    val tall = width * wing.height / wing.width
+    val bodyWidth = width * .6f
+    val bodyHeight = bodyWidth * body.height / body.width
+    val hinge = at.y - tall * .09f
+    val open = flap.coerceIn(.25f, 1f)
+    for (side in listOf(1f, -1f)) withTransform({
+        translate(at.x - side * bodyWidth * .08f, hinge)
+        scale(side, 1f, Offset.Zero)
+        transform(Matrix().apply {
+            values[Matrix.ScaleX] = open
+            values[Matrix.SkewY] = (1f - open) * .45f
+        })
+        rotate(-9f, Offset.Zero)
+    }) { piece(wing, -width * .97f, -tall * .41f, width, alpha, tall) }
+    piece(body, at.x - bodyWidth / 2, hinge - bodyHeight * .43f, bodyWidth, alpha, bodyHeight)
+}
+
+/** Points along the crown's edge (two thirds) and inside it, in fractions of its width and height. */
+private fun outline(crown: Bitmap): List<Offset> {
+    val w = 140
+    val h = (w * crown.height / crown.width).coerceAtLeast(1)
+    val small = Bitmap.createScaledBitmap(crown, w, h, true)
+    fun solid(x: Int, y: Int) = x in 0 until w && y in 0 until h && small.getPixel(x, y) ushr 24 > 80
+    val edge = ArrayList<Offset>()
+    val inside = ArrayList<Offset>()
+    for (y in 0 until h) for (x in 0 until w) if (solid(x, y)) {
+        val border = !solid(x - 3, y) || !solid(x + 3, y) || !solid(x, y - 3) || !solid(x, y + 3)
+        (if (border) edge else inside).add(Offset(x / w.toFloat(), y / h.toFloat()))
+    }
+    // Farthest-point sampling spreads the butterflies evenly over the shape.
+    fun spread(from: List<Offset>, count: Int): List<Offset> {
+        if (from.size <= count) return from
+        val far = FloatArray(from.size) { Float.MAX_VALUE }
+        var next = 0
+        return List(count) {
+            val p = from[next]
+            for (i in from.indices) far[i] = min(far[i], (from[i] - p).getDistanceSquared())
+            next = far.indices.maxByOrNull { far[it] } ?: 0
+            p
+        }
+    }
+    return spread(edge, 110) + spread(inside, 50)
 }
 
 internal fun DrawScope.piece(image: ImageBitmap, x: Float, y: Float, width: Float, alpha: Float = 1f,
