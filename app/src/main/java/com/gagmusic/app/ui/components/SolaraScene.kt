@@ -37,9 +37,16 @@ import androidx.compose.ui.graphics.Color as Tone
 private const val CROSS_MS = 900L
 private const val COVER_SIDE = 512
 
-/** Where the lens sits inside the magnifier picture, as fractions of its width and height. */
-private const val LENS_X = .499f
-private const val LENS_Y = .237f
+/** Horizon of the palms picture, as a fraction of its height. */
+private const val PALMS_HORIZON = .599f
+/** How high the giant sun stands above that horizon, in radii. */
+private const val FINALE_RISE = .5f
+private const val WASH_MS = 700f
+private const val PATH_STROKES = 26
+/** The embroidery stays between the hems of the towel: fractions of the terrace picture and of the screen. */
+private const val TOWEL_TOP = .695f
+private const val TOWEL_BOTTOM = .89f
+private const val TOWEL_WIDTH = .76f
 
 private class SolaraFaces(val bold: Typeface, val script: Typeface)
 
@@ -142,7 +149,7 @@ private class SolaraStage(
         SolaraKind.CHORUS2 -> PointF(w / 2, h * (.28f + .06f * p))
         SolaraKind.BRIDGE -> PointF(w / 2, h * .3f)
         SolaraKind.VERSE3 -> PointF(w * (.3f + .2f * p), h * .24f)
-        SolaraKind.CHORUS3 -> PointF(w / 2, h * .31f)
+        SolaraKind.CHORUS3 -> PointF(w / 2, level(PALMS_HORIZON) - radius(part.kind) * FINALE_RISE)
         SolaraKind.SILENCE -> PointF(w * (.5f + .18f * sin(p * 2f * PI.toFloat())), h * .34f)
         SolaraKind.OUTRO -> PointF(w / 2, h * .36f + venomEase(p) * (level(.5625f) - h * .36f + w * .25f))
     }
@@ -251,12 +258,33 @@ private class SolaraStage(
         canvas.drawCircle(at.x + r * 1.1f * moon * moon, at.y - r * .35f * moon * moon, r * .93f, paint)
     }
 
+    /** The giant sun rests on the horizon: its foot melts into the sea and lays a golden path. */
     private fun finale(at: PointF, now: Long) {
         back(art.palms)
         val r = radius(SolaraKind.CHORUS3)
+        val horizon = level(PALMS_HORIZON)
+        val layer = canvas.saveLayer(0f, 0f, w, h, null)
         drawSun(at, r, now)
-        val pen = SolaraPen(canvas, paint, now / 1000f, u)
-        pen.chain(-10f * u, at.y - r * .9f, w + 10f * u, at.y - r * .9f, 1f, r * 1.95f)
+        reset().shader = LinearGradient(0f, horizon - r * .3f, 0f, horizon + r * .12f,
+            Color.BLACK, Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+        canvas.drawRect(0f, 0f, w, h, paint)
+        canvas.restoreToCount(layer)
+        goldenPath(horizon, r, now)
+    }
+
+    /** Broken strokes of light on the water, widening towards the viewer. */
+    private fun goldenPath(horizon: Float, r: Float, now: Long) {
+        val step = (h - horizon) / PATH_STROKES
+        repeat(PATH_STROKES) { i ->
+            val near = i / PATH_STROKES.toFloat()
+            val half = r * (.7f + .5f * near) * (.75f + .25f * sin(i * 2.3f))
+            val sway = if (effects) sin(now / 300f + i * 1.3f) * (3f + 9f * near) * u else 0f
+            reset(.55f - .45f * near).color = 0xFFFFC85A.toInt()
+            paint.alpha = ((.55f - .45f * near) * 255).toInt()
+            val top = horizon + i * step
+            canvas.drawOval(w / 2 - half + sway, top, w / 2 + half + sway, top + (1.5f + 2.5f * near) * u, paint)
+        }
     }
 
     /** Heat trembles; in a loud solo, glitter redraws the cover. */
@@ -280,73 +308,92 @@ private class SolaraStage(
         }
     }
 
-    private fun words(line: LyricLine, index: Int, now: Long, script: Boolean, centre: Float): List<SolaraWord> {
+    private fun words(line: LyricLine, index: Int, now: Long, box: SolaraBox): List<SolaraWord> {
         val until = lines.getOrNull(index + 1)?.timeMs ?: line.endMs ?: (line.timeMs + 4_000L)
-        reset().typeface = if (script) faces.script else faces.bold
-        return solaraLayout(line, now, until, effects, paint, w * .9f, centre, (if (script) 44f else 48f) * u)
-            .map { SolaraWord(it.text, it.x + w * .05f, it.y, it.size, it.width, it.born) }
+        reset().typeface = box.face
+        val left = (w - box.width) / 2f
+        return solaraLayout(line, now, until, effects, paint, box)
+            .map { SolaraWord(it.text, it.x + left, it.y, it.size, it.width, it.born) }
     }
 
-    private fun write(part: SolaraPart, line: LyricLine, active: Int, now: Long, at: PointF) {
-        val script = part.kind == SolaraKind.CHORUS2
-        val centre = h * when (part.kind) {
-            SolaraKind.VERSE3 -> .77f
-            SolaraKind.CHORUS3 -> .7f
+    private fun boxFor(kind: SolaraKind): SolaraBox {
+        if (kind == SolaraKind.VERSE3) {
+            val top = level(TOWEL_TOP)
+            val tall = min(level(TOWEL_BOTTOM), h) - top
+            return SolaraBox(faces.bold, w * TOWEL_WIDTH, top + tall / 2, 44f * u, tall)
+        }
+        val centre = h * when (kind) {
+            SolaraKind.CHORUS2, SolaraKind.CHORUS3 -> .72f
             SolaraKind.VERSE1, SolaraKind.PRE1, SolaraKind.VERSE2, SolaraKind.PRE2 -> .52f
             else -> .66f
         }
-        val words = words(line, active, now, script, centre)
+        val script = kind == SolaraKind.CHORUS2
+        return SolaraBox(if (script) faces.script else faces.bold, w * .9f, centre, (if (script) 44f else 48f) * u)
+    }
+
+    private fun write(part: SolaraPart, line: LyricLine, active: Int, now: Long, at: PointF) {
+        val box = boxFor(part.kind)
+        val words = words(line, active, now, box)
         val pen = SolaraPen(canvas, paint, now / 1000f, u)
-        reset().typeface = if (script) faces.script else faces.bold
+        reset().typeface = box.face
         when (part.kind) {
             SolaraKind.VERSE1 -> pen.sand(words)
-            SolaraKind.PRE1 -> { pen.burn(words); loupe(words, at, now - part.from, false) }
+            SolaraKind.PRE1 -> { pen.burn(words); spark(words, at, false) }
             SolaraKind.CHORUS1, SolaraKind.CHORUS3, SolaraKind.OUTRO -> pen.mirage(words, effects)
-            SolaraKind.VERSE2 -> { steam(part, active, now, pen, centre); pen.water(words) }
-            SolaraKind.PRE2 -> { pen.thread(words); loupe(words, at, now - part.from, true) }
-            SolaraKind.CHORUS2 -> pen.necklace(words, w)
+            SolaraKind.VERSE2 -> { steam(part, active, now, pen); pen.water(words) }
+            SolaraKind.PRE2 -> { pen.thread(words); spark(words, at, true) }
+            SolaraKind.CHORUS2 -> surf(part, words, active, now, pen)
             SolaraKind.BRIDGE -> pen.corona(words)
-            SolaraKind.VERSE3 -> pen.flight(words, effects)
+            SolaraKind.VERSE3 -> pen.embroidery(words)
             SolaraKind.INTRO, SolaraKind.SILENCE -> Unit
         }
     }
 
+    /** Foam lyrics: a wave sweeps the previous line away, and the new one shows behind it. */
+    private fun surf(part: SolaraPart, words: List<SolaraWord>, active: Int, now: Long, pen: SolaraPen) {
+        val swept = (now - lines[active].timeMs) / WASH_MS
+        if (!effects || active - 1 !in part.lines || swept >= 1f) return pen.foam(words)
+        val front = w * swept.coerceAtLeast(0f)
+        val box = boxFor(part.kind)
+        val previous = words(lines[active - 1], active - 1, now, box)
+        canvas.save(); canvas.clipRect(front, 0f, w, h); pen.foam(previous); canvas.restore()
+        canvas.save(); canvas.clipRect(0f, 0f, front, h); pen.foam(words); canvas.restore()
+        pen.crest(front, box.centre, box.tallest * 2.5f)
+    }
+
     /** The previous water line evaporates while the new one lands. */
-    private fun steam(part: SolaraPart, active: Int, now: Long, pen: SolaraPen, centre: Float) {
+    private fun steam(part: SolaraPart, active: Int, now: Long, pen: SolaraPen) {
         if (!effects || active - 1 !in part.lines) return
         val gone = (now - lines[active].timeMs) / 900f
         if (gone >= 1f) return
-        pen.water(words(lines[active - 1], active - 1, now, false, centre - h * .14f), gone.coerceAtLeast(0f))
+        val box = boxFor(part.kind)
+        val above = SolaraBox(box.face, box.width, box.centre - h * .14f, box.tallest)
+        pen.water(words(lines[active - 1], active - 1, now, above), gone.coerceAtLeast(0f))
     }
 
-    /** The magnifier slides in, then glides from word to word; for the second pre-chorus it drips a gold thread. */
-    private fun loupe(words: List<SolaraWord>, at: PointF, age: Long, golden: Boolean) {
+    /** A small burning point of light runs under the word being sung; in the second pre-chorus a gold thread holds it. */
+    private fun spark(words: List<SolaraWord>, at: PointF, golden: Boolean) {
         val index = words.indexOfLast { it.born > 0f }.coerceAtLeast(0)
         val word = words.getOrNull(index) ?: return
-        val (x, y) = lens(word, words.getOrNull(index - 1), age)
+        val (x, y) = point(word, words.getOrNull(index - 1))
         if (golden) {
             val thread = Path().apply { moveTo(at.x, at.y); quadTo((at.x + x) / 2 + 40f * u, (at.y + y) / 2, x, y) }
             reset().apply { style = Paint.Style.STROKE; strokeWidth = 2.5f * u; color = 0xFFFFD45A.toInt(); setShadowLayer(8f * u, 0f, 0f, 0xFFFFA020.toInt()) }
             canvas.drawPath(thread, paint)
         }
-        val wide = w * .34f
-        val tall = wide * art.loupe.height / art.loupe.width
-        canvas.save()
-        canvas.rotate(-34f, x, y)
-        val left = x - wide * LENS_X
-        val top = y - tall * LENS_Y
-        canvas.drawBitmap(art.loupe, null, RectF(left, top, left + wide, top + tall), reset(.96f))
-        canvas.restore()
+        val glow = 14f * u
+        reset().shader = RadialGradient(x, y, glow, intArrayOf(-1, 0xC0FFB030.toInt(), 0x00FF6A00), floatArrayOf(.2f, .5f, 1f), Shader.TileMode.CLAMP)
+        canvas.drawCircle(x, y, glow, paint)
     }
 
-    private fun lens(word: SolaraWord, previous: SolaraWord?, age: Long): Pair<Float, Float> {
-        val y = word.y - word.size * .35f
+    private fun point(word: SolaraWord, previous: SolaraWord?): Pair<Float, Float> {
+        val y = word.y + word.size * .22f
         if (!effects) return word.x + word.width * .5f to y
         val x = word.x + word.width * word.born
-        val glide = if (previous == null) 1f else venomEase(word.born)
-        val fromX = previous?.let { it.x + it.width } ?: x
-        val fromY = previous?.let { it.y - it.size * .35f } ?: y
-        val entrance = (1f - venomEase(age / CROSS_MS.toFloat())) * w
-        return fromX + (x - fromX) * glide + entrance to fromY + (y - fromY) * glide
+        if (previous == null) return x to y
+        val glide = venomEase(word.born)
+        val fromX = previous.x + previous.width
+        val fromY = previous.y + previous.size * .22f
+        return fromX + (x - fromX) * glide to fromY + (y - fromY) * glide
     }
 }

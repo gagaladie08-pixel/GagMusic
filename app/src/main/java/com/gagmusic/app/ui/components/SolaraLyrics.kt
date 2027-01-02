@@ -9,25 +9,35 @@ internal class SolaraWord(val text: String, val x: Float, val y: Float, val size
 
 private const val BIRTH_MS = 320f
 private const val MAX_ROWS = 5
+private const val ROW_HEIGHT = 1.3f
+
+/** Where a line may be written; [height] limits it when it has to stay on an object. */
+internal class SolaraBox(val face: Typeface, val width: Float, val centre: Float, val tallest: Float,
+                         val height: Float = Float.MAX_VALUE)
 
 /** Places the words of [line] in centred rows that always fit the screen: nothing is ever cut. */
 internal fun solaraLayout(line: LyricLine, now: Long, until: Long, effects: Boolean, paint: Paint,
-                          width: Float, centre: Float, tallest: Float): List<SolaraWord> {
+                          box: SolaraBox): List<SolaraWord> {
+    val width = box.width
+    val tallest = box.tallest
     val words = Regex("\\S+").findAll(line.text).toList()
     if (words.isEmpty()) return emptyList()
     var size = tallest
     var rows = wrap(words, paint, size, width)
-    while ((rows.size > MAX_ROWS || rows.any { rowWidth(it, paint, size) > width }) && size > tallest * .2f) {
+    while ((rows.size > MAX_ROWS || rows.size * size * ROW_HEIGHT > box.height ||
+            rows.any { rowWidth(it, paint, size) > width }) && size > tallest * .2f) {
         size *= .9f
         rows = wrap(words, paint, size, width)
     }
     val span = ((until - line.timeMs) * .7f).coerceIn(300f, 4_000f)
-    var baseline = centre - (rows.size - 1) * size * .65f
+    // A boxed text is centred on its letters, not on its baselines.
+    val drop = if (box.height == Float.MAX_VALUE) 0f else size * .35f
+    var baseline = box.centre + drop - (rows.size - 1) * size * ROW_HEIGHT / 2f
     return rows.flatMap { row ->
         paint.textSize = size
         var x = (width - rowWidth(row, paint, size)) / 2f
         val y = baseline
-        baseline += size * 1.3f
+        baseline += size * ROW_HEIGHT
         row.map { word ->
             val real = line.words.firstOrNull { word.range.first < it.endChar && word.range.last >= it.startChar }
             val start = real?.startMs ?: (line.timeMs + (span * word.range.first / line.text.length).toLong())
@@ -52,7 +62,7 @@ private fun wrap(words: List<MatchResult>, paint: Paint, size: Float, width: Flo
     return rows
 }
 
-/** The seven handwritings of the summer day. Every call fully resets the shared paint. */
+/** The eight handwritings of the summer day. Every call fully resets the shared paint. */
 internal class SolaraPen(private val canvas: Canvas, private val paint: Paint, private val time: Float, private val u: Float) {
     private fun ink(color: Int, alpha: Float, size: Float): Paint = paint.apply {
         shader = null; style = Paint.Style.FILL; clearShadowLayer()
@@ -80,7 +90,7 @@ internal class SolaraPen(private val canvas: Canvas, private val paint: Paint, p
         canvas.restore()
     }
 
-    /** Under the magnifying glass the words scorch, embers first. */
+    /** Under the point of light the words scorch, embers first. */
     fun burn(words: List<SolaraWord>) = words.filter { it.born > 0f }.forEach { word ->
         val ember = 1f - word.born
         put(word, ink(0xFF2A0D00.toInt(), word.born * 1.5f, word.size).apply {
@@ -133,26 +143,21 @@ internal class SolaraPen(private val canvas: Canvas, private val paint: Paint, p
             gold(word, word.size).apply { strokeWidth = 2.5f * u })
     }
 
-    /** Name necklace: joined letters hanging from a fine chain. */
-    fun necklace(words: List<SolaraWord>, width: Float) {
-        words.groupBy { it.y }.values.forEach { row ->
-            val first = row.first()
-            val last = row.last()
-            val hang = first.y - first.size * .55f
-            chain(width * .01f, hang - first.size, first.x, hang, row.first().born)
-            chain(last.x + last.width, hang, width * .99f, hang - first.size, last.born)
+    /** White sea foam, with small bubbles left under each word. */
+    fun foam(words: List<SolaraWord>) = words.filter { it.born > 0f }.forEach { word ->
+        put(word, ink(0xFFF4FBFF.toInt(), word.born, word.size).apply { setShadowLayer(9f * u, 0f, 2f * u, 0xFF3A1A08.toInt()) })
+        repeat((word.width / (7f * u)).toInt()) { i ->
+            val x = word.x + i * 7f * u + sin(i * 2.7f + word.x) * 3f * u
+            val y = word.y + word.size * .18f + sin(i * 4.1f + time * 2f) * 3f * u
+            canvas.drawCircle(x, y, (1f + i % 3 * .7f) * u, ink(0xFFFFFFFF.toInt(), .7f * word.born, 1f))
         }
-        thread(words)
     }
 
-    /** Sagging chain of small links, drawn up to [grown]. */
-    fun chain(x0: Float, y0: Float, x1: Float, y1: Float, grown: Float, sag: Float = 26f * u) {
-        val links = (hypot(x1 - x0, y1 - y0) / (6f * u)).toInt().coerceIn(1, 90)
-        repeat((links * grown).toInt()) { i ->
-            val t = i / links.toFloat()
-            ink(0xFFFFD45A.toInt(), 1f, 1f).apply { style = Paint.Style.STROKE; strokeWidth = 1.6f * u }
-            canvas.drawCircle(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t + sin(t * PI.toFloat()) * sag, 3.2f * u, paint)
-        }
+    /** The rolling edge of the wave that washes a line away. */
+    fun crest(front: Float, centre: Float, tall: Float) = repeat(40) { i ->
+        val y = centre - tall / 2f + tall * i / 40f
+        val x = front + sin(i * .9f + time * 9f) * 9f * u
+        canvas.drawCircle(x, y, (3f + i % 4 * 1.6f) * u, ink(0xFFFFFFFF.toInt(), .75f, 1f))
     }
 
     /** Eclipse: black letters ringed with the corona. */
@@ -163,19 +168,21 @@ internal class SolaraPen(private val canvas: Canvas, private val paint: Paint, p
         put(word, ink(Color.BLACK, word.born, word.size))
     }
 
-    /** On the towel the letters fly away and leave their pale print. */
-    fun flight(words: List<SolaraWord>, moving: Boolean) = words.filter { it.born > 0f }.forEach { word ->
-        val leave = if (moving) ((word.born - .99f) * 100f).coerceIn(0f, 1f) else 0f
-        put(word, ink(0xFF8A4A22.toInt(), word.born, word.size))
-        if (!moving) return@forEach
-        var x = word.x
-        word.text.forEachIndexed { i, letter ->
-            val drift = (time * .35f + i * .17f + word.x * .001f) % 1f
-            val glyph = letter.toString()
-            ink(0xFFFFF8EC.toInt(), (1f - drift) * leave, word.size).setShadowLayer(3f * u, u, 5f * u, 0x80502000.toInt())
-            canvas.drawText(glyph, x + sin(drift * 6f + i) * 8f * u, word.y - drift * 46f * u, paint)
-            x += paint.measureText(glyph)
-        }
+    /** Brown thread on the towel: each word is sewn from left to right, the needle leading. */
+    fun embroidery(words: List<SolaraWord>) = words.filter { it.born > 0f }.forEach { word ->
+        val tip = word.x + word.width * word.born
+        canvas.save()
+        canvas.clipRect(word.x - 6f * u, word.y - word.size * 1.4f, tip + 2f * u, word.y + word.size)
+        put(word, ink(0xFF6E3416.toInt(), 1f, word.size).apply { setShadowLayer(u, u, 1.5f * u, 0x90503018.toInt()) })
+        put(word, ink(0xFFC98A52.toInt(), 1f, word.size).apply {
+            style = Paint.Style.STROKE; strokeWidth = 1.3f * u
+            pathEffect = DashPathEffect(floatArrayOf(4f * u, 3f * u), 0f)
+        })
+        paint.pathEffect = null
+        canvas.restore()
+        if (word.born >= 1f) return@forEach
+        val y = word.y - word.size * .35f
+        canvas.drawLine(tip, y, tip + 11f * u, y - 17f * u, ink(0xFF8C8C94.toInt(), 1f, 1f).apply { strokeWidth = 2f * u })
     }
 
     private companion object { const val BANDS = 14 }

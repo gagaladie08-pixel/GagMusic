@@ -40,4 +40,5 @@ Le code est dans `app/src/main/java/com/gagmusic/app/ui/components/`.
 - Villain Era : le serpent animé sur le téléphone n’a pas convaincu ; il a été remplacé par le mur qui se fissure.
 - Pink Y2K : polices et animations d’écriture génériques, transitions faibles, tremblement des lettres T9.
 - Bad Angel : les ailes, au rendu non réussi.
+- Solara : les chaînes du refrain et la loupe qui cachait les mots.
 - Pink Venom : pochette posée comme un autocollant (cadre blanc et ombre) ; paroles coupées sur les lignes longues.

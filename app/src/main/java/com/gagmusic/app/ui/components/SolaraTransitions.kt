@@ -101,11 +101,11 @@ private fun overlay(canvas: Canvas, paint: Paint, passage: SolaraPassage, t: Flo
     }
 }
 
-/** The gold thread of the pre-chorus runs on from the sun to where the necklace will hang. */
+/** The gold thread of the pre-chorus runs on from the sun to the water, where the first foam line is born. */
 private fun thread(canvas: Canvas, paint: Paint, t: Float, sun: PointF) {
     val w = canvas.width.toFloat()
     val h = canvas.height.toFloat()
-    val whole = Path().apply { moveTo(sun.x, sun.y); cubicTo(sun.x + w * .45f, h * .42f, -w * .1f, h * .52f, w * .5f, h * .66f) }
+    val whole = Path().apply { moveTo(sun.x, sun.y); cubicTo(sun.x + w * .45f, h * .45f, -w * .1f, h * .58f, w * .5f, h * .72f) }
     val measure = PathMeasure(whole, false)
     val drawn = Path()
     measure.getSegment(0f, measure.length * min(1f, t * 1.4f), drawn, true)

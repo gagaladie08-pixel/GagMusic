@@ -8,7 +8,7 @@ import kotlin.random.Random
 
 internal class SolaraImages(
     val dusk: Bitmap, val sand: Bitmap, val noon: Bitmap, val terrace: Bitmap, val palms: Bitmap,
-    val wave: Bitmap, val loupe: Bitmap,
+    val wave: Bitmap,
 )
 
 /** The cover melted into a disc of light, and the grains of colour that can redraw it. */
@@ -20,7 +20,7 @@ internal fun solaraImages(resources: Resources): SolaraImages {
     fun load(id: Int) = BitmapFactory.decodeResource(resources, id, BitmapFactory.Options().apply { inScaled = false })
         .also { it.prepareToDraw() }
     return SolaraImages(load(R.drawable.solara_dusk), load(R.drawable.solara_sand), load(R.drawable.solara_noon),
-        load(R.drawable.solara_terrace), load(R.drawable.solara_palms), load(R.drawable.solara_wave), load(R.drawable.solara_loupe))
+        load(R.drawable.solara_terrace), load(R.drawable.solara_palms), load(R.drawable.solara_wave))
 }
 
 private const val DISC = 512
