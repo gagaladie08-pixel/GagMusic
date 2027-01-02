@@ -47,29 +47,32 @@ private val Void = Color(0xFF050505)
 private const val Hold = 30f
 
 /** A laid out lyric: the letters as one path, so that each world can write them its own way. */
-private class Writing(val path: Path, val native: android.graphics.Path, val bounds: Rect)
+private class Writing(val path: Path, val native: android.graphics.Path, val bounds: Rect, val rows: List<Rect>)
 
-private fun writing(text: String, font: Typeface, width: Float, middle: Float, largest: Float): Writing {
+private fun writing(text: String, font: Typeface, width: Float, middle: Float, largest: Float, fill: Float = .9f): Writing {
     val paint = android.graphics.Paint().apply { typeface = font; textSize = largest }
     var rows: List<String>
     while (true) {
         rows = text.split(Regex("\\s+")).fold(mutableListOf<String>()) { done, word ->
             val joined = if (done.isEmpty()) word else done.last() + " " + word
-            if (done.isNotEmpty() && paint.measureText(joined) <= width * .9f) done[done.lastIndex] = joined else done.add(word)
+            if (done.isNotEmpty() && paint.measureText(joined) <= width * fill) done[done.lastIndex] = joined else done.add(word)
             done
         }
-        if (paint.textSize <= largest * .4f || (rows.size <= 3 && rows.all { paint.measureText(it) <= width * .9f })) break
+        if (paint.textSize <= largest * .4f || (rows.size <= 3 && rows.all { paint.measureText(it) <= width * fill })) break
         paint.textSize *= .92f
     }
     val all = android.graphics.Path()
     val step = paint.fontSpacing.coerceAtMost(paint.textSize * 1.5f)
+    val lineBounds = mutableListOf<Rect>()
     rows.forEachIndexed { i, row ->
         val part = android.graphics.Path()
         paint.getTextPath(row, 0, row.length, (width - paint.measureText(row)) / 2, middle + step * (i - (rows.size - 1) / 2f), part)
         all.addPath(part)
+        val r = android.graphics.RectF().also { part.computeBounds(it, true) }
+        lineBounds.add(Rect(r.left, r.top, r.right, r.bottom))
     }
     val box = android.graphics.RectF().also { all.computeBounds(it, true) }
-    return Writing(all.asComposePath(), all, Rect(box.left, box.top, box.right, box.bottom))
+    return Writing(all.asComposePath(), all, Rect(box.left, box.top, box.right, box.bottom), lineBounds)
 }
 
 /**
@@ -129,7 +132,8 @@ internal fun ChaosScene(artwork: String, title: String, artist: String, lines: L
             val style = when (world) { Meta.BIRTH -> 1; Meta.SILVER -> 2; Meta.LIQUID -> 3; Meta.SWARM -> 4; else -> 0 }
             val size = floatArrayOf(.15f, .17f, .12f, .13f, .12f)[style]
             val shown = if (style == 0 || style == 3) text else text.uppercase()
-            if (text.isEmpty()) null else writing(shown, fonts[style], screenWidth, screenHeight * .72f, screenWidth * size)
+            if (text.isEmpty()) null else writing(shown, fonts[style], screenWidth, screenHeight * if (style == 0) .61f else .72f, screenWidth * size,
+                if (style == 0) .74f else .9f)
         }
         val engraved = remember(title, screenWidth, screenHeight) {
             writing(title, fonts[5], screenWidth * .86f, 0f, screenWidth * .13f)
@@ -323,11 +327,18 @@ internal fun ChaosScene(artwork: String, title: String, artist: String, lines: L
             fun letters(which: Writing, cover: Boolean, alpha: Float = 1f) {
                 val box = which.bounds
                 val ink = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-                if (alpha >= 1f) {
+                if (alpha >= .5f) {
+                    // Dark shadow, silver rim, thin dark line: readable whatever the cover is.
                     ink.style = android.graphics.Paint.Style.STROKE
-                    ink.strokeWidth = 3.dp.toPx()
-                    ink.color = android.graphics.Color.BLACK
-                    drawContext.canvas.nativeCanvas.drawPath(which.native, ink)
+                    ink.strokeJoin = android.graphics.Paint.Join.ROUND
+                    val rims = if (cover) listOf(9f to 0x99000000.toInt(), 4.5f to 0xFFF0F0F5.toInt(), 2f to 0xCC000000.toInt())
+                        else listOf(3f to 0xFF000000.toInt())
+                    rims.forEach { (width, colour) ->
+                        ink.strokeWidth = width.dp.toPx()
+                        ink.color = colour
+                        ink.alpha = (android.graphics.Color.alpha(colour) * alpha.coerceAtMost(1f)).toInt()
+                        drawContext.canvas.nativeCanvas.drawPath(which.native, ink)
+                    }
                     ink.style = android.graphics.Paint.Style.FILL
                 }
                 val art = if (cover) skin?.cover else null
@@ -339,22 +350,54 @@ internal fun ChaosScene(artwork: String, title: String, artist: String, lines: L
                 } else android.graphics.LinearGradient(0f, box.top, 0f,
                     box.top + w * .1f, intArrayOf(-1, 0xFF9A9A9A.toInt(), -1, 0xFFB0B0B0.toInt()), null,
                     android.graphics.Shader.TileMode.MIRROR)
+                // Lifts the darkest covers without washing out their colours.
+                if (art != null) ink.colorFilter = android.graphics.LightingColorFilter(0xA0A0A0, 0x5F5F64)
                 ink.alpha = (alpha.coerceIn(0f, 1f) * 255).toInt()
                 drawContext.canvas.nativeCanvas.drawPath(which.native, ink)
             }
 
             if (lyric != null && (t >= 1f || world == previous || world == Meta.CHRYSALIS)) {
-                val box = lyric.bounds.inflate(4.dp.toPx())
+                val box = lyric.bounds.inflate(6.dp.toPx())
+                if (world == Meta.BIRTH || world == Meta.LIQUID || world == Meta.SWARM) {
+                    val radius = max(box.width, box.height * 2f) * .7f
+                    scale(1f, ((box.height * 1.3f) / radius).coerceAtMost(1f), box.center) {
+                        drawCircle(Brush.radialGradient(0f to Void.copy(alpha = .85f), .6f to Void.copy(alpha = .7f),
+                            1f to Color.Transparent, center = box.center, radius = radius), radius, box.center,
+                            alpha = 1f - leaving)
+                    }
+                }
                 when (world) {
-                    // Silk threads stretched from the chrysalis carry the letters.
-                    Meta.CHRYSALIS, Meta.INTRO -> for (i in 0 until 12) {
-                        val left = box.left + box.width * i / 12
-                        val right = box.left + box.width * (i + 1) / 12
-                        val u = smooth(i * .05f, i * .05f + .4f, written)
-                        val hang = Offset(w / 2, h * .38f)
-                        if (u > 0f) drawLine(Silver.copy(alpha = .7f - .45f * written), hang,
-                            hang + (Offset((left + right) / 2, box.top) - hang) * u, 1.dp.toPx())
-                        if (u >= 1f) clipRect(left, box.top, right, box.bottom) { letters(lyric, false, 1f - leaving) }
+                    // One thread of light leaves the crack, and its tip writes the words.
+                    Meta.CHRYSALIS, Meta.INTRO -> {
+                        val shell = w * (.24f + .08f * if (world == Meta.INTRO) 0f else smooth(0f, 12f, since))
+                        val hole = Offset(w / 2 + shell * .07f, h * .3f + shell * chrysalis.height / chrysalis.width * .12f)
+                        var done = written * lyric.rows.sumOf { it.width.toDouble() }.toFloat()
+                        var tip: Offset? = null
+                        val pad = 6.dp.toPx()
+                        lyric.rows.forEach { row ->
+                            val u = (done / row.width.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                            done -= row.width
+                            if (u > 0f) {
+                                val x = row.left + row.width * u
+                                clipRect(row.left - pad, row.top - pad, x + if (u >= 1f) pad else 0f, row.bottom + pad) {
+                                    drawPath(lyric.path, Color(0xFFFFEEC8).copy(alpha = .3f * (1f - leaving)), style = Stroke(6.dp.toPx()))
+                                    letters(lyric, false, 1f - leaving)
+                                }
+                                if (u < 1f) tip = Offset(x, row.center.y + sin(x * .05f) * row.height * .25f)
+                            }
+                        }
+                        fun light(at: Offset, radius: Float) = drawCircle(Brush.radialGradient(
+                            listOf(Color(0xFFFFF0CD), Color.Transparent), center = at, radius = radius), radius, at)
+                        light(hole, w * (.08f + .02f * sin(time * 12f)))
+                        tip?.let { end ->
+                            val bend = Offset(hole.x, (hole.y + end.y) / 2 + h * .05f)
+                            val thread = Path().apply { moveTo(hole.x, hole.y); quadraticBezierTo(bend.x, bend.y, end.x, end.y) }
+                            drawPath(thread, Color(0xFFFFE4AA), style = Stroke(3.dp.toPx()))
+                            drawPath(thread, Color.White, style = Stroke(1.dp.toPx()))
+                            val p = (time * 2.5f) % 1f
+                            light(hole * ((1 - p) * (1 - p)) + bend * (2 * (1 - p) * p) + end * (p * p), w * .025f)
+                            light(end, w * .045f)
+                        }
                     }
                     // Splinters carrying the cover fly in and assemble.
                     Meta.BIRTH -> {
@@ -444,7 +487,7 @@ internal fun ChaosScene(artwork: String, title: String, artist: String, lines: L
                             val from = Offset(random.nextFloat() * w * 1.6f - w * .3f, random.nextFloat() * h)
                             val off = Offset((to.x - w / 2) * 2f, -h * (.4f + .4f * random.nextFloat()))
                             val at = from + (to - from) * smooth(0f, .7f, written) + off * (leaving * leaving)
-                            small(at, w * .035f, abs(cos(time * 9f + i)), 1f - .7f * solid)
+                            small(at, w * .035f, abs(cos(time * 9f + i)), 1f - solid)
                         }
                     }
                     Meta.CROWN -> Unit

@@ -52,8 +52,8 @@ android {
         // 0.8.26 — home page: resume card, compact library line, configurable sections, room for DJ mixes.
         // The name stays 0.8.26 (owner's choice) with the GagTube changes; only the code grows,
         // so that the APK installs over the earlier builds.
-        versionCode = 49
-        versionName = "0.8.27"
+        versionCode = 50
+        versionName = "0.8.28"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
     }
