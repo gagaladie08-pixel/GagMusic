@@ -3,9 +3,10 @@ package com.gagmusic.app.ui.components
 import android.graphics.*
 import kotlin.math.*
 
-internal enum class SolaraPassage { FADE, SHADOWS, GLARE, WAVE, VAPOUR, ECLIPSE, DIAMOND, FOOTPRINTS, SUNSET }
+internal enum class SolaraPassage { FADE, SHADOWS, GLARE, WAVE, VAPOUR, ECLIPSE, DIAMOND, FOOTPRINTS, SUNSET, THREAD }
 
 internal fun solaraPassage(from: SolaraKind, to: SolaraKind) = when {
+    from == SolaraKind.PRE2 && to == SolaraKind.CHORUS2 -> SolaraPassage.THREAD
     to == SolaraKind.VERSE1 && from == SolaraKind.INTRO -> SolaraPassage.SHADOWS
     to == SolaraKind.CHORUS1 -> SolaraPassage.GLARE
     from == SolaraKind.CHORUS1 -> SolaraPassage.WAVE
@@ -95,6 +96,24 @@ private fun overlay(canvas: Canvas, paint: Paint, passage: SolaraPassage, t: Flo
             glow(sun.x + w * .17f, sun.y - w * .17f, w * .9f * peak, Color.WHITE, peak)
         }
         SolaraPassage.SUNSET -> glow(w / 2, h * .56f, w * peak, 0xFFFF7A20.toInt(), peak)
+        SolaraPassage.THREAD -> thread(canvas, paint, t, sun)
         else -> Unit
     }
+}
+
+/** The gold thread of the pre-chorus runs on from the sun to where the necklace will hang. */
+private fun thread(canvas: Canvas, paint: Paint, t: Float, sun: PointF) {
+    val w = canvas.width.toFloat()
+    val h = canvas.height.toFloat()
+    val whole = Path().apply { moveTo(sun.x, sun.y); cubicTo(sun.x + w * .45f, h * .42f, -w * .1f, h * .52f, w * .5f, h * .66f) }
+    val measure = PathMeasure(whole, false)
+    val drawn = Path()
+    measure.getSegment(0f, measure.length * min(1f, t * 1.4f), drawn, true)
+    paint.style = Paint.Style.STROKE
+    paint.strokeWidth = w * .008f
+    paint.color = 0xFFFFD45A.toInt()
+    paint.alpha = ((1f - t * t * t) * 255).toInt()
+    paint.setShadowLayer(w * .025f, 0f, 0f, 0xFFFFA020.toInt())
+    canvas.drawPath(drawn, paint)
+    paint.clearShadowLayer()
 }

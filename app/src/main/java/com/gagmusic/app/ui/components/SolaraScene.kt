@@ -300,10 +300,10 @@ private class SolaraStage(
         reset().typeface = if (script) faces.script else faces.bold
         when (part.kind) {
             SolaraKind.VERSE1 -> pen.sand(words)
-            SolaraKind.PRE1 -> { pen.burn(words); loupe(words, at, false) }
+            SolaraKind.PRE1 -> { pen.burn(words); loupe(words, at, now - part.from, false) }
             SolaraKind.CHORUS1, SolaraKind.CHORUS3, SolaraKind.OUTRO -> pen.mirage(words, effects)
             SolaraKind.VERSE2 -> { steam(part, active, now, pen, centre); pen.water(words) }
-            SolaraKind.PRE2 -> { pen.thread(words); loupe(words, at, true) }
+            SolaraKind.PRE2 -> { pen.thread(words); loupe(words, at, now - part.from, true) }
             SolaraKind.CHORUS2 -> pen.necklace(words, w)
             SolaraKind.BRIDGE -> pen.corona(words)
             SolaraKind.VERSE3 -> pen.flight(words, effects)
@@ -319,11 +319,11 @@ private class SolaraStage(
         pen.water(words(lines[active - 1], active - 1, now, false, centre - h * .14f), gone.coerceAtLeast(0f))
     }
 
-    /** The magnifier follows the word being sung; for the second pre-chorus it drips a gold thread. */
-    private fun loupe(words: List<SolaraWord>, at: PointF, golden: Boolean) {
-        val word = words.lastOrNull { it.born > 0f } ?: words.firstOrNull() ?: return
-        val x = word.x + word.width * (if (effects) word.born else .5f)
-        val y = word.y - word.size * .35f
+    /** The magnifier slides in, then glides from word to word; for the second pre-chorus it drips a gold thread. */
+    private fun loupe(words: List<SolaraWord>, at: PointF, age: Long, golden: Boolean) {
+        val index = words.indexOfLast { it.born > 0f }.coerceAtLeast(0)
+        val word = words.getOrNull(index) ?: return
+        val (x, y) = lens(word, words.getOrNull(index - 1), age)
         if (golden) {
             val thread = Path().apply { moveTo(at.x, at.y); quadTo((at.x + x) / 2 + 40f * u, (at.y + y) / 2, x, y) }
             reset().apply { style = Paint.Style.STROKE; strokeWidth = 2.5f * u; color = 0xFFFFD45A.toInt(); setShadowLayer(8f * u, 0f, 0f, 0xFFFFA020.toInt()) }
@@ -337,5 +337,16 @@ private class SolaraStage(
         val top = y - tall * LENS_Y
         canvas.drawBitmap(art.loupe, null, RectF(left, top, left + wide, top + tall), reset(.96f))
         canvas.restore()
+    }
+
+    private fun lens(word: SolaraWord, previous: SolaraWord?, age: Long): Pair<Float, Float> {
+        val y = word.y - word.size * .35f
+        if (!effects) return word.x + word.width * .5f to y
+        val x = word.x + word.width * word.born
+        val glide = if (previous == null) 1f else venomEase(word.born)
+        val fromX = previous?.let { it.x + it.width } ?: x
+        val fromY = previous?.let { it.y - it.size * .35f } ?: y
+        val entrance = (1f - venomEase(age / CROSS_MS.toFloat())) * w
+        return fromX + (x - fromX) * glide + entrance to fromY + (y - fromY) * glide
     }
 }
